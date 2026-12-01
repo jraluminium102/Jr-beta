@@ -457,6 +457,18 @@ export default function Calculator40Client({ customers = [], priceOverride, line
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [material, prod]);
 
+  // SlimLux: ซ่อนราง / เสริมคานซัพพอร์ท เลือกที่ช่องสเปคที่เดียว แล้วเอนจินบวกเงินเอง (เจ้าของสั่ง 1 ธ.ค.69)
+  //   เดิมมี 2 จุดชื่อเดียวกัน: ช่องสเปค (ไม่บวกเงิน) กับปุ่มของเสริม (บวกเงิน) → เซลล์เลือกช่องบนแล้วไม่ถูกคิดเงิน
+  //   ใบเก่าที่กดปุ่มของเสริมไว้ → ย้ายมาเป็นค่าช่องสเปค (ราคาเท่าเดิม · ปุ่มคู่นั้นซ่อนแล้ว ถ้าไม่ย้ายจะเอาออกไม่ได้)
+  const slxSpecOn = !!prod?.specOpts?.some((o: any) => o.key === "slxrail");
+  useEffect(() => {
+    if (!slxSpecOn) return;
+    const rail = addons?.inner_track === "yes", beam = addons?.beam_support === "yes";
+    if (!rail && !beam) return;
+    setSpec((s) => ({ ...s, ...(rail ? { slxrail: "ซ่อนราง" } : {}), ...(beam ? { slxbeam: "เสริมคานซัพพอร์ท" } : {}) }));
+    setAddons((a) => { const n = { ...a }; delete n.inner_track; delete n.beam_support; return n; });
+  }, [slxSpecOn, addons]);
+
   // สีวัสดุมุงหลังคา (sheetColors) — auto เลือกสีแรกของวัสดุใหม่ ถ้าสีเดิมไม่มีในชุดสีของวัสดุนี้ ตรง app.js ~1251-1259
   const roofSheetColors: { n: string; dot: string }[] = useMemo(() => {
     if (!prod?.sheetColors || !material) return [];
@@ -1825,6 +1837,7 @@ export default function Calculator40Client({ customers = [], priceOverride, line
                   prod={prod}
                   addons={addons}
                   setAddons={setAddons}
+                  hideIds={slxSpecOn ? ["inner_track", "beam_support"] : undefined}
                   weight={(result as any)?.weight}
                   spec={spec}
                   area={(Number(w) || prod.defaults?.w || 200) / 100 * (Number(h) || prod.defaults?.h || 200) / 100}

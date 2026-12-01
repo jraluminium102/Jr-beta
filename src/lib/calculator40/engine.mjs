@@ -386,7 +386,9 @@ export function computeCost(PB, prod, opt) {
     const key = String(it.colourBox || boxOf(it) || '');
     if (!key && !it.cf) return null;
     const ck = String(opt.colorKey || (color === 'white' ? 'white' : ''));
-    if (priceColor === 'white' && ck !== 'black') return null;
+    // 1 ธ.ค.69 เจ้าของสั่ง "ดำต้องราคาเท่าขาว" ทุกรุ่น (เดิมกล่อง/แซดยี่ห้อตลาด ดำ 203 > ขาว 188 บาท/กก. → ดำแพงกว่า 100–1,000 บาท ใน 8 รุ่น)
+    //   PB.BLACK_AS_WHITE = false → กลับไปคิดดำตามเรตจริงของยี่ห้อ
+    if (priceColor === 'white' && (ck !== 'black' || PB.BLACK_AS_WHITE !== false)) return null;
     const isBar = !unit || /เส้น/.test(String(unit));
     const kg = isBar && key ? Number(boxIdxOf(PB).kg[normBox(key)]) || 0 : 0;
     if (!(kg > 0)) return priceColor === 'white' ? null : { cf: true };
@@ -575,7 +577,8 @@ export function computeCost(PB, prod, opt) {
     //   ⚠ ใช้ opt.colorKey ตรง ๆ ไม่ใช่ priceKey เพราะตลาด ดำ 203 ≠ อบขาว 188 (priceKey ยุบ ดำ→ขาว)
     const brandOn = PB.ALU_BRAND_ON !== false;
     //   PB.ALU_BRAND_ALT = เส้นที่สีบางสีต้องไปซื้อยี่ห้ออื่น (เส้นกลาง สีแอทแทค/มะฮอก/ไวท์โอ๊ค = ฟูจิ)
-    const bColName0 = (PB.ALU_COLOR_NAME || {})[greyUp ? 'white' : (opt.colorKey || color)];
+    //   1 ธ.ค.69 เจ้าของสั่ง "ดำต้องราคาเท่าขาว" → สีดำหาเรตด้วยชื่อ อบขาว (PB.BLACK_AS_WHITE = false = กลับไปใช้เรตดำจริง)
+    const bColName0 = (PB.ALU_COLOR_NAME || {})[greyUp || (opt.colorKey === 'black' && PB.BLACK_AS_WHITE !== false) ? 'white' : (opt.colorKey || color)];
     const bAlt = brandOn && code && PB.ALU_BRAND_ALT ? (PB.ALU_BRAND_ALT[code] || {})[bColName0] : null;
     const bBrand0 = bAlt || (brandOn && code && PB.ALU_BRAND_OF ? PB.ALU_BRAND_OF[code] : null);
     //   PB.ALU_BRAND_FALLBACK = แบรนด์ที่ไม่มีสีนี้ทั้งแบรนด์ → โยนไปแบรนด์อื่น (ตลาด ลายไม้สักทอง → SMS · 12 ต.ค.69)
@@ -1324,7 +1327,7 @@ export function computeCost(PB, prod, opt) {
   // (6) ออปชั่นเสริม (add-on) — แต่ละตัวเป็นบรรทัดราคาแยก บวกเข้ายอดขาย (ราคา R3.9 ยังไม่ถอดทุน · flag)
   // computeAddon คืน object เดียว หรือ array (มอเตอร์ = หลายบรรทัด: ตัวมอเตอร์+ฟันเฟือง+เซนเซอร์)
   // r.cost (ถ้ามี) = ทุนจริง (มอเตอร์/ออโต้ ถอดจาก "ราคาออโต้") → ไม่ใช่ ÷2 · ไม่มี = R3.9 ทุน≈ขาย÷2
-  const selAddons = opt.addons || {};
+  let selAddons = opt.addons || {};
   let addonTotal = 0, addonCostExplicit = 0, addonSellImplicit = 0;
   let fixedSellTotal = bomFixSell, fixedSellCost = bomFixCost;   // มอเตอร์ขายฟิก (ไม่ผ่านสูตรกำไร) — เริ่มจากตัวที่ฝังในสูตรบาน
   //   ctx ก้อนเดียวตลอดลูป — ออปชั่นทีหลังต้องรู้ว่าออปชั่นก่อนหน้าขึ้นบรรทัดจริงไปแล้วหรือยัง
@@ -1368,6 +1371,11 @@ export function computeCost(PB, prod, opt) {
   const addonCtx = { W, H, P, area, opt, PB, prodId: prod.id, prodAddons: prod.addons || [], motorAdded: false, weight, lookLump: !lookReal };
   // prod.noAddons = ปุ่มที่เอาออกจากรุ่นนี้แล้ว (ขายซ้ำกับตัวเลือกที่เป็นวัสดุจริงในรุ่น เช่น ครอบวงกบอลูเหมา R3.9 ใน บานเปิด/ครอบวงกบไม้)
   //   ใบเสนอเก่าที่เลือกไว้ "ยังคิดราคาเดิม" (ไม่ให้ราคาใบเก่าหายเงียบตอนเปิดแก้) — UI ไม่ให้กดใหม่
+  // 1 ธ.ค.69 เจ้าของสั่ง: SlimLux ช่องสเปค "ราง = ซ่อนราง" / "คานซัพพอร์ท = เสริมคาน" ต้องบวกเงินเอง
+  //   เดิมช่องสเปคแค่เปลี่ยนข้อความในใบเสนอ (2 ต.ค.69 "ใส่ราคาเองไปก่อน") ส่วนปุ่มของเสริมชื่อเดียวกันบวกเงิน → เซลล์เลือกช่องบนแล้วไม่ถูกคิดเงิน
+  //   เลือกช่องสเปค = เท่ากับกดปุ่ม (ซ่อนราง 5,000 · เสริมคาน 4,000 +500/ม.ที่เกิน 3 ม.) · กดทั้งสองที่ = คิดครั้งเดียว
+  if ((prod.specOpts || []).some((o) => o.key === 'slxrail') && (opt.spec || {}).slxrail === 'ซ่อนราง' && (prod.addons || []).includes('inner_track')) selAddons = { ...selAddons, inner_track: 'yes' };
+  if ((prod.specOpts || []).some((o) => o.key === 'slxbeam') && (opt.spec || {}).slxbeam === 'เสริมคานซัพพอร์ท' && (prod.addons || []).includes('beam_support')) selAddons = { ...selAddons, beam_support: 'yes' };
   const addonIds = [...(prod.addons || []), ...(prod.noAddons || []).filter((a) => selAddons[a] && selAddons[a] !== 'none' && !(prod.addons || []).includes(a))];
   for (const ad of addonIds) {
     const rr = computeAddon(ad, selAddons[ad], addonCtx);

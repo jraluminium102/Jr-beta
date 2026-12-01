@@ -1205,7 +1205,8 @@ function fmtNum(n: number) {
 }
 
 /* ── ส่วนหลัก ── */
-export default function AddonsSection({ prod, addons, setAddons, area, W, movePanes, color, colorKey, material, form, spec, weight, size }: {
+export default function AddonsSection({ prod, addons, setAddons, area, W, movePanes, color, colorKey, material, form, spec, weight, size, hideIds }: {
+  hideIds?: string[];
   prod: any; addons: AddonsMap; setAddons: (fn: (a: AddonsMap) => AddonsMap) => void; area: number; W: number; movePanes?: number; color?: string; form?: string;
   // คีย์สีจริง + วัสดุ/แบบของรุ่น — ใช้ตัดสินเรตคาดตาราง (Fuji) / ค่าสีลูกฟูก / ซ่อนราวจับราวกันตก (ไม่ส่ง = ตกกลับไปใช้หมวดสี color เหมือนเดิม)
   colorKey?: string; material?: string;
@@ -1218,7 +1219,8 @@ export default function AddonsSection({ prod, addons, setAddons, area, W, movePa
 }) {
   // prod.noAddons = ปุ่มที่รุ่นนี้เอาออกแล้ว (ขายซ้ำกับวัสดุจริงในรุ่น) — ใบเก่าที่เลือกไว้ยังโชว์ให้เห็น/ปิดได้ (engine ยังคิดราคาเดิม)
   const legacy: string[] = (prod?.noAddons || []).filter((a: string) => addons?.[a] && addons[a] !== "none" && !(prod?.addons || []).includes(a));
-  const list: string[] = [...(prod?.addons || []), ...legacy];
+  // hideIds = ปุ่มที่หน้านี้มีช่องเลือกตัวเดียวกันอยู่แล้ว (SlimLux ซ่อนราง/เสริมคาน เลือกที่ช่องสเปค — 1 ธ.ค.69) ไม่โชว์ซ้ำ
+  const list: string[] = [...(prod?.addons || []), ...legacy].filter((a) => !(hideIds || []).includes(a));
   if (!list.length) return null;
 
   const opening = addonsIn(list, OPENING_ADDONS);
