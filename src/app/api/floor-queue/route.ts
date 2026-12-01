@@ -4,6 +4,7 @@ import { withRoute } from "@/lib/bff/handler";
 import { ok, err, created } from "@/lib/bff/response";
 import { dbError } from "@/lib/bff/db-error";
 import { can } from "@/lib/rbac";
+import { isIsoDate, diffDays, RANGE_MAX_DAYS } from "@/lib/floor-queue/range.mjs";
 
 export const dynamic = "force-dynamic";
 type Sb = { from: (t: string) => any };
@@ -32,6 +33,7 @@ const createSchema = z.object({
   extra_note: z.string().optional(),
   duration_note: z.string().optional(),
   scheduled_date: z.string().nullish(),
+  end_date: z.string().nullish(),   // (0176) วันเสร็จงาน · ว่าง = ทำวันเดียว
   start_time: z.string().optional(),
   status: z.enum(["confirmed", "wait_cf", "wait_cf_jr"]).optional(),
   bucket: z.enum(["scheduled", "after_jr", "deposit_wait"]).optional(),
@@ -52,7 +54,18 @@ export const POST = withRoute(async (req: Request) => {
   }
   if (!customerName) return err("กรุณาระบุชื่อลูกค้า (หรือเลือกงาน JR ที่มีชื่อลูกค้า)", 422);
 
-  const insertRow = {
+  // วันเสร็จงาน (0176): มีได้เฉพาะคิวที่ลงวันเริ่มแล้ว · ต้องไม่ก่อนวันเริ่ม · เท่าวันเริ่ม = ทำวันเดียว (ไม่เก็บ)
+  const startDate = body.scheduled_date || null;
+  let endDate: string | null = body.end_date || null;
+  if (endDate) {
+    if (!startDate) return err("ใส่วันเสร็จงานได้เมื่อลงวันเริ่มงานแล้ว", 422);
+    if (!isIsoDate(startDate) || !isIsoDate(endDate)) return err("รูปแบบวันที่ไม่ถูกต้อง", 422);
+    if (endDate < startDate) return err("วันเสร็จงานต้องไม่ก่อนวันเริ่มงาน", 422);
+    if (diffDays(startDate, endDate) + 1 > RANGE_MAX_DAYS) return err(`ช่วงวันทำงานยาวเกิน ${RANGE_MAX_DAYS} วัน — ตรวจวันที่อีกครั้ง`, 422);
+    if (endDate === startDate) endDate = null;
+  }
+
+  const insertRow: Record<string, unknown> = {
     job_id: body.job_id ?? null,
     customer_name: customerName,
     work_desc: body.work_desc ?? "",
@@ -64,10 +77,13 @@ export const POST = withRoute(async (req: Request) => {
     bucket: body.bucket ?? (body.scheduled_date ? "scheduled" : "deposit_wait"),
     kind: body.kind ?? "work",
     sort_order: body.sort_order ?? 0,
+    // ใส่ช่อง end_date เฉพาะเมื่อมีค่า — ฐานข้อมูลที่ยังไม่รัน 0176 จะได้เพิ่มคิววันเดียวได้ตามปกติ
+    ...(endDate ? { end_date: endDate } : {}),
   };
 
   const { data, error } = await sb.from("floor_queue_entries").insert(insertRow).select(SELECT).single();
   if (error) {
+    if (/end_date/.test(error.message ?? "")) return err("ยังบันทึกวันเสร็จงานไม่ได้ — ต้องรันไฟล์ 0176_floor_queue_end_date.sql ในฐานข้อมูลก่อน (เพิ่มคิวแบบวันเดียวได้ตามปกติ)", 409);
     if (error.code === "23505") return err("งานนี้อยู่ในคิวอยู่แล้ว (ผูกได้แค่ 1 แถวต่องาน)", 409);
     throw dbError(error);
   }

@@ -1,6 +1,7 @@
 // verify-floor-queue.mjs — golden test ข้อความ "คัดลอกไปไลน์" ของหน้าจัดคิวงานพื้น
 //   รัน: node scripts/verify-floor-queue.mjs
 import { buildLineExport, fmtQueueTime } from "../src/lib/floor-queue/line-export.mjs";
+import { rangeDays, rangeLabel, rangeEnd, isMultiDay, addDaysIso, diffDays, RANGE_MAX_DAYS } from "../src/lib/floor-queue/range.mjs";
 
 let pass = 0, fail = 0;
 const eq = (name, got, want) => {
@@ -188,6 +189,44 @@ eq("เคส 5: entries ว่าง → \"\"", buildLineExport([]), "");
     "- คุณสุคุณลิม : แก้งาน (รอCF)",
   ].join("\n");
   eq("เคส 9: วันเดียวสถานะต่างกัน หัวเดียว สถานะต่อท้ายคน", buildLineExport(entries), want);
+}
+
+// ── ทำหลายวัน: วันเริ่ม → วันเสร็จงาน (0176 · เจ้าของ 1 ธ.ค.69) ──
+{
+  const j = (o) => JSON.stringify(o);
+  const one = { scheduled_date: "2026-12-04" };
+  const week = { scheduled_date: "2026-12-04", end_date: "2026-12-10" };
+  const cross = { scheduled_date: "2026-12-28", end_date: "2027-01-03" };
+  eq("ทำวันเดียว: มีวันเดียว", j(rangeDays(one)), j(["2026-12-04"]));
+  eq("ทำวันเดียว: ไม่มีป้ายช่วง", rangeLabel(one), "");
+  eq("ทำ 7 วัน: กางครบทุกวัน", j(rangeDays(week)), j(["2026-12-04", "2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"]));
+  eq("ทำ 7 วัน: ป้าย", rangeLabel(week), "4 - 10 ธ.ค.");
+  eq("ข้ามเดือน/ข้ามปี: ป้าย", rangeLabel(cross), "28 ธ.ค. - 3 ม.ค.");
+  eq("ข้ามเดือน: 7 วัน วันสุดท้ายถูก", j([rangeDays(cross).length, rangeDays(cross)[6]]), j([7, "2027-01-03"]));
+  eq("วันเสร็จก่อนวันเริ่ม (ข้อมูลเพี้ยน) = ถือว่าทำวันเดียว", j([isMultiDay({ scheduled_date: "2026-12-10", end_date: "2026-12-04" }), rangeEnd({ scheduled_date: "2026-12-10", end_date: "2026-12-04" })]), j([false, "2026-12-10"]));
+  eq("วันเสร็จ = วันเริ่ม = ทำวันเดียว", isMultiDay({ scheduled_date: "2026-12-10", end_date: "2026-12-10" }), false);
+  eq("ยังไม่ลงวัน (อยู่ในถัง) = ไม่มีวัน", j(rangeDays({ scheduled_date: null, end_date: "2026-12-10" })), j([]));
+  eq("ช่วงยาวผิดปกติ ตัดที่เพดาน", rangeDays({ scheduled_date: "2026-01-01", end_date: "2029-01-01" }).length, RANGE_MAX_DAYS);
+  eq("เลื่อนวัน ข้ามเดือน", addDaysIso("2026-12-30", 3), "2027-01-02");
+  eq("ห่างกี่วัน", diffDays("2026-12-04", "2026-12-10"), 6);
+
+  // ข้อความคัดลอกไปไลน์: ขึ้นครั้งเดียวใต้วันเริ่ม + "ชื่อ วันที่ - วันที่"
+  const entries = [
+    { customer_name: "สมชาย", work_desc: "ปูกระเบื้อง", extra_note: "", duration_note: "", scheduled_date: "2026-12-04", end_date: "2026-12-10", start_time: "09:00", status: "confirmed", bucket: "scheduled", kind: "work", sort_order: 0 },
+    { customer_name: "คุณนัท", work_desc: "เริ่มงาน", extra_note: "", duration_note: "ทำ3วัน", scheduled_date: "2026-12-04", start_time: "09:00", status: "wait_cf", bucket: "scheduled", kind: "work", sort_order: 1 },
+    { customer_name: "ฝน", work_desc: "ต่องานเฟส2", extra_note: "", duration_note: "", scheduled_date: "2026-12-28", end_date: "2027-01-03", start_time: "09:00", status: "confirmed", bucket: "scheduled", kind: "work", sort_order: 0 },
+  ];
+  const want = [
+    "☀️🌤️ อัพเดทคิวเดือนธันวาคม 🌤️✨",
+    "",
+    "🔴 วันที่ 4 ธันวาคม 2569 , 9.00 น.",
+    "- คุณสมชาย 4 - 10 ธ.ค. : ปูกระเบื้อง",
+    "- คุณนัท : เริ่มงาน (ทำ3วัน) (รอCF)",
+    "",
+    "🔴 วันที่ 28 ธันวาคม 2569 , 9.00 น.",
+    "- คุณฝน 28 ธ.ค. - 3 ม.ค. : ต่องานเฟส2",
+  ].join("\n");
+  eq("คัดลอกไปไลน์: ทำหลายวันขึ้น 'ชื่อ วันที่ - วันที่' ครั้งเดียวใต้วันเริ่ม · ไม่ขึ้นซ้ำเดือนถัดไป", buildLineExport(entries), want);
 }
 
 console.log(`\n${fail === 0 ? "✓ PASS" : "✗ FAIL"}  ${pass}/${pass + fail}`);
