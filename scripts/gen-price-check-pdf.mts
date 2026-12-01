@@ -56,7 +56,8 @@ const DIGI_JR: OptDef = { name: "มือจับดิจิตอล JR Prim
 const DIGI_S1: OptDef = { name: "มือจับดิจิตอล S1 (ก้านโยก) 1 ชุด", detail: "ไม่รวมโช้ค", patch: { addons: { digihandle: "10000" } } };
 const LOWRAIL: OptDef = { name: `เปลี่ยนรางเป็น "รางเตี้ย (งานใน)"`, detail: "แทนรางกันน้ำ", patch: { spec: { bottomrail: "รางเตี้ย (งานใน)" } } };
 const SLIDE_EVECCA: OptDef = { name: "ชุดออโต้บานเลื่อน Evecca 1 ชุด", detail: "รวมสายพาน · สั่งงานด้วยรีโมท", patch: { addons: { slide_auto: { brand: "evecca" } } } };
-const C_BLACK = colorOpt("black"), C_SAHARA = colorOpt("sahara"), C_TEAK = colorOpt("wood_teak");
+// สีดำ = ราคาเท่าขาว (เจ้าของสั่งไม่ต้องใส่ในใบตรวจ 1 ธ.ค.69)
+const C_SAHARA = colorOpt("sahara"), C_TEAK = colorOpt("wood_teak");
 const G_CLEAR6 = glassOpt("ใส หนา 6 มม."), G_TEMP6 = glassOpt("เทมเปอร์ใส หนา 6 มม."), G_TEMP8 = glassOpt("เทมเปอร์ใส หนา 8 มม."), G_TEMP10 = glassOpt("เทมเปอร์ใส หนา 10 มม.");
 const G_LAMI44 = glassOpt("ลามิเนตใส ฟิล์มใส 0.38 หนา 4+4 มม.");
 
@@ -65,13 +66,13 @@ const CASES: CaseDef[] = [
     prodId: "sms_slide", title: "บานเลื่อน SMS", kind: "slide",
     base: { form: "สลับ" },
     sizes: [{ tag: "เล็ก", patch: { w: 100, h: 100, p: 2 } }, { tag: "กลาง", patch: { w: 250, h: 240, p: 2 } }],
-    opts: [LOWRAIL, GRID11, MQ_SMALL, MQ_BIG, WRAP3, C_BLACK, C_SAHARA, C_TEAK, G_CLEAR6, G_TEMP6, G_LAMI44, SLIDE_EVECCA],
+    opts: [LOWRAIL, GRID11, MQ_SMALL, MQ_BIG, WRAP3, C_SAHARA, C_TEAK, G_CLEAR6, G_TEMP6, G_LAMI44, SLIDE_EVECCA],
   },
   {
     prodId: "euro_slide", title: "บานเลื่อน ยูโร", kind: "slide",
     base: { form: "สลับ" },
     sizes: [{ tag: "เล็ก", patch: { w: 100, h: 100, p: 2 } }, { tag: "กลาง", patch: { w: 250, h: 240, p: 2 } }],
-    opts: [LOWRAIL, GRID11, MQ_SMALL, MQ_BIG, WRAP3, C_BLACK, C_SAHARA, C_TEAK, G_CLEAR6, G_TEMP6, G_LAMI44, SLIDE_EVECCA],
+    opts: [LOWRAIL, GRID11, MQ_SMALL, MQ_BIG, WRAP3, C_SAHARA, C_TEAK, G_CLEAR6, G_TEMP6, G_LAMI44, SLIDE_EVECCA],
   },
   {
     prodId: "slimlux", title: "บานเลื่อนเฟรมบาง SlimLux", kind: "slide",
@@ -79,9 +80,10 @@ const CASES: CaseDef[] = [
     sizes: [{ tag: "เล็ก", patch: { w: 250, h: 240, p: 2 } }, { tag: "กลาง", patch: { w: 400, h: 240, p: 4, form: "เปิดคู่กลาง" } }],
     opts: [
       { name: `เปลี่ยนรางเป็น "ซ่อนราง"`, detail: "แทนโชว์ราง", patch: { spec: { slxrail: "ซ่อนราง" } } },
-      { name: "เสริมคานซัพพอร์ท", detail: "ช่องสเปค คานซัพพอร์ท", patch: { spec: { slxbeam: "เสริมคานซัพพอร์ท" } } },
+      // ⚠ ต้องใช้ "ปุ่มของเสริม" (beam_support) — ช่องสเปค slxbeam แค่เปลี่ยนข้อความในใบเสนอ ไม่บวกเงิน (เจ้าของท้วง 1 ธ.ค.69)
+      { name: "เสริมคานซัพพอร์ท", detail: "กดปุ่ม เสริมคาน ในหมวดของเสริม · กว้างเกิน 3 ม. +500 บาท/ม.", patch: { addons: { beam_support: "yes" }, spec: { slxbeam: "เสริมคานซัพพอร์ท" } } },
       { name: "Soft Close หน่วงบาน 1 ชุด", patch: { addons: { soft_close: "yes" } } },
-      GRID11, MQ_PLEAT, WRAP3, C_BLACK, C_SAHARA, G_TEMP8, G_TEMP10,
+      GRID11, MQ_PLEAT, WRAP3, C_SAHARA, G_TEMP8, G_TEMP10,
       { name: "ชุดออโต้บานเลื่อน SlimLux", detail: "ชุดบานแรก + บานเพิ่ม + ราง · ระบบสั่งงาน Touch Switch", patch: { addons: { slide_auto: { brand: "slimlux", touch: true } } } },
     ],
   },
@@ -95,7 +97,7 @@ const CASES: CaseDef[] = [
       { name: `เพิ่มมุ้ง (กรอบ FUJI) — ช่องสเปค มุ้ง = "มี"`, patch: { spec: { odmesh: "มี" } } },
       { name: `ตลับกุญแจ "มัลติพ้อย"`, detail: "แทนล็อคปกติ", patch: { spec: { odlock: "มัลติพ้อย" } } },
       { name: `ครอบวงกบ กล่อง 1.6"×4" เมืองทอง = "มี"`, detail: "ช่องสเปค ครอบวงกบ · สีกล่อง ดำ", patch: { spec: { odwrap: "มี" } } },
-      CLOSER, DIGI_JR, GRID11, C_BLACK, C_SAHARA, C_TEAK, G_TEMP6, G_LAMI44,
+      CLOSER, DIGI_JR, GRID11, C_SAHARA, C_TEAK, G_TEMP6, G_LAMI44,
     ],
   },
   {
@@ -106,7 +108,7 @@ const CASES: CaseDef[] = [
       { name: `เปลี่ยนเป็น "เปิดข้าง"`, patch: { form: "เปิดข้าง" } },
       { name: "เสริมแขนค้ำ 1 ชุด", patch: { addons: { awn_brace: "yes" } } },
       { name: "ทำเป็น Tilt & Turn", detail: "คิดต่อบาน", patch: { addons: { awn_tt: "yes" } } },
-      GRID11, MQ_SMALL, WRAP4, C_BLACK, C_SAHARA, C_TEAK, G_CLEAR6, G_TEMP6,
+      GRID11, MQ_SMALL, WRAP4, C_SAHARA, C_TEAK, G_CLEAR6, G_TEMP6,
       { name: "ชุดออโต้บานกระทุ้ง (ให้ระบบเลือกรุ่นตามขนาดบาน)", detail: "รวมค่าส่ง · สั่งงานด้วยรีโมท", patch: { addons: { awn_auto: "auto" } } },
     ],
   },
@@ -114,7 +116,7 @@ const CASES: CaseDef[] = [
     prodId: "fixed", title: "บานติดตาย", kind: "fixed",
     base: { form: "กระจกล้วน" },
     sizes: [{ tag: "เล็ก", patch: { w: 80, h: 80, p: 1 } }, { tag: "กลาง", patch: { w: 150, h: 150, p: 1 } }],
-    opts: [GRID11, GRID22, WRAP4, C_BLACK, C_SAHARA, C_TEAK, G_CLEAR6, G_TEMP6, G_TEMP10, G_LAMI44],
+    opts: [GRID11, GRID22, WRAP4, C_SAHARA, C_TEAK, G_CLEAR6, G_TEMP6, G_TEMP10, G_LAMI44],
   },
   {
     prodId: "folding", title: "บานเฟี้ยม", kind: "fold",
@@ -124,7 +126,7 @@ const CASES: CaseDef[] = [
       { name: `เปลี่ยนธรณีเป็น "ธรณีหลังเต่า"`, detail: "แทนธรณีกันน้ำ", patch: { spec: { threshf: "ธรณีหลังเต่า" } } },
       { name: `เปลี่ยนธรณีเป็น "รางยู"`, detail: "แทนธรณีกันน้ำ", patch: { spec: { threshf: "รางยู" } } },
       { name: "ซ่อนราง", patch: { addons: { hide_track: "yes" } } },
-      GRID11, MQ_PLEAT, WRAP3, C_BLACK, C_SAHARA, C_TEAK, G_TEMP6, G_LAMI44,
+      GRID11, MQ_PLEAT, WRAP3, C_SAHARA, C_TEAK, G_TEMP6, G_LAMI44,
     ],
   },
   {
@@ -132,7 +134,7 @@ const CASES: CaseDef[] = [
     base: {},
     sizes: [{ tag: "เล็ก", patch: { w: 80, h: 200, p: 1 } }, { tag: "กลาง", patch: { w: 90, h: 240, p: 1 } }],
     opts: [
-      CLOSER, DIGI_S1, GRID11, WRAP3, C_BLACK, G_TEMP8,
+      CLOSER, DIGI_S1, GRID11, WRAP3, G_TEMP8,
       { name: "ชุดออโต้ Velora (มอเตอร์ Kuangdi) 1 บาน", detail: "รวมค่าส่ง · ระบบสั่งงาน Touch Switch", patch: { addons: { velora_motor: { touch: true } } } },
       { name: "ชุดออโต้ Velora 1 บาน + สแกนหน้า", detail: "รวมค่าส่ง · ระบบสั่งงาน สแกนหน้า", patch: { addons: { velora_motor: { scan: true } } } },
     ],
@@ -150,7 +152,7 @@ const CASES: CaseDef[] = [
       { name: `เปลี่ยนใบเป็นกล่อง 1×4 นิ้ว โชว์หน้า 4 นิ้ว (10.16 ซม.)`, detail: "เว้น 2 ซม.", patch: { spec: { rnBox: "1x4", rnFace: "10.16" } } },
       { name: `เปลี่ยนใบเป็นกล่อง 1.6×4 นิ้ว โชว์หน้า 1.6 นิ้ว (4.5 ซม.)`, detail: "เว้น 2 ซม.", patch: { spec: { rnBox: "1.6x4", rnFace: "4.5" } } },
       { name: `โครงดาม = "ไม่รวมโครง"`, detail: "ตัดโครงดามออก", patch: { spec: { rnFrame: "ไม่รวมโครง" } } },
-      C_BLACK, C_SAHARA, C_TEAK,
+      C_SAHARA, C_TEAK,
       { name: `ทำเป็น "บานเลื่อน"`, detail: "ช่อง รูปแบบ ตัวล่าง = บานเลื่อน", patch: { spec: { panelform: "บานเลื่อน" } } },
       { name: `ทำเป็น "บานเปิด"`, detail: "ช่อง รูปแบบ ตัวล่าง = บานเปิด", patch: { spec: { panelform: "บานเปิด" } } },
     ],
@@ -172,7 +174,7 @@ const CASES: CaseDef[] = [
       { name: `เปลี่ยนวัสดุมุงเป็น "โพลีตัน"`, patch: { material: "โพลีตัน" } },
       { name: `เปลี่ยนวัสดุมุงเป็น "เมทัลชีท EPS 1 นิ้ว PVC"`, patch: { material: "เมทัลชีท EPS 1 นิ้ว PVC" } },
       { name: `เปลี่ยนวัสดุมุงเป็น "ชินโคร์ HC"`, patch: { material: "ชินโคร์ HC" } },
-      C_BLACK, C_SAHARA,
+      C_SAHARA,
     ],
   },
 ];
@@ -533,7 +535,7 @@ if (!DEBUG || process.argv.includes("--pdf")) {
   if (process.argv.includes("--shots")) {
     await page.setViewportSize({ width: 794, height: 1123 });
     const n = await page.evaluate(() => document.querySelectorAll(".pg").length);
-    for (const i of [0, 1, 4, 9, 10].filter((x) => x < n)) await page.locator(".pg").nth(i).screenshot({ path: `docs/_price-check-p${i + 1}.png` });
+    for (const i of [0, 1, 3, 4, 9, 10].filter((x) => x < n)) await page.locator(".pg").nth(i).screenshot({ path: `docs/_price-check-p${i + 1}.png` });
   }
   await browser.close();
   if (!process.argv.includes("--keep-html")) fs.unlinkSync(tmp);
