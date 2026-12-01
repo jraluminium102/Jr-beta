@@ -56,7 +56,7 @@ import { stockColorOfCalc } from "@/lib/calculator40/stock-link";
 import { cutHardwareLines, HANDLE_FIELDS, HW_FROM_CUTLIST } from "@/lib/calculator40/hardware-from-cutlist";
 // ชื่อโชว์/ลำดับกระจกตามลิสต์เจ้าของ (4 พ.ย.69) — แหล่งเดียวทั้งดรอปดาวน์ ใบเสนอ และ engine
 // @ts-expect-error — ESM JS ล้วน
-import { glassOptionGroups, glassDisplayName, glassCanonical } from "@/lib/calculator40/glass-catalog.mjs";
+import { glassOptionGroups, glassDisplayName, glassCanonical, glassGroupsOnly, roofGlassChoice, roofMaterialLabel, isRoofGlassMaterial, roofMaterialOptions, roofMaterialSelectValue, ROOF_GLASS_MATERIAL_LABELS, ROOF_GLASS_STD } from "@/lib/calculator40/glass-catalog.mjs";
 import GlassPicker from "@/components/calculator40/GlassPicker";
 import { computeServices, EMPTY_SERVICES, type ServiceInput } from "@/lib/calculator40/services";
 import SubPanesSection from "@/components/calculator40/SubPanesSection";
@@ -900,7 +900,8 @@ export default function Calculator40Client({ customers = [], priceOverride, line
     } else if (prod.id === "roof") {
       // #5-9 เจ้าของสั่ง 5 ต.ค.69 — หลังคาเพิง: สะท้อนวัสดุ/แป/โครง/เพลท/ปลายหลังคา/โซ่/ซ่อนสโลป
       const matRaw = String(material || prod.defMaterial || "");
-      const mat = matRaw.startsWith("กระจก") ? `กระจกนิรภัยลามิเนต (${matRaw.replace("กระจก", "").trim()})` : matRaw;
+      const mat = roofGlassChoice(matRaw, spec) ? "กระจกนิรภัยลามิเนต"
+        : matRaw.startsWith("กระจก") ? `กระจกนิรภัยลามิเนต (${matRaw.replace("กระจก", "").trim()})` : matRaw;
       const batten = spec?.batten || "แปเดี่ยว";
       const frame = spec?.roofframe === "โครงเหล็กชุบซิงค์" ? "โครงเหล็กชุบซิงค์(ไม่ทาสี)" : "โครงอลูมิเนียม";
       const hs = spec?.hideslopemat && spec.hideslopemat !== "—" ? ` (ซ่อนสโลปหลังคาด้วย${spec.hideslopemat})` : "";
@@ -1040,7 +1041,10 @@ export default function Calculator40Client({ customers = [], priceOverride, line
     // กระจกช่องแสงแยก (13 พ.ย.69) — ขึ้นเฉพาะเมื่อคิดเงินจริง (มีช่องแสง + เลือกกระจกต่างจากบาน)
     const litLn = ((result as any).lines || []).find((l: any) => l?.cat === "glass" && l.litType);
     if (litLn) jobLines.push("- ช่องแสง: " + glassLine(litLn.litType).replace(/^- /, ""));
-    if (material) jobLines.push(`- วัสดุ: ${prod.materialLabels?.[material] ?? material}`);
+    // หลังคากระจกที่เลือกชนิดกระจกเอง → พิมพ์ชื่อกระจกตัวนั้น (ไม่ใช่ "กระจก 4+4" ของวัสดุมุง)
+    //   ไม่เลือก = ตัวมาตรฐาน ก็พิมพ์ชื่อเต็มเหมือนกัน (เจ้าของ: 4+4 / 5+5 ก็คือกระจกลามิเนต ไม่แยก)
+    const roofGlassOn = isRoofGlassMaterial(material) && (prod.specOpts ?? []).some((o: any) => o.key === "roofglass");
+    if (material) jobLines.push(`- วัสดุ: ${roofGlassOn ? roofMaterialLabel(material, spec) : (prod.materialLabels?.[material] ?? material)}`);
     if (sheetColor) jobLines.push(`- วัสดุมุง: ${sheetColor}`);
     if (mqDetail) jobLines.push(`- ${mqDetail}`); // มุ้ง + ผ้ามุ้ง (ตามที่เลือก)
     specDetailLines.forEach((l) => jobLines.push(l));
@@ -1612,7 +1616,9 @@ export default function Calculator40Client({ customers = [], priceOverride, line
                   <GlassSelect label="กระจก (ทั้งห้อง)" value={glassType} onChange={setGlassType} groups={glassGroups} />
                 )}
                 {prod.materials?.length > 0 && (
-                  <Select label={prod.materialLabel || "วัสดุ"} value={material} onChange={setMaterial} opts={prod.materials} labels={prod.materialLabels} />
+                  <Select label={prod.materialLabel || "วัสดุ"} value={roofMaterialSelectValue(material, prod.materials)} onChange={setMaterial}
+                    opts={roofMaterialOptions(prod.materials)}
+                    labels={(prod.materials as string[]).some((m) => isRoofGlassMaterial(m)) ? { ...(prod.materialLabels || {}), ...ROOF_GLASS_MATERIAL_LABELS } : prod.materialLabels} />
                 )}
                 {/* ช่องรายด้าน/รอยต่อ ของหลังคาหลายด้าน ไม่โผล่ตรงนี้ — RoofSidesEditor คุมทั้งชุด (ไม่งั้นได้ 2 ที่กรอกชนกัน) */}
                 {(prod.specOpts ?? []).filter((o: any) => !/^(side\d|joint\d)/.test(o.key)).map((o: any) => {
@@ -1634,12 +1640,19 @@ export default function Calculator40Client({ customers = [], priceOverride, line
                   }
                   // specOpts type:'glass' → เลือกกระจกจากลิสต์กระจกเดียวกับช่องกระจกหลัก (ไม่รวมแผ่นแทนกระจก) · ว่าง = ตามบาน (13 พ.ย.69)
                   if (o.type === 'glass') {
+                    // หลังคากระจก (26 พ.ย.69): ช่องนี้โผล่เฉพาะตอนวัสดุมุงเป็น "กระจกลามิเนต" · ว่าง = ตัวมาตรฐาน (ลามิเนตใส ฟิล์มใส 0.38 · ราคาเดิม)
+                    //   รายการ = กระจกลามิเนตทั้งหมดจากลิสต์เดียวกับประตู/หน้าต่าง (glassOnly) · ความหนาเลือกที่นี่ที่เดียว
+                    const matNow = String(material || prod.defMaterial || "");
+                    if (o.forMaterial && !matNow.startsWith(o.forMaterial)) return null;
+                    const stdName = (ROOF_GLASS_STD as Record<string, string>)[matNow];
                     return (
                       <div key={o.key} className="block">
                         <span className="text-xs font-medium text-ink-3">{o.label}</span>
                         <GlassPicker value={spec[o.key] ?? ""} onChange={(v) => setSpec((s) => ({ ...s, [o.key]: v }))}
-                          groups={glassGroups.filter((g) => g.cat !== "แทนกระจก")} className="mt-1.5" ariaLabel={o.label}
-                          emptyLabel={`ตามบาน (${glassDisplayName(glassType || prod.defGlass || "")})`} />
+                          groups={o.glassOnly ? glassGroupsOnly(glassGroups, o.glassOnly) : glassGroups.filter((g) => g.cat !== "แทนกระจก")} className="mt-1.5" ariaLabel={o.label}
+                          emptyLabel={o.forMaterial
+                            ? `${stdName ?? matNow} (มาตรฐาน)`
+                            : `ตามบาน (${glassDisplayName(glassType || prod.defGlass || "")})`} />
                       </div>
                     );
                   }
