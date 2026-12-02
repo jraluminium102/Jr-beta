@@ -122,6 +122,11 @@ export const RM = {
   //     (เจ้าของสั่ง "เอาทุกอย่างอ้างอิงตามไฟล์ล่าสุด อะไรที่ไฟล์ล่าสุดไม่มีก็ไม่ต้องมี")
   'ชินโคร์ Shade 4มม': { p: 1050, u: 'ตร.ม.' },
   'ชินโคร์ Prime 10มม': { p: 4348, u: 'ตร.ม.' },
+  // ชินโคร์ Grand 10 มม. ใส (ไฟล์ 26 พ.ย.69 · ราคาหลังคา!D20 = ROUND(15,950 ÷ (1.38×3)) = 3,853) — กติกาเหมือน Prime ทุกอย่าง (กว้าง 1.38 · แผ่น 3/6 ม. · ฝาครอบตัวเดียวกัน) ต่างแค่ราคาแผ่น
+  'ชินโคร์ Grand 10มม': { p: 3853, u: 'ตร.ม.' },
+  // ไวนิล เทา/น้ำตาล (ไฟล์ 26 พ.ย.69 · ราคาหลังคา!D23/D24): แผ่นยาว 6 ม. หน้ากว้าง 34.2 ซม. 2,340 · ฝาครอบ 6 ม. 360 — ไวนิลขาวคงเดิม (7 ม. · 25 ซม. · 1,540 / 245)
+  //   เว็บเลือกที่ช่อง "สีวัสดุมุง" ของวัสดุ ไวนิล (สีขาว / สีเทา / สีน้ำตาล) → ตัวแปร VC ในสูตร = เลือกสีเทาหรือน้ำตาล
+  'ไวนิล สี': { p: 2340, u: 'แผ่น' }, 'ฝาครอบไวนิล สี': { p: 360, u: 'เส้น' },
   'รางหลังคาเลื่อน': { p: 4080, u: 'เส้น' },   // ชีต "ราคาหลังคา" v20.1 แถว 16
   // ปลายหลังคา / รางน้ำ (ชีต "ราคาหลังคา" v20.1 แถว 21-22) — สแตนเลส ไม่คูณตัวคูณอลู
   'รางน้ำสแตนเลส M': { p: 990, u: 'ม.' }, 'รางน้ำสแตนเลส L': { p: 1035, u: 'ม.' },
@@ -193,7 +198,7 @@ const multiSideOpts = (kind) => {
 export const MULTI_SIDE_DEF = { 1: { w: 400, p: 150, d: 400 }, 2: { w: 300, p: 100, d: 300 } };   // ด้าน 3-6 = 0 (ยังไม่ใช้)
 // เมทัลชีท 3 ชนิดตามไฟล์ v20.1 (3 ก.ย.69) — 'เมทัลชีท' รวมเดิมไม่มีในไฟล์แล้ว (ดู MULTI_MATERIAL_ALIAS)
 const MULTI_SHEET_COLORS = { 'ไวนิล': SC_VINYL, 'ดีไลท์': SC_DELIGHT, 'เมทัลชีท EPS 2 นิ้ว เหล็ก': SC_METAL, 'เมทัลชีท EPS 2 นิ้ว PVC': SC_METAL, 'เมทัลชีท EPS 1 นิ้ว PVC': SC_METAL };
-const MULTI_MATERIALS = ['ไวนิล', 'ดีไลท์', 'โพลีตัน', 'ชินโคร์ HC', 'ชินโคร์ Sup', 'ชินโคร์ Shade 4มม', 'ชินโคร์ Prime 10มม', 'เมทัลชีท EPS 2 นิ้ว เหล็ก', 'เมทัลชีท EPS 2 นิ้ว PVC', 'เมทัลชีท EPS 1 นิ้ว PVC', 'กระจก 4+4', 'กระจก 5+5'];
+const MULTI_MATERIALS = ['ไวนิล', 'ดีไลท์', 'โพลีตัน', 'ชินโคร์ HC', 'ชินโคร์ Sup', 'ชินโคร์ Shade 4มม', 'ชินโคร์ Prime 10มม', 'ชินโคร์ Grand 10มม', 'เมทัลชีท EPS 2 นิ้ว เหล็ก', 'เมทัลชีท EPS 2 นิ้ว PVC', 'เมทัลชีท EPS 1 นิ้ว PVC', 'กระจก 4+4', 'กระจก 5+5'];
 const MULTI_MATERIAL_ALIAS = { 'เมทัลชีท': 'เมทัลชีท EPS 2 นิ้ว เหล็ก' };
 const MULTI_ADDONS = ['slide_motor', 'roof_pole', 'truss_beam', 'roof_eave', 'gutter', 'chain_drain', 'pipe_cover', 'gutter_cover', 'beam_cover', 'hide_slope', 'roof_sealer', 'roof_film', 'ceil_under', 'demolish'];
 // กันสาด/จั่วหลายด้าน = ชุดเดียวกับหลังคาปกติ → มีหลังคาผสม (roof_2nd) ด้วย (เจ้าของทัก 29 ต.ค.69 "ทำไมไม่มีให้เลือกหลังคาผสม")
@@ -1512,7 +1517,8 @@ export const PRODUCTS = {
       { name: 'ล้อไกด์ประคองหลัง', sku: 'JR02943', price: 30, unit: 'ตัว', count: '4' },
       // motorSellKey = ขายฟิกตามชีตราคาออโต้ ไม่ผ่านกำไร (เจ้าของเคาะ 5 ก.ย.69 "ตัวแรกก็ขาย 25,000 ฟิก")
       { name: 'มอเตอร์', orderOnly: true, price: 10000, ref: 'MOTOR.ประตูรั้ว', motorSellKey: 'ประตูรั้ว', unit: 'ตัว', count: "(spec && spec.drive && spec.drive.indexOf('มือผลัก') >= 0) ? 0 : 1" },
-      { name: 'รีโมท', orderOnly: true, price: 500, unit: 'ตัว', count: 'Math.max(0, Math.round(+spec.gremote || 0))' },
+      // 26 พ.ย.69 (ไฟล์ #42): รีโมทแถม 1 ตัว · ตัวที่ 2 ขึ้นไปขายตัวละ 1,000 (ฟิก ไม่ผ่านกำไร) · ทุน 500/ตัว อยู่ในทุนรวม · มีเฉพาะตอนมีมอเตอร์ (B32 = IF(มอเตอร์="มี", จำนวน, 0))
+      { name: 'รีโมท', orderOnly: true, price: 500, motorSellKey: 'ประตูรั้ว รีโมทเพิ่ม', fixFree: 1, unit: 'ตัว', count: "(spec && spec.drive && spec.drive.indexOf('มือผลัก') >= 0) ? 0 : Math.max(0, Math.round(spec.gremote == null || spec.gremote === '' ? 1 : +spec.gremote || 0))" },
       // เหมา 2,000/ชุด · ค่าตั้งต้นในไฟล์ = ไม่มี
       { name: 'เดินไฟ (เหมา)', orderOnly: true, price: 2000, ref: 'MOTOR.ประตูรั้ว เดินไฟ', unit: 'ชุด', count: "spec.gwire==='มี'?1:0" },
     ],
@@ -1533,7 +1539,7 @@ export const PRODUCTS = {
       { key: 'gaRun', label: '[สลับ] A กี่ท่อน/ชุด', type: 'number', def: '3', step: 1 },
       { key: 'gbRun', label: '[สลับ] B กี่ท่อน/ชุด', type: 'number', def: '5', step: 1 },
       { key: 'drive', label: 'ระบบขับเคลื่อน', opts: ['มอเตอร์อัตโนมัติ', 'มือผลัก (ไม่มีมอเตอร์)'], def: 'มอเตอร์อัตโนมัติ', priced: true },
-      { key: 'gremote', label: 'รีโมท (จำนวน)', type: 'number', def: '0', step: 1 },
+      { key: 'gremote', label: 'รีโมท (จำนวน · แถม 1 ตัว · ตัวถัดไป 1,000)', type: 'number', def: '1', step: 1 },
       { key: 'gwire', label: 'เดินไฟ (เหมา)', opts: ['ไม่มี', 'มี'], def: 'ไม่มี', priced: true },
       { key: 'gaterail', label: 'ราง', opts: ['รางใหม่', 'ใช้รางเดิม'], def: 'รางใหม่', priced: true },
       { key: 'gaterailLen', label: 'ความยาวราง (ซม.)', type: 'number', def: '', step: 10, placeholder: 'ว่าง = กว้าง×2−50' },   // v20.1 B9 กรอกเอง
@@ -1902,6 +1908,7 @@ export const PRODUCTS = {
       'ชินโคร์ Sup': [{ n: 'SP-NB00 ขาวขุ่น', dot: '#e5e7eb' }, { n: 'SP-NB30 Foggy Brown', dot: '#78350f' }, { n: 'SP-B857 Marine Blue', dot: '#1e3a8a' }, { n: 'SP-NC95 Light Brown', dot: '#b45309' }],
       'ชินโคร์ Shade 4มม': [{ n: 'Shade-430S Pearl White', dot: '#f9fafb' }],
       'ชินโคร์ Prime 10มม': [{ n: 'Prime 562 Brownish Green', dot: '#3d6b4f' }],
+      'ชินโคร์ Grand 10มม': [{ n: 'Grand ใส 10 มม.', dot: 'rgba(150,200,240,.7)' }],
       'เมทัลชีท EPS 2 นิ้ว เหล็ก': 'METAL', 'เมทัลชีท EPS 2 นิ้ว PVC': 'METAL', 'เมทัลชีท EPS 1 นิ้ว PVC': 'METAL',
     },
     sheetColorSets: { METAL: SC_METAL },
@@ -1909,7 +1916,7 @@ export const PRODUCTS = {
     materialLabel: 'วัสดุมุง',
     // วัสดุมุง 12 ชนิด = ชีต "ราคาหลังคา" v20.1 เป๊ะ (เจ้าของสั่ง 3 ก.ย.69 "อะไรที่ไฟล์ล่าสุดไม่มีก็ไม่ต้องมี")
     //   ถอดออก: ชินโคร์ Nature 6มม · Grand 10มม · เมทัลชีท 8 แบบเดิม (เหลือ 3 ตามไฟล์ ดู materialAlias)
-    materials: ['ไวนิล', 'ดีไลท์', 'โพลีตัน', 'ชินโคร์ HC', 'ชินโคร์ Sup', 'ชินโคร์ Shade 4มม', 'ชินโคร์ Prime 10มม',
+    materials: ['ไวนิล', 'ดีไลท์', 'โพลีตัน', 'ชินโคร์ HC', 'ชินโคร์ Sup', 'ชินโคร์ Shade 4มม', 'ชินโคร์ Prime 10มม', 'ชินโคร์ Grand 10มม',
       'เมทัลชีท EPS 2 นิ้ว เหล็ก', 'เมทัลชีท EPS 2 นิ้ว PVC', 'เมทัลชีท EPS 1 นิ้ว PVC', 'กระจก 4+4', 'กระจก 5+5'],
     materialAlias: {
       // ชื่อเก่า → ชื่อใหม่: ใส่ได้เฉพาะคู่ที่เป็น "ของชิ้นเดียวกัน เปลี่ยนชื่อ" เท่านั้น
@@ -1921,6 +1928,7 @@ export const PRODUCTS = {
     },
     defMaterial: 'ไวนิล',
     vars: {
+      VC: "(material==='ไวนิล'&&(SCOL.indexOf('เทา')>=0||SCOL.indexOf('น้ำตาล')>=0))",   // ไวนิล เทา/น้ำตาล (สีวัสดุมุง) — แผ่น 34.2 ซม. × 6 ม. · ราคาคนละตัวกับไวนิลขาว (ไฟล์ 26 พ.ย.69)
       Wc: 'W*100', Dc: 'H*100',
       // ระยะจันทัน max (ซม.) — เวฟ 5 (16 ก.ย.69) decisions ข้อ 5 "หลังคาทุกทรงตามไฟล์":
       //   ไวนิล = 100 (ไฟล์ v1 ทั้ง คิดทุน E1 · หลังคา_ตัด F45 · ไฟล์ตัดเดิมก็ 100) — เดิมเว็บ 75 ที่เคาะไว้ 27 ส.ค.69 ถูกยกเลิกแล้ว
@@ -1929,7 +1937,7 @@ export const PRODUCTS = {
       E1: "material.indexOf('เมทัล')>=0?100:(material==='ดีไลท์'?100:(material==='โพลีตัน'?122:(material.indexOf('ชินโคร์')>=0?138:100)))",
       E2: 'Math.ceil((W*100)/E1)+1',                 // จำนวนแนวจันทัน/เพลท
       // ชินโคร์ไลท์ = ตร.ม. ที่ซื้อจริง เมื่อเลือกความยาวแผ่นคุ้มสุด (v20.1 บล็อก J) — แทน E7 เดิมที่ตรึงความยาวตามยื่น
-      SCL: "(function(){var R=Math.ceil(Wc/138),D=Math.max(Dc,1),PR=(material==='ชินโคร์ Prime 10มม');var best=1e15;[3,4,5,6].forEach(function(L){if(L*100<D)return;if(PR&&(L===4||L===5))return;var t=Math.max(1,Math.trunc(L*100/D));var s=Math.ceil(R/t)*1.38*L;if(s<best)best=s;});return best<1e15?best:R*1.38*Math.ceil(D/100);})()",
+      SCL: "(function(){var R=Math.ceil(Wc/138),D=Math.max(Dc,1),PR=(material==='ชินโคร์ Prime 10มม'||material==='ชินโคร์ Grand 10มม');var best=1e15;[3,4,5,6].forEach(function(L){if(L*100<D)return;if(PR&&(L===4||L===5))return;var t=Math.max(1,Math.trunc(L*100/D));var s=Math.ceil(R/t)*1.38*L;if(s<best)best=s;});return best<1e15?best:R*1.38*Math.ceil(D/100);})()",
       // ② คำนวณ ตรงไฟล์ v1 (หลังคา_ตัด ⑦ แผงค่าหัก/ค่าคงที่ · คิดทุน หลังคา)
       // เวฟ 5: ยื่นเอียง = √(ยื่น² + ตก²) ตามใบตัด v1 E9 (เดิมใช้ องศา 7 ตายตัว → 201.5 แทน 200.8)
       //   "ตก" กรอกได้ (หลังคา_ตัด B8 = 18 ซม. ค่าตั้งต้นในไฟล์ · องศาที่ได้ ≈ 5.1°)
@@ -2012,9 +2020,11 @@ export const PRODUCTS = {
       //   สูตรตรงชีต "คิดทุน หลังคา" E8 · ฝาครอบยังนับต่อแถบเหมือนเดิม (E9 ไม่หารแผ่น)
       // ── อิง v20.1 ชีต "คิดทุน หลังคา" E8 (แผ่น) / E9 (ฝาครอบ) — 3 ก.ย.69 ──
       //   แผ่นทุกชนิดคูณเผื่อเศษ 20% (rmS = buf_roof) · ฝาครอบไม่คูณ
-      rmS('ไวนิล', 'แผ่นไวนิล (7ม.)', "material==='ไวนิล'?Math.ceil(Math.ceil(Wc/25)/Math.max(1,Math.trunc(700/Dc))):0"),
+      rmS('ไวนิล', 'แผ่นไวนิล (7ม.)', "material==='ไวนิล'&&!VC?Math.ceil(Math.ceil(Wc/25)/Math.max(1,Math.trunc(700/Dc))):0"),
+      rmS('ไวนิล สี', 'แผ่นไวนิล เทา/น้ำตาล (6ม.)', "VC?Math.ceil(Math.ceil(Wc/34.2)/Math.max(1,Math.trunc(600/Dc))):0"),
       // ฝาครอบไวนิล v20.1 = "1 เส้น/แผ่นไวนิล" (E9 หารแผ่นแล้ว) — เดิมนับต่อแถบ = เกินหลายเท่า
-      rm('ฝาครอบไวนิล', 'ฝาครอบไวนิล', "material==='ไวนิล'?Math.ceil(Math.ceil(Wc/25)/Math.max(1,Math.trunc(700/Dc))):0"),
+      rm('ฝาครอบไวนิล', 'ฝาครอบไวนิล', "material==='ไวนิล'&&!VC?Math.ceil(Math.ceil(Wc/25)/Math.max(1,Math.trunc(700/Dc))):0"),
+      rm('ฝาครอบไวนิล สี', 'ฝาครอบไวนิล เทา/น้ำตาล', "VC?Math.ceil(Math.ceil(Wc/34.2)/Math.max(1,Math.trunc(600/Dc))):0"),
       // ดีไลท์ แผ่นยาว 6 ม. ตัดได้ INT(600/ยื่น) แถบ/แผ่น (E8) — เดิมไม่หาร
       rmS('ดีไลท์', 'แผ่นดีไลท์ (6ม.)', "material==='ดีไลท์'?Math.ceil(Math.ceil(Wc/100)/Math.max(1,Math.trunc(600/Dc))):0"),
       rmS('โพลีตัน', 'แผ่นโพลีตัน', "material==='โพลีตัน'?Math.ceil(Wc/122)*Math.ceil(Dc/100):0"),
@@ -2025,8 +2035,9 @@ export const PRODUCTS = {
       rmS('ชินโคร์ Sup', 'ชินโคร์ไลท์ Superior', "material==='ชินโคร์ Sup'?SCL:0"),
       rmS('ชินโคร์ Shade 4มม', 'ชินโคร์ Shade 4มม', "material==='ชินโคร์ Shade 4มม'?SCL:0"),
       rmS('ชินโคร์ Prime 10มม', 'ชินโคร์ Prime 10มม', "material==='ชินโคร์ Prime 10มม'?SCL:0"),
+      rmS('ชินโคร์ Grand 10มม', 'ชินโคร์ Grand 10มม', "material==='ชินโคร์ Grand 10มม'?SCL:0"),
       // ฝาครอบชินโคร์ Prime (ใหม่ v20.1): 1 จุด/แป (=จันทัน E2) · เส้น 6 ม. ตัดได้ INT(600/ยื่น) ท่อน
-      rm('ฝาครอบชินโคร์ Prime', 'ฝาครอบชินโคร์ Prime', "material==='ชินโคร์ Prime 10มม'?Math.ceil(E2/Math.max(1,Math.trunc(600/Dc))):0"),
+      rm('ฝาครอบชินโคร์ Prime', 'ฝาครอบชินโคร์ Prime', "(material==='ชินโคร์ Prime 10มม'||material==='ชินโคร์ Grand 10มม')?Math.ceil(E2/Math.max(1,Math.trunc(600/Dc))):0"),
       // (ชินโคร์ไลท์ Shade/Prime รวมอยู่ในบล็อกแผ่นด้านบนแล้ว — ใช้ SCL ตัวเดียวกัน)
       // ── เมทัลชีท 3 ชนิด ตามชีต "ราคาหลังคา" v20.1 (โครง/แป = ร่วมกับหลังคาปกติ) ──
       rmS('เมทัลชีท EPS 2 นิ้ว เหล็ก', 'แผ่นเมทัลชีท EPS 2 นิ้ว เหล็ก', "material==='เมทัลชีท EPS 2 นิ้ว เหล็ก'?Math.ceil(Wc/34)*(0.34*Dc/100):0"),
@@ -2059,7 +2070,7 @@ export const PRODUCTS = {
       'เมทัล 2" PVC': 'เมทัลชีท EPS 2 นิ้ว PVC',
       'เมทัล 2" เหล็ก-EPS': 'เมทัลชีท EPS 2 นิ้ว เหล็ก',
     },
-    materials: ['ไวนิล', 'ดีไลท์', 'โพลีตัน', 'ชินโคร์ HC', 'ชินโคร์ Sup', 'ชินโคร์ Shade 4มม', 'ชินโคร์ Prime 10มม',
+    materials: ['ไวนิล', 'ดีไลท์', 'โพลีตัน', 'ชินโคร์ HC', 'ชินโคร์ Sup', 'ชินโคร์ Shade 4มม', 'ชินโคร์ Prime 10มม', 'ชินโคร์ Grand 10มม',
       'เมทัลชีท EPS 2 นิ้ว เหล็ก', 'เมทัลชีท EPS 2 นิ้ว PVC', 'เมทัลชีท EPS 1 นิ้ว PVC', 'กระจก 4+4', 'กระจก 5+5'],
     defMaterial: 'ไวนิล',
     sheetColors: {
@@ -2084,6 +2095,7 @@ export const PRODUCTS = {
     stockLen: 6.0,   // นับเส้นฝั่งคิดทุน = เศษส่วน×1.3 (aluWaste) ตามไฟล์ v1 — ใบตัดยังปัดขึ้นเส้นเต็ม
     
     vars: {
+      VC: "(material==='ไวนิล'&&(SCOL.indexOf('เทา')>=0||SCOL.indexOf('น้ำตาล')>=0))",   // ไวนิล เทา/น้ำตาล (สีวัสดุมุง) — แผ่น 34.2 ซม. × 6 ม. · ราคาคนละตัวกับไวนิลขาว (ไฟล์ 26 พ.ย.69)
       Wc: 'W*100',
       Dc: 'H*100',
       // สูงสัน — เดิมตรึง 150 ตอนนี้เลือกได้ (ว่าง/0 = 150 เท่าเดิม ราคาเก่าไม่ขยับ)
@@ -2094,7 +2106,7 @@ export const PRODUCTS = {
       E2: 'Math.round(Math.sqrt((Wc/2)*(Wc/2)+RIDGE*RIDGE)*10)/10',                          // เฉียง/ด้าน (จันทัน)
       E3: 'Math.ceil(Dc/E1)+1',                                                              // จำนวนแนวจันทัน/เพลท
       // ชินโคร์ไลท์ 2 ด้าน: แถว = 2×⌈ลึก/138⌉ · ช่วงปู = เฉียง (v20.1 บล็อก K) เลือกความยาวแผ่นคุ้มสุด
-      SCLG: "(function(){var R=2*Math.ceil(Dc/138),D=Math.max(E2,1),PR=(material==='ชินโคร์ Prime 10มม');var best=1e15;[3,4,5,6].forEach(function(L){if(L*100<D)return;if(PR&&(L===4||L===5))return;var t=Math.max(1,Math.trunc(L*100/D));var s=Math.ceil(R/t)*1.38*L;if(s<best)best=s;});return best<1e15?best:R*1.38*Math.ceil(D/100);})()",
+      SCLG: "(function(){var R=2*Math.ceil(Dc/138),D=Math.max(E2,1),PR=(material==='ชินโคร์ Prime 10มม'||material==='ชินโคร์ Grand 10มม');var best=1e15;[3,4,5,6].forEach(function(L){if(L*100<D)return;if(PR&&(L===4||L===5))return;var t=Math.max(1,Math.trunc(L*100/D));var s=Math.ceil(R/t)*1.38*L;if(s<best)best=s;});return best<1e15?best:R*1.38*Math.ceil(D/100);})()",
       E5: 'E2<=300?3:(E2<=400?4:(E2<=500?5:6))',                                            // (เดิม) จำนวนแผ่นชินโคร์ตามเฉียง
       // ② ค่าจากใบตัด "หลังคาจั่วตรง"
       // เวฟ 5 (16 ก.ย.69) decisions ข้อ 5 "ค่าหักปลายจันทันเฉียง = 0" — จั่ว_ตัด #3 ใช้ "ยาว = เฉียง" เต็ม
@@ -2154,8 +2166,10 @@ export const PRODUCTS = {
       // ── แผ่นมุง ×2 ด้าน ตามวัสดุ (ชีต "คิดทุน หลังคาจั่ว" E6/E7) · ไวนิล = anchor 50936 ──
       // ⚠ แผ่นยาว 7 ม. ตัดได้หลายแถบ (ชีต E6) — แถบยาวเท่าเฉียง จึงหารด้วย INT(700/เฉียง)
       // ── อิง v20.1 ชีต "คิดทุน หลังคาจั่ว" E6 (แผ่น ×2 ด้าน) / E7 (ฝาครอบ ×2) — 3 ก.ย.69 ──
-      rmS('ไวนิล', 'แผ่นไวนิล (2 ด้าน)', "material==='ไวนิล'?2*Math.ceil(Math.ceil(Dc/25)/Math.max(1,Math.trunc(700/E2))):0"),
-      rm('ฝาครอบไวนิล', 'ฝาครอบไวนิล (2 ด้าน)', "material==='ไวนิล'?2*Math.ceil(Math.ceil(Dc/25)/Math.max(1,Math.trunc(700/E2))):0"),
+      rmS('ไวนิล', 'แผ่นไวนิล (2 ด้าน)', "material==='ไวนิล'&&!VC?2*Math.ceil(Math.ceil(Dc/25)/Math.max(1,Math.trunc(700/E2))):0"),
+      rmS('ไวนิล สี', 'แผ่นไวนิล เทา/น้ำตาล (2 ด้าน)', "VC?2*Math.ceil(Math.ceil(Dc/34.2)/Math.max(1,Math.trunc(600/E2))):0"),
+      rm('ฝาครอบไวนิล', 'ฝาครอบไวนิล (2 ด้าน)', "material==='ไวนิล'&&!VC?2*Math.ceil(Math.ceil(Dc/25)/Math.max(1,Math.trunc(700/E2))):0"),
+      rm('ฝาครอบไวนิล สี', 'ฝาครอบไวนิล เทา/น้ำตาล (2 ด้าน)', "VC?2*Math.ceil(Math.ceil(Dc/34.2)/Math.max(1,Math.trunc(600/E2))):0"),
       rmS('ดีไลท์', 'แผ่นดีไลท์ (2 ด้าน)', "material==='ดีไลท์'?2*Math.ceil(Math.ceil(Dc/100)/Math.max(1,Math.trunc(600/E2))):0"),
       rmS('โพลีตัน', 'แผ่นโพลีตัน (2 ด้าน)', "material==='โพลีตัน'?2*Math.ceil(Dc/122)*Math.ceil(E2/100):0"),
       rm('ครอบโพลีตัน', 'ตัวครอบโพลีตัน (2 ด้าน)', "material==='โพลีตัน'?2*Math.ceil(E3/Math.max(1,Math.trunc(600/E2))):0"),
@@ -2163,7 +2177,8 @@ export const PRODUCTS = {
       rmS('ชินโคร์ Sup', 'ชินโคร์ไลท์ Superior (2 ด้าน)', "material==='ชินโคร์ Sup'?SCLG:0"),
       rmS('ชินโคร์ Shade 4มม', 'ชินโคร์ Shade 4มม (2 ด้าน)', "material==='ชินโคร์ Shade 4มม'?SCLG:0"),
       rmS('ชินโคร์ Prime 10มม', 'ชินโคร์ Prime 10มม (2 ด้าน)', "material==='ชินโคร์ Prime 10มม'?SCLG:0"),
-      rm('ฝาครอบชินโคร์ Prime', 'ฝาครอบชินโคร์ Prime (2 ด้าน)', "material==='ชินโคร์ Prime 10มม'?2*Math.ceil(E3/Math.max(1,Math.trunc(600/E2))):0"),
+      rmS('ชินโคร์ Grand 10มม', 'ชินโคร์ Grand 10มม (2 ด้าน)', "material==='ชินโคร์ Grand 10มม'?SCLG:0"),
+      rm('ฝาครอบชินโคร์ Prime', 'ฝาครอบชินโคร์ Prime (2 ด้าน)', "(material==='ชินโคร์ Prime 10มม'||material==='ชินโคร์ Grand 10มม')?2*Math.ceil(E3/Math.max(1,Math.trunc(600/E2))):0"),
       rmS('เมทัลชีท EPS 2 นิ้ว เหล็ก', 'แผ่นเมทัลชีท EPS 2 นิ้ว เหล็ก (2 ด้าน)', "material==='เมทัลชีท EPS 2 นิ้ว เหล็ก'?2*Math.ceil(Dc/34)*(0.34*E2/100):0"),
       rmS('เมทัลชีท EPS 2 นิ้ว PVC', 'แผ่นเมทัลชีท EPS 2 นิ้ว PVC (2 ด้าน)', "material==='เมทัลชีท EPS 2 นิ้ว PVC'?2*Math.ceil(Dc/34)*(0.34*E2/100):0"),
       rmS('เมทัลชีท EPS 1 นิ้ว PVC', 'แผ่นเมทัลชีท EPS 1 นิ้ว PVC (2 ด้าน)', "material==='เมทัลชีท EPS 1 นิ้ว PVC'?2*Math.ceil(Dc/34)*(0.34*E2/100):0"),
@@ -2188,7 +2203,7 @@ export const PRODUCTS = {
       'เมทัล 2" PVC': 'เมทัลชีท EPS 2 นิ้ว PVC',
       'เมทัล 2" เหล็ก-EPS': 'เมทัลชีท EPS 2 นิ้ว เหล็ก',
     },
-    materials: ['ไวนิล', 'ดีไลท์', 'โพลีตัน', 'ชินโคร์ HC', 'ชินโคร์ Sup', 'ชินโคร์ Shade 4มม', 'ชินโคร์ Prime 10มม',
+    materials: ['ไวนิล', 'ดีไลท์', 'โพลีตัน', 'ชินโคร์ HC', 'ชินโคร์ Sup', 'ชินโคร์ Shade 4มม', 'ชินโคร์ Prime 10มม', 'ชินโคร์ Grand 10มม',
       'เมทัลชีท EPS 2 นิ้ว เหล็ก', 'เมทัลชีท EPS 2 นิ้ว PVC', 'เมทัลชีท EPS 1 นิ้ว PVC', 'กระจก 4+4', 'กระจก 5+5'],
     defMaterial: 'ไวนิล',
     sheetColors: {
@@ -2209,6 +2224,7 @@ export const PRODUCTS = {
     laborKey: 'หลังคาเลื่อน',
     areaExpr: 'fArea + sArea*P',   // ค่าแรงคิดจากพื้นที่ ติดตาย + เลื่อน×บาน (ชีต D14/D15)
     vars: {
+      VC: "(material==='ไวนิล'&&(SCOL.indexOf('เทา')>=0||SCOL.indexOf('น้ำตาล')>=0))",   // ไวนิล เทา/น้ำตาล (สีวัสดุมุง) — แผ่น 34.2 ซม. × 6 ม. · ราคาคนละตัวกับไวนิลขาว (ไฟล์ 26 พ.ย.69)
       Wcm: 'W*100',
       Hcm: 'H*100',
       // ⚠ นิยามจากเจ้าของ 26 ก.ย.69: "หลังคาเลื่อน 400×200 · 2 บาน = แผ่นเลื่อนกว้าง 200 ซม. 2 แผ่น
@@ -2225,8 +2241,8 @@ export const PRODUCTS = {
       H6: 'FH<=300?3:(FH<=400?4:(FH<=500?5:6))',                                        // จำนวนแผ่นชินโคร์ ส่วนติดตาย (ชีต H6)
       J6: 'SH<=300?3:(SH<=400?4:(SH<=500?5:6))',
       // ชินโคร์ไลท์ เลือกความยาวแผ่นคุ้มสุด (v20.1 บล็อก N) แยกส่วนติดตาย/เลื่อน
-      SCLF: "(function(){if(!(FW>0))return 0;var R=Math.ceil(FW/138),D=Math.max(FH,1),PR=(material==='ชินโคร์ Prime 10มม');var best=1e15;[3,4,5,6].forEach(function(L){if(L*100<D)return;if(PR&&(L===4||L===5))return;var t=Math.max(1,Math.trunc(L*100/D));var s=Math.ceil(R/t)*1.38*L;if(s<best)best=s;});return best<1e15?best:R*1.38*Math.ceil(D/100);})()",
-      SCLS: "(function(){var R=Math.ceil(SW/138),D=Math.max(SH,1),PR=(material==='ชินโคร์ Prime 10มม');var best=1e15;[3,4,5,6].forEach(function(L){if(L*100<D)return;if(PR&&(L===4||L===5))return;var t=Math.max(1,Math.trunc(L*100/D));var s=Math.ceil(R/t)*1.38*L;if(s<best)best=s;});return best<1e15?best:R*1.38*Math.ceil(D/100);})()",                                            // จำนวนแผ่นชินโคร์ ส่วนเลื่อน (ชีต J6 — เดิมตรึง 3)
+      SCLF: "(function(){if(!(FW>0))return 0;var R=Math.ceil(FW/138),D=Math.max(FH,1),PR=(material==='ชินโคร์ Prime 10มม'||material==='ชินโคร์ Grand 10มม');var best=1e15;[3,4,5,6].forEach(function(L){if(L*100<D)return;if(PR&&(L===4||L===5))return;var t=Math.max(1,Math.trunc(L*100/D));var s=Math.ceil(R/t)*1.38*L;if(s<best)best=s;});return best<1e15?best:R*1.38*Math.ceil(D/100);})()",
+      SCLS: "(function(){var R=Math.ceil(SW/138),D=Math.max(SH,1),PR=(material==='ชินโคร์ Prime 10มม'||material==='ชินโคร์ Grand 10มม');var best=1e15;[3,4,5,6].forEach(function(L){if(L*100<D)return;if(PR&&(L===4||L===5))return;var t=Math.max(1,Math.trunc(L*100/D));var s=Math.ceil(R/t)*1.38*L;if(s<best)best=s;});return best<1e15?best:R*1.38*Math.ceil(D/100);})()",                                            // จำนวนแผ่นชินโคร์ ส่วนเลื่อน (ชีต J6 — เดิมตรึง 3)
       fJ: 'FW>0?Math.ceil(FW/E1)+1:0',                                                            // แนวจันทัน ติดตาย (ชีต H2)
       sJ: 'Math.ceil(SW/E1)+1',                                                             // แนวจันทัน เลื่อน (ชีต J2 — เดิมตรึง ⌈150/100⌉+1)
       BATP: "spec.batten==='แปคู่'?395:770",                                                // ราคาแป/เส้น (ชีต F5/F6 · เวฟ 5: แปคู่ 393 → 395 = ราคาสี!D196)
@@ -2234,7 +2250,9 @@ export const PRODUCTS = {
       sArea: 'SW*SH/10000',
       // ⚠ แผ่นไวนิลยาว 7 ม. — 1 แผ่นตัดได้หลายแถบตามระยะยื่น (ชีต H7/J7) ไม่ใช่ซื้อ 1 แผ่นต่อ 1 แถบ
       fVinyl: 'FW>0?Math.ceil(Math.ceil(FW/25)/Math.max(1,Math.trunc(700/Math.max(FH,1)))):0',
+      fVinylC: 'FW>0?Math.ceil(Math.ceil(FW/34.2)/Math.max(1,Math.trunc(600/Math.max(FH,1)))):0',
       sVinyl: 'Math.ceil(Math.ceil(SW/25)/Math.max(1,Math.trunc(700/SH)))',
+      sVinylC: 'Math.ceil(Math.ceil(SW/34.2)/Math.max(1,Math.trunc(600/SH)))',
       railLen: "form==='เลื่อนยื่น'?SH:SW",
       // ── ส่วนติดตาย = หลังคาเพิง (13 ต.ค.69) — ไฟล์ (รวม)!D18 ดึงส่วนติดตายจากชีต "คิดทุน หลังคา" (เพิง v1 ตามใบตัด + ครอบเพลท)
       //   ไม่ใช่ H11 ของชีตหลังคาเลื่อน (เป็นช่องช่วยดู) · ปลายหลังคา = ยื่นปลาย (ไฟล์ค่าตั้งต้น) · ตก 18 ซม. · ต้องตรงกับ roof alu
@@ -2272,8 +2290,10 @@ export const PRODUCTS = {
       { name: 'เพลทเหล็ก (ติดตาย)', price: 15, ref: 'STEEL.plate', unit: 'แผ่น', count: '2*fJ' },
       // แผ่นมุงส่วนติดตาย ตามวัสดุ (ชีต H7/H8 · B6=Wcm C6=Hcm) · ไวนิล=anchor
       // ── อิง v20.1 ชีต "คิดทุน หลังคาเลื่อน" H7/H8 (ติดตาย) — 3 ก.ย.69 ──
-      rmS('ไวนิล', 'แผ่นไวนิล (ติดตาย)', "material==='ไวนิล'?fVinyl:0"),
-      rm('ฝาครอบไวนิล', 'ฝาครอบไวนิล (ติดตาย)', "material==='ไวนิล'?fVinyl:0"),
+      rmS('ไวนิล', 'แผ่นไวนิล (ติดตาย)', "material==='ไวนิล'&&!VC?fVinyl:0"),
+      rmS('ไวนิล สี', 'แผ่นไวนิล เทา/น้ำตาล (ติดตาย)', "VC?fVinylC:0"),
+      rm('ฝาครอบไวนิล', 'ฝาครอบไวนิล (ติดตาย)', "material==='ไวนิล'&&!VC?fVinyl:0"),
+      rm('ฝาครอบไวนิล สี', 'ฝาครอบไวนิล เทา/น้ำตาล (ติดตาย)', "VC?fVinylC:0"),
       rmS('ดีไลท์', 'แผ่นดีไลท์ (ติดตาย)', "material==='ดีไลท์'?Math.ceil(Math.ceil(FW/100)/Math.max(1,Math.trunc(600/FH))):0"),
       rmS('โพลีตัน', 'แผ่นโพลีตัน (ติดตาย)', "material==='โพลีตัน'?Math.ceil(FW/122)*Math.ceil(FH/100):0"),
       rm('ครอบโพลีตัน', 'ตัวครอบโพลีตัน (ติดตาย)', "material==='โพลีตัน'?Math.ceil(fJ/Math.max(1,Math.trunc(600/FH))):0"),
@@ -2281,7 +2301,8 @@ export const PRODUCTS = {
       rmS('ชินโคร์ Sup', 'ชินโคร์ Superior (ติดตาย)', "material==='ชินโคร์ Sup'?SCLF:0"),
       rmS('ชินโคร์ Shade 4มม', 'ชินโคร์ Shade 4มม (ติดตาย)', "material==='ชินโคร์ Shade 4มม'?SCLF:0"),
       rmS('ชินโคร์ Prime 10มม', 'ชินโคร์ Prime 10มม (ติดตาย)', "material==='ชินโคร์ Prime 10มม'?SCLF:0"),
-      rm('ฝาครอบชินโคร์ Prime', 'ฝาครอบชินโคร์ Prime (ติดตาย)', "material==='ชินโคร์ Prime 10มม'?Math.ceil(fJ/Math.max(1,Math.trunc(600/FH))):0"),
+      rmS('ชินโคร์ Grand 10มม', 'ชินโคร์ Grand 10มม (ติดตาย)', "material==='ชินโคร์ Grand 10มม'?SCLF:0"),
+      rm('ฝาครอบชินโคร์ Prime', 'ฝาครอบชินโคร์ Prime (ติดตาย)', "(material==='ชินโคร์ Prime 10มม'||material==='ชินโคร์ Grand 10มม')?Math.ceil(fJ/Math.max(1,Math.trunc(600/FH))):0"),
       rmS('เมทัลชีท EPS 2 นิ้ว เหล็ก', 'แผ่นเมทัลชีท EPS 2 นิ้ว เหล็ก (ติดตาย)', "material==='เมทัลชีท EPS 2 นิ้ว เหล็ก'?Math.ceil(FW/34)*(0.34*FH/100):0"),
       rmS('เมทัลชีท EPS 2 นิ้ว PVC', 'แผ่นเมทัลชีท EPS 2 นิ้ว PVC (ติดตาย)', "material==='เมทัลชีท EPS 2 นิ้ว PVC'?Math.ceil(FW/34)*(0.34*FH/100):0"),
       rmS('เมทัลชีท EPS 1 นิ้ว PVC', 'แผ่นเมทัลชีท EPS 1 นิ้ว PVC (ติดตาย)', "material==='เมทัลชีท EPS 1 นิ้ว PVC'?Math.ceil(FW/34)*(0.34*FH/100):0"),
@@ -2300,8 +2321,10 @@ export const PRODUCTS = {
       { name: 'เพลทเหล็ก (เลื่อน)', price: 15, ref: 'STEEL.plate', unit: 'แผ่น', count: 'P*(2*sJ)' },
       // แผ่นมุงส่วนเลื่อน ตามวัสดุ ×P บาน (ชีต J7/J8 · B7=SW=150 C7=SH=150 · J6=3) · ไวนิล=anchor
       // ── อิง v20.1 J7/J8 (ส่วนเลื่อน ×P บาน) ──
-      rmS('ไวนิล', 'แผ่นไวนิล (เลื่อน)', "material==='ไวนิล'?P*sVinyl:0"),
-      rm('ฝาครอบไวนิล', 'ฝาครอบไวนิล (เลื่อน)', "material==='ไวนิล'?P*sVinyl:0"),
+      rmS('ไวนิล', 'แผ่นไวนิล (เลื่อน)', "material==='ไวนิล'&&!VC?P*sVinyl:0"),
+      rmS('ไวนิล สี', 'แผ่นไวนิล เทา/น้ำตาล (เลื่อน)', "VC?P*sVinylC:0"),
+      rm('ฝาครอบไวนิล', 'ฝาครอบไวนิล (เลื่อน)', "material==='ไวนิล'&&!VC?P*sVinyl:0"),
+      rm('ฝาครอบไวนิล สี', 'ฝาครอบไวนิล เทา/น้ำตาล (เลื่อน)', "VC?P*sVinylC:0"),
       rmS('ดีไลท์', 'แผ่นดีไลท์ (เลื่อน)', "material==='ดีไลท์'?P*Math.ceil(Math.ceil(SW/100)/Math.max(1,Math.trunc(600/SH))):0"),
       rmS('โพลีตัน', 'แผ่นโพลีตัน (เลื่อน)', "material==='โพลีตัน'?P*Math.ceil(SW/122)*Math.ceil(SH/100):0"),
       rm('ครอบโพลีตัน', 'ตัวครอบโพลีตัน (เลื่อน)', "material==='โพลีตัน'?P*Math.ceil(sJ/Math.max(1,Math.trunc(600/SH))):0"),
@@ -2309,7 +2332,8 @@ export const PRODUCTS = {
       rmS('ชินโคร์ Sup', 'ชินโคร์ Superior (เลื่อน)', "material==='ชินโคร์ Sup'?P*SCLS:0"),
       rmS('ชินโคร์ Shade 4มม', 'ชินโคร์ Shade 4มม (เลื่อน)', "material==='ชินโคร์ Shade 4มม'?P*SCLS:0"),
       rmS('ชินโคร์ Prime 10มม', 'ชินโคร์ Prime 10มม (เลื่อน)', "material==='ชินโคร์ Prime 10มม'?P*SCLS:0"),
-      rm('ฝาครอบชินโคร์ Prime', 'ฝาครอบชินโคร์ Prime (เลื่อน)', "material==='ชินโคร์ Prime 10มม'?P*Math.ceil(sJ/Math.max(1,Math.trunc(600/SH))):0"),
+      rmS('ชินโคร์ Grand 10มม', 'ชินโคร์ Grand 10มม (เลื่อน)', "material==='ชินโคร์ Grand 10มม'?P*SCLS:0"),
+      rm('ฝาครอบชินโคร์ Prime', 'ฝาครอบชินโคร์ Prime (เลื่อน)', "(material==='ชินโคร์ Prime 10มม'||material==='ชินโคร์ Grand 10มม')?P*Math.ceil(sJ/Math.max(1,Math.trunc(600/SH))):0"),
       rmS('เมทัลชีท EPS 2 นิ้ว เหล็ก', 'แผ่นเมทัลชีท EPS 2 นิ้ว เหล็ก (เลื่อน)', "material==='เมทัลชีท EPS 2 นิ้ว เหล็ก'?P*Math.ceil(SW/34)*(0.34*SH/100):0"),
       rmS('เมทัลชีท EPS 2 นิ้ว PVC', 'แผ่นเมทัลชีท EPS 2 นิ้ว PVC (เลื่อน)', "material==='เมทัลชีท EPS 2 นิ้ว PVC'?P*Math.ceil(SW/34)*(0.34*SH/100):0"),
       rmS('เมทัลชีท EPS 1 นิ้ว PVC', 'แผ่นเมทัลชีท EPS 1 นิ้ว PVC (เลื่อน)', "material==='เมทัลชีท EPS 1 นิ้ว PVC'?P*Math.ceil(SW/34)*(0.34*SH/100):0"),
@@ -2563,7 +2587,7 @@ export const PRODUCTS = {
     icon: '🧱', outdoor: true,
     defForm: '', forms: [],
     materialLabel: 'วัสดุแผ่น',
-    materials: ['โพลีตัน', 'ดีไลท์', 'ไวนิล', 'ชินโคร์ Shade 4มม', 'ชินโคร์ Sup', 'ชินโคร์ HC', 'ชินโคร์ Prime 10มม', 'เมทัลชีท EPS 1 นิ้ว PVC', 'เมทัลชีท EPS 2 นิ้ว PVC', 'เมทัลชีท EPS 2 นิ้ว เหล็ก'],
+    materials: ['โพลีตัน', 'ดีไลท์', 'ไวนิล', 'ชินโคร์ Shade 4มม', 'ชินโคร์ Sup', 'ชินโคร์ HC', 'ชินโคร์ Prime 10มม', 'ชินโคร์ Grand 10มม', 'เมทัลชีท EPS 1 นิ้ว PVC', 'เมทัลชีท EPS 2 นิ้ว PVC', 'เมทัลชีท EPS 2 นิ้ว เหล็ก'],
     materialAlias: { 'เมทัล 1" PVC': 'เมทัลชีท EPS 1 นิ้ว PVC', 'เมทัล 2" PVC': 'เมทัลชีท EPS 2 นิ้ว PVC', 'เมทัล 2" เหล็ก-EPS': 'เมทัลชีท EPS 2 นิ้ว เหล็ก' },
     defMaterial: 'โพลีตัน',
     defaults: { w: 300, h: 270, p: 1 }, defGlass: null, minP: 1, maxP: 1,
@@ -2574,11 +2598,12 @@ export const PRODUCTS = {
       // แผ่น — ต้นทุนจริง PB.ROOFMAT (ref) · แผ่น/ม. แปลงเป็น ตร.ม. ด้วย count=area÷ครอบคลุม · buf 1.2
       rmS('โพลีตัน', 'แผ่นโพลีตัน', "material==='โพลีตัน'?area/1.22:0"),
       rmS('ดีไลท์', 'แผ่นดีไลท์', "material==='ดีไลท์'?area/2.4:0"),
-      rmS('ไวนิล', 'แผ่นไวนิล', "material==='ไวนิล'?area/1.75:0"),
+      rmS('ไวนิล', 'แผ่นไวนิล', "material==='ไวนิล'?area/1.75:0"),   // ผนังยังไม่มีช่องเลือกสีแผ่น → ไวนิลขาวอย่างเดียว (ไวนิล เทา/น้ำตาล 26 พ.ย.69 มีเฉพาะหลังคา)
       rmS('ชินโคร์ Shade 4มม', 'แผ่นชินโคร์ Shade 4มม', "material==='ชินโคร์ Shade 4มม'?area:0"),
       rmS('ชินโคร์ Sup', 'แผ่นชินโคร์ Sup', "material==='ชินโคร์ Sup'?area:0"),
       rmS('ชินโคร์ HC', 'แผ่นชินโคร์ HC', "material==='ชินโคร์ HC'?area:0"),
       rmS('ชินโคร์ Prime 10มม', 'แผ่นชินโคร์ Prime 10มม', "material==='ชินโคร์ Prime 10มม'?area:0"),
+      rmS('ชินโคร์ Grand 10มม', 'แผ่นชินโคร์ Grand 10มม', "material==='ชินโคร์ Grand 10มม'?area:0"),
       rmS('เมทัลชีท EPS 1 นิ้ว PVC', 'แผ่นเมทัลชีท EPS 1 นิ้ว PVC', "material==='เมทัลชีท EPS 1 นิ้ว PVC'?area:0"),
       rmS('เมทัลชีท EPS 2 นิ้ว PVC', 'แผ่นเมทัลชีท EPS 2 นิ้ว PVC', "material==='เมทัลชีท EPS 2 นิ้ว PVC'?area:0"),
       rmS('เมทัลชีท EPS 2 นิ้ว เหล็ก', 'แผ่นเมทัลชีท EPS 2 นิ้ว เหล็ก', "material==='เมทัลชีท EPS 2 นิ้ว เหล็ก'?area:0"),

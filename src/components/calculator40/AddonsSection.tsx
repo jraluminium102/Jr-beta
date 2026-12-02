@@ -1091,18 +1091,15 @@ function AddonField({ ad, prod, addons, setAddons, area, W, movePanes, color, co
     const sm = (A.slide_motor && typeof A.slide_motor === "object") ? A.slide_motor : {};
     const kw = sm.kw || "none";   // ไม่เลือก = ไม่มีมอเตอร์ (ตรงกับ engine)
     return (
-      <Field label="มอเตอร์หลังคาเลื่อน" hint="(ระบบสั่งงาน: รีโมท · ราคาขายตายตัวตามไฟล์ ไม่คูณกำไร)">
+      <Field label="มอเตอร์หลังคาเลื่อน" hint="· 1 ตัวเสมอ · สั่งงานด้วยรีโมท · 80 กก. 30,000 · 300 กก. 40,000 · 1,500 กก. 50,000 (ราคาขายตายตัว ไม่คูณกำไร)">
         <div className="space-y-2">
-          <ChipRow items={[{ val: "none", label: "ไม่มี" }, { val: "auto", label: "⚖️ อัตโนมัติ (ตามน้ำหนัก)" }, { val: "1500", label: "1,500 กก." }, { val: "300", label: "300 กก." }, { val: "80", label: "80 กก." }]} value={kw} onChange={(v) => setObj("slide_motor", { kw: v })} />
+          {/* 26 พ.ย.69 (ไฟล์ถอดทุน): มอเตอร์ 1 ตัวเสมอ — ยกเลิกช่อง "จำนวนมอเตอร์" + ราคา "ตัวถัดไป 25,000"
+              เลือกรุ่นใหม่ = เขียน sensor: false ลงไปด้วยเสมอ (เซนเซอร์เลือกเองทุกรุ่น ไม่ติ๊กให้เองกับ 1,500 กก. แล้ว)
+              ใบเก่าที่ไม่มีค่า sensor = ตอนนั้นระบบติ๊กให้เองกับ 1,500 กก. → เอนจินยังคิดให้เหมือนเดิม */}
+          <ChipRow items={[{ val: "none", label: "ไม่มี" }, { val: "auto", label: "⚖️ อัตโนมัติ (ตามน้ำหนัก)" }, { val: "1500", label: "1,500 กก." }, { val: "300", label: "300 กก." }, { val: "80", label: "80 กก." }]} value={kw} onChange={(v) => setObj("slide_motor", { kw: v, count: 1, sensor: sm.sensor === undefined || sm.sensor === null ? false : !!sm.sensor })} />
           <MotorAutoNote sel={kw} weight={weight} sizes={[80, 300, 1500]} />
-          {kw !== "none" && (
-            <Field label="จำนวนมอเตอร์ (ตัว)" hint="· ตัวแรก 35,000 · ตัวถัดไป 25,000/ตัว (ราคาขายตายตัว ไม่คูณกำไร)">
-              <NumberInput value={sm.count || 1} onChange={(v) => setObj("slide_motor", { count: Math.max(1, Math.round(v)) })} placeholder="1" />
-            </Field>
-          )}
           {kw !== "none" && (<>
-          {/* เซนเซอร์กันฝน — เจ้าของสั่ง 4 ก.ย.69 "เป็นออปชั่นให้เลือก" (เดิมบังคับติดเฉพาะ 1500 กก.)
-              ยังติ๊กมาให้เองเมื่อเลือก 1,500 กก. ตามที่ไฟล์ v20.1 เขียนไว้ แต่กดเอาออกได้ */}
+          {/* เซนเซอร์กันฝน — เลือก มี/ไม่มี ได้ทุกรุ่น (ไฟล์ 26 พ.ย.69) */}
           <Field label="เซนเซอร์กันฝน" hint="(ออโต้ปิดเองเมื่อฝนตก · ขาย 2,000 ตายตัว)">
             <ChipRow
               items={[{ val: "no", label: "ไม่มี" }, { val: "yes", label: "มี (+2,000)" }]}

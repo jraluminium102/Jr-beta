@@ -194,7 +194,8 @@ export function cutInputFromRecipe(recipe: any, opts?: { rawCompare?: boolean })
         gap: Number(sp.rnGap ?? 5) || 5,
         aRun: Number(sp.gaRun ?? 3) || 3, bRun: Number(sp.gbRun ?? 5) || 5,
         gateDrive: String(sp.drive ?? "").includes("มือผลัก") ? "มือผลัก" : "มอเตอร์",
-        gateRemote: Number(sp.gremote ?? 0) || 0,
+        // 26 พ.ย.69: รีโมทตั้งต้น 1 ตัว (แถม) — ต้องตรงกับ specOpts.gremote ของรุ่น gate (def '1')
+        gateRemote: sp.gremote == null || sp.gremote === "" ? 1 : Number(sp.gremote) || 0,
       } };
       break;
     }

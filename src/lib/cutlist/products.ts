@@ -1419,7 +1419,7 @@ export const GATE_SLIDE: CutSpec = {
     { name: 'ล้อวิ่ง 3"', sku: "JR02942", qty: (o) => 2 + (o.W > 400 ? Math.ceil((o.W - 400) / 100) : 0), unit: "ตัว", note: "2 + กว้าง>400 เพิ่มทุก 100 ซม. (R3.9)" },
     { name: "ล้อไกด์ประคองหลัง", sku: "JR02943", qty: () => 4, unit: "ตัว" },
     { name: "มอเตอร์", qty: (o) => (o.gateDrive === "มือผลัก" ? 0 : 1), unit: "ตัว", noStock: true, note: "ออปชั่น · ไม่สต็อก" },
-    { name: "รีโมท", qty: (o) => Math.max(0, Math.round(o.gateRemote ?? 0)), unit: "ตัว", noStock: true, note: "ออปชั่น · ตามจำนวน" },
+    { name: "รีโมท", qty: (o) => (o.gateDrive === "มือผลัก" ? 0 : Math.max(0, Math.round(o.gateRemote ?? 0))), unit: "ตัว", noStock: true, note: "แถม 1 ตัว · มีเฉพาะตอนมีมอเตอร์" },
   ],
 };
 

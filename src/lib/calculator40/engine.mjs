@@ -99,7 +99,8 @@ function buildEvaluator(extraVarNames) {
   // ADD = ออปชั่นเสริมที่เลือก (opt.addons) — สูตร BOM อ้างได้ เช่น บานโซลิดเลือก Digital lock แล้วตัดชุดล็อคมาตรฐาน (29 ต.ค.69)
   // FN = สูตรยาวจากไฟล์ถอดทุน (file-calc.mjs) · BAKE = เรตอบสี บาท/กก. (PB.BAKE) — สินค้าที่ชีตคิดสีเองในสูตร (อลูทึบ · 14 พ.ย.69)
   // RW = ยาวราง/เฟรมบน-ล่าง (ม.) — เท่า W เสมอ ยกเว้นบานเลื่อนเดี่ยว (ดู singleSlide ใน computeCost)
-  const base = ['W', 'H', 'P', 'form', 'area', 'color', 'material', 'ROW', 'spec', 'mult', 'GMM', 'CKEY', 'TBL', 'ADD', 'FN', 'BAKE', 'RW'];
+  // SCOL = สีวัสดุมุงหลังคา (opt.sheetColor) — ไวนิล เทา/น้ำตาล คนละราคา/หน้ากว้าง/ยาวแผ่น กับไวนิลขาว (ไฟล์ 26 พ.ย.69)
+  const base = ['W', 'H', 'P', 'form', 'area', 'color', 'material', 'ROW', 'spec', 'mult', 'GMM', 'CKEY', 'TBL', 'ADD', 'FN', 'BAKE', 'RW', 'SCOL'];
   const names = [...base, ...extraVarNames];
   const cache = new Map();
   const compile = (expr) => {
@@ -245,7 +246,7 @@ export function computeCost(PB, prod, opt) {
   // mult ฉีดเข้า scope → สูตรราคา consum (โครงเมืองทอง roof/ระแนง) อ้าง mult ได้ → ขยับตามราคาอลู/กก. (ตั้งต้น mult=1 ไม่กระทบ anchor)
   // GMM = ความหนากระจก (มม.) จากชื่อกระจก — สูตรบางรุ่นเลือกคิ้วตามความหนา (F7919 6-13 · F7917 13-15)
   const GMM = Number((/(\d+)\s*มม/.exec(String(glassType)) || [])[1]) || 6;
-  const scope = { W, H, P, form, area, color, material, ROW: prod.lut ? (prod.lut[material] || prod.lut[prod.defMaterial] || {}) : {}, spec: opt.spec || {}, ADD: opt.addons || {}, mult, GMM, CKEY: String(opt.colorKey ?? ''), TBL: prod.tables || {}, FN: FILE_CALC, BAKE: PB.BAKE || {}, RW };
+  const scope = { W, H, P, form, area, color, material, ROW: prod.lut ? (prod.lut[material] || prod.lut[prod.defMaterial] || {}) : {}, spec: opt.spec || {}, ADD: opt.addons || {}, mult, GMM, CKEY: String(opt.colorKey ?? ''), TBL: prod.tables || {}, FN: FILE_CALC, BAKE: PB.BAKE || {}, RW, SCOL: String(opt.sheetColor || '') };
   for (const [k, expr] of Object.entries(varDefs)) {
     scope[k] = ev.compile(expr)(scope);
   }
@@ -785,6 +786,17 @@ export function computeCost(PB, prod, opt) {
     if (count <= 0) continue;
     const price = cutHwPrice(it);
     const amount = count * price;
+    // มอเตอร์/รีโมทประตูรั้วที่มาจากใบตัด (ของสั่งตามงาน) — ขายฟิกตามชีตราคาออโต้ เหมือนบรรทัดในสูตรของรุ่น (motorSellKey / fixFree)
+    //   26 พ.ย.69 (ไฟล์ #39 #42): มอเตอร์ 25,000 ฟิก นอกฐานกำไร · รีโมทแถม 1 ตัว ตัวที่ 2+ ตัวละ 1,000 — เดิมทางใบตัดเอาทุนมอเตอร์ไปผ่านกำไรของงาน
+    const fxF = orderOnlyFormula(it);
+    const fxSell = fxF && fxF.motorSellKey ? motorFixSell(PB, fxF.motorSellKey, 0) : 0;
+    if (fxSell > 0) {
+      const sellQty = Math.max(0, count - (Number(fxF.fixFree) || 0));
+      bomFixSell += fxSell * sellQty; bomFixCost += amount;
+      lines.push({ cat: 'hardware', name: it.name + (fxF.fixFree ? ' (แถม ' + fxF.fixFree + ')' : ''), sku: String(it.sku || '').toUpperCase(), qty: round2(count), unit: it.unit || 'ชิ้น',
+        unitPrice: round2(price), amount: round2(amount), cost: round2(amount), sellFixed: round2(fxSell * sellQty), fixedSell: true, orderOnly: true });
+      continue;
+    }
     hwCost += amount;
     lines.push({ cat: 'hardware', name: it.name, sku: String(it.sku || '').toUpperCase(),
       qty: round2(count), unit: it.unit || 'ชิ้น', unitPrice: round2(price), amount: round2(amount),
@@ -827,10 +839,12 @@ export function computeCost(PB, prod, opt) {
     if (!(price > 0) && hfp !== 0 && !it.orderOnly && !it.labor) noteMissing({ sku: hwSku || it.ref || it.name, name: it.name, price: 0 }, count);
     const amount = count * price;
     // มอเตอร์ขายฟิก: ทุนไม่เข้า hwCost (= ไม่เข้าฐานคิดกำไร) แต่ไปเข้าทุนรวมทางช่อง fixedSellCost
+    //   it.fixFree = จำนวนที่แถม (ไม่คิดเงินขาย แต่ทุนยังเข้าทุนรวม) — รีโมทประตูรั้ว แถม 1 ตัว ตัวที่ 2 ขึ้นไปตัวละ 1,000 (ไฟล์ 26 พ.ย.69 #42)
     const mSell = it.motorSellKey ? motorFixSell(PB, it.motorSellKey, 0) : 0;
     if (mSell > 0 && count > 0) {
-      bomFixSell += mSell * count; bomFixCost += amount;
-      lines.push({ cat: 'hardware', name: it.name, sku: hwSku, qty: round2(count), unit: it.unit || 'ชิ้น', unitPrice: price, amount: round2(amount), cost: round2(amount), sellFixed: round2(mSell * count), fixedSell: true, orderOnly: !!it.orderOnly });
+      const sellQty = Math.max(0, count - (Number(it.fixFree) || 0));
+      bomFixSell += mSell * sellQty; bomFixCost += amount;
+      lines.push({ cat: 'hardware', name: it.name + (it.fixFree ? ' (แถม ' + it.fixFree + ')' : ''), sku: hwSku, qty: round2(count), unit: it.unit || 'ชิ้น', unitPrice: price, amount: round2(amount), cost: round2(amount), sellFixed: round2(mSell * sellQty), fixedSell: true, orderOnly: !!it.orderOnly });
       continue;
     }
     hwCost += amount;
@@ -1248,7 +1262,10 @@ export function computeCost(PB, prod, opt) {
       }
       colourExtraInfo = colourExtra > 0 ? { cost: colourExtra, sell: round2(colourExtra * STOCK_COLOR_SELL_MULT), mult: STOCK_COLOR_SELL_MULT } : null;
       // ปัดขึ้นทีละ 0.1% — % ที่โชว์ × ทุน = ราคาจริงเป๊ะ และกำไรสุทธิไม่ต่ำกว่าเป้าจากการปัด
-      netMatBase = (costTotal - colourExtra + bomFixCost + laborProd + laborInstall) / netDiv - baseLab - labDef - bomFixSell + colourExtra * STOCK_COLOR_SELL_MULT;
+      // 26 พ.ย.69 (ไฟล์ #39 · โน้ตข้อ 8): ชุดออโต้/มอเตอร์ทุกรุ่น "ขายราคาตายตัว บวกเข้าราคาขายตรง ๆ" — ทุนมอเตอร์ไม่เข้าฐานกำไรสุทธิแล้ว
+      //   เดิม (13 ต.ค.69) มอเตอร์ที่ฝังในสูตรบาน (ระแนงหมุน/ประตูรั้ว) เอาทุนเข้าฐานแล้วหักราคาขายฟิกออก = มอเตอร์ผ่านกำไรสุทธิ
+      //   ตอนนี้ = ตัวบานได้กำไรสุทธิตามเป้า แล้วบวกราคามอเตอร์ฟิก (ระแนงหมุน +8,500~8,600 · ประตูรั้ว +600~1,600 ตามตาราง R4.1 ใหม่)
+      netMatBase = (costTotal - colourExtra + laborProd + laborInstall) / netDiv - baseLab - labDef + colourExtra * STOCK_COLOR_SELL_MULT;
       mPct = Math.ceil((netMatBase / costTotal - 1) * 1000 - 1e-9) / 10;
     } else mPct = r41Edit.mat ? pctMat : r41MatPct(PB, r41Id, vk, area, P);
     // 30 ต.ค.69 เจ้าของเคาะ "ปัดรอบเดียว": ฐานค่าของขายใช้ค่าเป๊ะจากสูตรกำไรสุทธิ (ไม่ปัด % ขึ้น 0.1 ก่อน)
@@ -1815,7 +1832,7 @@ export function autoSetsFor(PB, prod) {
     for (const [k, key, fb] of [['80', 'หลังคาเลื่อน ยก80', 4500], ['300', 'หลังคาเลื่อน ยก300', 12500], ['1500', 'หลังคาเลื่อน ยก1500', 13325]])
       row('หลังคาเลื่อน', 'ยก ' + k + ' กก.', C(key, fb) + ship, 'รวมค่าส่ง 1,700' + (k === '1500' ? ' · รวมฟันเฟือง+เซนเซอร์อัตโนมัติ' : ''));
     row('หลังคาเลื่อน', 'ฟันเฟือง (เฉพาะ 1500)', C('ฟันเฟือง/ม.', 340), 'บาท/ม. × ระยะเลื่อน');
-    row('หลังคาเลื่อน', 'เซนเซอร์กันฝน', C('เซนเซอร์กันฝน', 1100), 'บังคับมีกับ 1500 กก.');
+    row('หลังคาเลื่อน', 'เซนเซอร์กันฝน', C('เซนเซอร์กันฝน', 1100), 'เลือก มี/ไม่มี ได้ทุกรุ่น');
   }
   if (ads.includes('rain_sensor')) row('ออปชั่นร่วม', 'เซนเซอร์กันฝน', C('เซนเซอร์กันฝน', 1100), 'เลือกได้ทุกมอเตอร์ (ยกเว้น SlimLux)');
   if (ads.includes('banklet_motor')) row('บานเกล็ด 38.1', 'มอเตอร์บานเกล็ด', C('บานเกล็ด', 1800), 'ไม่มีค่าส่ง');
@@ -2078,7 +2095,9 @@ export function computeAddon(id, sel, ctx) {
       if (pick.warn) return { cat: 'warn', label: pick.warn, amount: 0 };
       kw = pick.kw; autoKg = pick.kg;
     }
-    const n = Math.max(1, Math.round(+s.count || 1));   // จำนวนมอเตอร์ (ชีต "คิดทุน หลังคาเลื่อน" ช่อง H19)
+    // 26 พ.ย.69 (ไฟล์ #40): "ใช้มอเตอร์ตัวเดียวเสมอ" — ยกเลิกช่องจำนวนมอเตอร์ + ราคา "ตัวถัดไป 25,000" (H19 = 1)
+    //   ใบเก่าที่เคยกรอกหลายตัว (s.count) = คิด 1 ตัว
+    const n = 1;
     const cmap = { '80': motorCost(ctx.PB, 'หลังคาเลื่อน ยก80', 4500), '300': motorCost(ctx.PB, 'หลังคาเลื่อน ยก300', 12500), '1500': motorCost(ctx.PB, 'หลังคาเลื่อน ยก1500', 13325) };
     // ทุนมอเตอร์ = ราคา + ค่าส่ง (ชีตถอดทุน D13 บวก 2 คอลัมน์ · เจ้าของเคาะ 27 ส.ค.69)
     const ship = motorCost(ctx.PB, 'หลังคาเลื่อน ค่าส่ง', 1700);
@@ -2087,7 +2106,7 @@ export function computeAddon(id, sel, ctx) {
     // ราคาขายตัวแรกแยกตามขนาดยก (ชีตราคาออโต้: 80 = 30,000 · 300 = 40,000 · 1500 = 45,000)
     //   ตัวถัดไปคิดเรตเดียว 25,000 (ชีต "คิดทุน หลังคาเลื่อน")
     const MS = { sensor: motorFixSell(ctx.PB, 'เซนเซอร์กันฝน', 2000) };
-    const mSell = motorFixSell(ctx.PB, 'หลังคาเลื่อน ' + kw, 35000) + motorFixSell(ctx.PB, 'หลังคาเลื่อน ตัวถัดไป', 25000) * (n - 1);
+    const mSell = motorFixSell(ctx.PB, 'หลังคาเลื่อน ' + kw, 35000);   // 80 / 300 / 1500 กก. = 30,000 / 40,000 / 50,000
     const out = [{
       label: 'มอเตอร์หลังคาเลื่อน ' + kw + ' กก. (รวมค่าส่ง · ระบบสั่งงาน: รีโมท)' + (n > 1 ? ' ×' + n + ' ตัว' : '') + (autoKg ? ' · เลือกอัตโนมัติจากน้ำหนัก ' + autoKg + ' กก.' : ''),
       qty: n, unit: 'ชุด', unitPrice: round2(mSell / n), amount: mSell, cost: round2(mcost * n), fixedSell: true,
@@ -2098,9 +2117,11 @@ export function computeAddon(id, sel, ctx) {
     }
     // เซนเซอร์กันฝน — เจ้าของสั่ง 4 ก.ย.69 "เป็นออปชั่นให้เลือก" (เดิมบังคับติดกับ 1500 กก.)
     //   ยังติ๊กไว้ให้เองเมื่อเลือก 1500 กก. ตามที่ไฟล์ v20.1 เขียน แต่เอาออกได้
+    //   26 พ.ย.69 (ไฟล์ #40 · H20 = ตาม F13): "เซนเซอร์มี/ไม่มี เลือกเองตลอด" ทุกรุ่น — 1500 กก. ไม่บังคับ/ไม่ติ๊กให้เองแล้ว
+    //   และทุนเซนเซอร์คิดเฉพาะตอนเลือก (D13 = มอเตอร์ + เซนเซอร์ที่เลือก) — เลิกกฎ 13 ต.ค.69 ที่บวกทุนเซนเซอร์กับชุด 1500 เสมอ
+    //   ใบเก่าที่เลือก 1500 กก. ไว้ก่อนวันนี้ (ไม่มีค่า sensor เก็บไว้) = ตอนนั้นติ๊กเซนเซอร์ให้เอง → คงไว้ ราคาใบเก่าไม่หาย
+    //   เลือกใหม่จากหน้าจอ = หน้าจอเขียน sensor: false ลงมาเสมอ (AddonsSection) → ไม่ติ๊กให้เองแล้ว
     const wantSensor = (s.sensor === undefined || s.sensor === null) ? (kw === '1500') : !!s.sensor;
-    //   13 ต.ค.69 (Excel ยืนยัน): ไฟล์ v1 คิดทุนเซนเซอร์ 1,100 กับชุด 1500 กก. เสมอ (มาพร้อมชุด) — เอาออกได้แค่ "ราคาขาย" เซนเซอร์
-    if (kw === '1500' && !wantSensor) out[0].cost = round2(out[0].cost + motorCost(ctx.PB, 'เซนเซอร์กันฝน', 1100));
     if (wantSensor) {
       const sc = motorCost(ctx.PB, 'เซนเซอร์กันฝน', 1100);
       out.push({ label: 'เซนเซอร์กันฝน (ออโต้)', qty: 1, unit: 'ชุด', unitPrice: MS.sensor, amount: MS.sensor, cost: sc, fixedSell: true });
@@ -2140,9 +2161,10 @@ export function computeAddon(id, sel, ctx) {
       qty: n, unit: 'ชุด', unitPrice: round2(sell / n), amount: sell, cost, fixedSell: each > 0,
     }];
     // ระบบสั่งงาน: ไฟล์เขียน "บังคับเลือก 1" — เจ้าของยืนยัน 10 ก.ย.69 (ชุดเดียวกับ SlimLux)
-    const acc = (label, c) => { const sl = autoSell(c, ctx); out.push({ label, qty: 1, unit: 'ชุด', unitPrice: sl, amount: sl, cost: c }); };
-    if (s.scan) acc('สแกนหน้า (ระบบสั่งงาน)', motorCost(ctx.PB, 'Velora สแกนหน้า', 2750));
-    else acc('Touch Switch (ระบบสั่งงาน)', motorCost(ctx.PB, 'Velora Touch', 100));
+    //   26 พ.ย.69 (ไฟล์ #38 · D55): ระบบสั่งงานขายฟิก สแกนหน้า 6,900 / Touch 300 (ราคาออโต้ F35:F36) — เดิมคูณกำไรค่าของของบาน (12 ก.ย.69)
+    const acc = (label, c, key, fb) => { const fs = motorFixSell(ctx.PB, key, 0); const sl = fs > 0 ? fs : autoSell(c, ctx) || fb; out.push({ label, qty: 1, unit: 'ชุด', unitPrice: sl, amount: sl, cost: c, ...(fs > 0 ? { fixedSell: true } : {}) }); };
+    if (s.scan) acc('สแกนหน้า (ระบบสั่งงาน)', motorCost(ctx.PB, 'Velora สแกนหน้า', 2750), 'Velora สแกนหน้า', 6900);
+    else acc('Touch Switch (ระบบสั่งงาน)', motorCost(ctx.PB, 'Velora Touch', 100), 'Velora Touch', 300);
     return out;
   }
   if (id === 'awn_auto') {              // ชุดออโต้บานกระทุ้ง — เจ้าของอัปเดตรุ่น/ขนาดที่ทำได้ 9 ก.ย.69
@@ -2181,8 +2203,9 @@ export function computeAddon(id, sel, ctx) {
     const C = (k, fb) => motorCost(ctx.PB, k, fb);
     // ตัวคูณราคาขาย (ชีตราคาออโต้ ช่อง "ขายขั้นต่ำ": ช่างแซก "คูณ 2" · SlimLux "คูณ 2.5 + ส่ง 2,500")
     //   ทุกบรรทัดของยี่ห้อที่มีตัวคูณ = fixedSell (ขาย = ทุน × ตัวคูณ ไม่ผ่านกำไรรวมอีกชั้น)
-    const mul = brand === 'changsaek' ? motorFixSell(ctx.PB, 'เลื่อน ช่างแซก ตัวคูณ', 0)
-      : brand === 'slimlux' ? motorFixSell(ctx.PB, 'เลื่อน SlimLux ตัวคูณ', 0) : 0;
+    const mul = brand === 'changsaek' ? motorFixSell(ctx.PB, 'เลื่อน ช่างแซก ตัวคูณ', 0) : 0;
+    // fix(label, ทุน, ราคาขายฟิก) — ชิ้นที่ชีตราคาออโต้ คอลัมน์ F ตั้งราคาขายตายตัว (ไม่ผ่านกำไร)
+    const fix = (label, cost, sell, qty, unit) => out.push({ label, qty: qty || 1, unit: unit || 'ชุด', unitPrice: round2(sell / (qty || 1)), amount: sell, cost, fixedSell: true });
     const mulSell = (c) => ceil100((+c || 0) * mul);
     const acc = (label, cost, qty, unit) => {
       const sl = mul > 0 ? mulSell(cost) : autoSell(cost, ctx);
@@ -2212,16 +2235,18 @@ export function computeAddon(id, sel, ctx) {
       // ⚠ ชีตราคาออโต้มีค่าส่ง SlimLux 1,700 แต่สูตร D58 ในชีต "คิดทุน SlimLux" ไม่บวก — ยึดสูตร (แจ้งเจ้าของแล้ว)
       // ×2.5 + ค่าส่งฝั่งขาย 2,500 (บวกครั้งเดียวที่บานแรก)
       //   13 ต.ค.69: ไฟล์ v1 สูตร D57 บวกค่าส่ง (ราคาออโต้ คอลัมน์ D แถวชุด SlimLux) แล้ว → ทุน + ค่าส่ง 1,700 (Excel ยืนยัน)
+      // 26 พ.ย.69 (ไฟล์ #38 · I57): ขายฟิกรายชิ้นตามชีตราคาออโต้ F25:F29 — ชุดแรก 24,000 · บานเพิ่ม 5,700/บาน · ราง 2,750/ม. (กว้าง × จำนวนบาน)
+      //   เดิม = ทุน × 2.5 ปัดร้อยทีละบรรทัด (+ ค่าส่งขาย 2,500) → 2 บานได้เลขเดียวกัน แต่ 3 บานขึ้นไปเพี้ยนจากไฟล์ (บานเพิ่ม 3 บาน 16,900 ≠ 17,100)
       const mc = C('เลื่อน SlimLux ชุดแรก', 6900) + C('เลื่อน SlimLux ค่าส่ง', 1700);
-      const slSell = mul > 0 ? mulSell(mc) + motorFixSell(ctx.PB, 'เลื่อน SlimLux ค่าส่งขาย', 0) : autoSell(mc, ctx);
-      out.push({ label: 'ชุดออโต้เลื่อน SlimLux (บานแรก)', qty: 1, unit: 'ชุด', unitPrice: slSell, amount: slSell, cost: mc, ...(mul > 0 ? { fixedSell: true } : {}) });
-      if (P > 1) acc('SlimLux บานเพิ่ม ×' + (P - 1), C('เลื่อน SlimLux บานเพิ่ม', 2250) * (P - 1), P - 1, 'บาน');
-      if (W > 0) acc('ราง SlimLux (' + round2(W * P) + ' ม.)', C('เลื่อน SlimLux ราง/ม.', 1100) * W * P, round2(W * P), 'ม.');
+      const SF = (k, fb) => motorFixSell(ctx.PB, k, fb);
+      fix('ชุดออโต้เลื่อน SlimLux (บานแรก)', mc, SF('เลื่อน SlimLux ชุดแรก', 24000));
+      if (P > 1) fix('SlimLux บานเพิ่ม ×' + (P - 1), C('เลื่อน SlimLux บานเพิ่ม', 2250) * (P - 1), SF('เลื่อน SlimLux บานเพิ่ม', 5700) * (P - 1), P - 1, 'บาน');
+      if (W > 0) fix('ราง SlimLux (' + round2(W * P) + ' ม.)', C('เลื่อน SlimLux ราง/ม.', 1100) * W * P, Math.round(SF('เลื่อน SlimLux ราง/ม.', 2750) * W * P), round2(W * P), 'ม.');
       // ระบบสั่งงาน: ไฟล์เขียน "บังคับเลือก 1" — เจ้าของยืนยัน 10 ก.ย.69
       //   (กลับคำสั่ง 4 ก.ย.69 ที่เคยให้เลือกได้ทั้งสอง — กลับมาตามไฟล์)
       //   ใบเก่าที่ติ๊กไว้ทั้งคู่ → สแกนหน้าชนะ (ตัวที่แพงกว่า = ของที่ตั้งใจเลือก)
-      if (s.scan) acc('สแกนหน้า (ระบบสั่งงาน)', C('เลื่อน SlimLux สแกนหน้า', 2750));
-      else acc('Touch Switch (ระบบสั่งงาน)', C('เลื่อน SlimLux Touch', 100));
+      if (s.scan) fix('สแกนหน้า (ระบบสั่งงาน)', C('เลื่อน SlimLux สแกนหน้า', 2750), SF('เลื่อน SlimLux สแกนหน้า', 6900));
+      else fix('Touch Switch (ระบบสั่งงาน)', C('เลื่อน SlimLux Touch', 100), SF('เลื่อน SlimLux Touch', 300));
     } else return null;
     return out;
   }
