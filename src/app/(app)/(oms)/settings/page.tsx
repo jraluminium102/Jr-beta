@@ -1,5 +1,6 @@
 import Link from "next/link";
 import DocCutoffSetting from "./DocCutoffSetting";
+import SalesCalcSetting from "./SalesCalcSetting";
 
 export default function SettingsPage() {
   return (
@@ -16,6 +17,8 @@ export default function SettingsPage() {
         </span>
         <span className="text-white/60 text-xl shrink-0">›</span>
       </Link>
+
+      <SalesCalcSetting />
 
       <DocCutoffSetting />
     </div>

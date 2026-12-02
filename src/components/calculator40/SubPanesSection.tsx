@@ -10,6 +10,7 @@
  *   - การ์ดบานย่อยโชว์ ทุนของ/ค่าแรง เมื่อเปิด 💰 ดูทุน
  */
 import AddonsSection from "@/components/calculator40/AddonsSection";
+import { useSalesMode } from "@/lib/calculator40/sales-mode";
 import { resolveAluColor } from "@/lib/calculator40/alu-colors";
 import { subCalc, subProd, subIsLegacy, SUB_GROUPS, SUB_WORKING, type SubPane } from "@/lib/calculator40/sub-pane";
 import type { PaneProfit } from "@/lib/calculator40/pane-calc";
@@ -67,6 +68,7 @@ export default function SubPanesSection({ subs, setSubs, pb, mainColor, mainGlas
   /** เปิด 💰 ดูทุน → โชว์ทุนของ/ค่าแรงของบานย่อยด้วย */
   showCost?: boolean;
 }) {
+  const sales = useSalesMode();   // โหมดเซลล์ (/quote): ไม่โชว์ข้อความหลังบ้าน
   function addSub(pid: string, label: string, w: number, h: number, key: number) {
     if (pid === "_custom") {
       setSubs((s) => [...s, { key, pid, label, desc: "", price: 0, w, h, n: 1 }]);
@@ -252,7 +254,7 @@ export default function SubPanesSection({ subs, setSubs, pb, mainColor, mainGlas
           </div>
         );
       })}
-      {subs.length > 0 && (
+      {subs.length > 0 && !sales && (
         <p className="text-[11px] text-ink-3">บานย่อยถอดของจริงตามชนิด (สีตามบานหลัก · กระจกเลือกแยกได้ใน ปรับ) · ราคา/ทุน/ของ รวมเข้ากับบานหลัก · ขึ้นใบเป็นบรรทัดย่อยในรายการเดียว</p>
       )}
     </div>

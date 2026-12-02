@@ -68,6 +68,8 @@ import RoofSidesEditor, { parseSides, flattenSides, type RoofSidesValue } from "
 import { cutAluLines, cutRoofConsumLines, cutUncodedLines, multiRoofArea, ALU_FROM_CUTLIST } from "@/lib/calculator40/alu-from-cutlist";
 import { cutInputFromRecipe } from "@/lib/cutlist/from-recipe";
 import { RM } from "@/lib/calculator40/products.mjs";
+import { SalesModeContext } from "@/lib/calculator40/sales-mode";
+import { buildSalesCopy, loadSalesList, saveSalesList } from "@/lib/calculator40/sales-list";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -152,11 +154,22 @@ type QuoteItem = {
   // "สูตร" (0093) — ทุก input ที่กดตอนคิดข้อนี้ → คลิก ✏️ โหลดกลับเข้าเครื่องคิดแก้ได้ · null = ข้อพิมพ์มือ/ใบเก่า/ค่าบริการ
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   recipe?: any;
+  /** โหมดเซลล์: ลายนิ้วมือราคา ณ ตอนคิดข้อนี้ (ต่างจากปัจจุบัน = ราคาเปลี่ยนหลังคิด → ขึ้นป้ายให้คิดใหม่) */
+  stamp?: string;
 };
 
 type CustomerOption = Pick<Customer, "id" | "name" | "job" | "phone" | "address" | "contact_person">;
 
-export default function Calculator40Client({ customers = [], priceOverride, lineOverrides }: { customers?: CustomerOption[]; priceOverride?: PriceOverride | null; lineOverrides?: LineOverride[] | null }) {
+export default function Calculator40Client({ customers = [], priceOverride, lineOverrides, salesMode = false, salesStamp = "", onSalesBusy }: {
+  customers?: CustomerOption[]; priceOverride?: PriceOverride | null; lineOverrides?: LineOverride[] | null;
+  /** โหมดเซลล์ (หน้า /quote · 2 ธ.ค.69): ตัวคิดราคาตัวเดียวกันนี้ แต่ไม่โชว์ทุน/กำไร/วิธีคิด · ไม่มีแก้ราคา · ไม่ผูกลูกค้า · ไม่บันทึกเข้าระบบ
+   *  ⚠ เพิ่มจุดที่โชว์ทุน/กำไร/ตัวแก้ราคาในไฟล์นี้ = ต้องครอบ !salesMode ด้วย (scripts/verify-sales-quote.mjs) */
+  salesMode?: boolean;
+  /** โหมดเซลล์: ลายนิ้วมือของราคาชุดที่โหลดมา (รุ่นโค้ด + ราคาสโตร์ + ตัวแก้สูตร) */
+  salesStamp?: string;
+  /** โหมดเซลล์: บอกหน้าครอบว่า "กำลังกรอก/แก้ค้างอยู่" — หน้าครอบจะไม่โหลดหน้าใหม่ทับ (ของที่ยังไม่กดเพิ่มลงรายการจะหาย) */
+  onSalesBusy?: (busy: boolean) => void;
+}) {
   // แก้ในหน้า /calculator40/link (รหัส/จำนวน) → ต้องมีผลจริงที่นี่ ไม่ใช่ dead code
   //   mutate PRODUCTS singleton ในที่ (เหมือน applyBootstrap ข้างบน) เพราะ PRODUCTS ถูกใช้ตรง ๆ
   //   กระจายอยู่หลายสิบจุดทั่วไฟล์นี้ — ไล่แก้ให้ทุกจุดถือ effProducts เสี่ยงเกินไป
@@ -177,6 +190,7 @@ export default function Calculator40Client({ customers = [], priceOverride, line
   // รับ "ลูกค้า+งาน" ที่ส่งมาจากเช็คลิสต์ (ปุ่ม "สร้างในระบบ" → มาที่เครื่องคิดราคา 4.0)
   // → เลือกลูกค้าให้อัตโนมัติ + จำ job_id ไว้ผูกตอนออกใบเสนอ (จับเฉพาะ bridge ที่ items ว่าง กัน payload ที่ calc เขียนเอง)
   useEffect(() => {
+    if (salesMode) return;   // หน้าเซลล์ไม่ผูกลูกค้า/งาน
     try {
       const raw = sessionStorage.getItem("jr_quote_items");
       if (!raw) return;
@@ -279,7 +293,7 @@ export default function Calculator40Client({ customers = [], priceOverride, line
   const [revLabel, setRevLabel] = useState("Rev01");
   // ย้อนกลับจากใบเสนอราคามาแก้ (?restore=1) → คืนรายการที่ส่งไปล่าสุด
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || salesMode) return;
     if (new URLSearchParams(window.location.search).get("restore") !== "1") return;
     try {
       const raw = sessionStorage.getItem("jr_calc_quote");
@@ -293,7 +307,7 @@ export default function Calculator40Client({ customers = [], priceOverride, line
   }, []);
   // โหมดแก้ใบเสนอเดิม (?edit=<id>) — โหลดใบ + รายการ + สูตร (calc_recipe) เข้าเครื่องคิด (0093)
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || salesMode) return;   // หน้าเซลล์เปิดใบเสนอในระบบไม่ได้
     const qid = new URLSearchParams(window.location.search).get("edit");
     if (!qid) return;
     fetch(`/api/quotations/${qid}`)
@@ -344,7 +358,32 @@ export default function Calculator40Client({ customers = [], priceOverride, line
   useEffect(() => {
     setDirty(JSON.stringify(quote) !== quoteBaselineRef.current || w.trim() !== "" || h.trim() !== "");
   }, [quote, w, h]);
-  useUnsavedWarning(dirty);
+  useUnsavedWarning(dirty && !salesMode);   // โหมดเซลล์จำรายการไว้ในเครื่องเอง ไม่ต้องเตือน
+
+  // ── โหมดเซลล์ (/quote): จำรายการที่คิดไว้ในเครื่อง — มือถือสลับแอป/ระบบอัปเดตแล้วโหลดหน้าใหม่ รายการไม่หาย ──
+  //   ไม่ส่งเข้าระบบ ไม่ผูกลูกค้า · โหลดครั้งเดียวตอนเปิดหน้า แล้วค่อยเริ่มบันทึก (กันค่าว่างตอนแรกไปทับของที่จำไว้)
+  const [salesLoaded, setSalesLoaded] = useState(false);
+  const [salesCopied, setSalesCopied] = useState(false);
+  // ตัวเลือกรุ่นบนมือถือ: เลือกรุ่นแล้วพับเก็บ (รุ่นเยอะ ยาวหลายจอ ฟอร์มกรอกอยู่ไกล) · ค้นหารุ่นข้ามกลุ่มได้
+  const [pickerOpen, setPickerOpen] = useState(true);
+  const [prodSearch, setProdSearch] = useState("");
+  const [salesCopyDetail, setSalesCopyDetail] = useState(false);
+  useEffect(() => {
+    if (!salesMode) return;
+    const st = loadSalesList();
+    if (st) {
+      if (st.quote.length) { setQuote(st.quote); setKeySeq(st.quote.length + 1); }
+      if (st.svc) setSvc({ ...EMPTY_SERVICES, ...st.svc });
+      if (st.vat != null) setQVat(st.vat);
+      if (st.discounts) setQDiscounts(st.discounts as DiscountLine[]);
+    }
+    setSalesLoaded(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!salesMode || !salesLoaded) return;
+    saveSalesList({ quote, svc, vat: qVat, discounts: qDiscounts });
+  }, [salesMode, salesLoaded, quote, svc, qVat, qDiscounts]);
 
   // เพิ่ม add-on universal ที่ชั้น app (augment · ไม่แตะ products.mjs/verify-r40 · ไม่เลือก → computeAddon null = ราคาไม่ขยับ)
   //   - "งานไฟ"(elec) + "บานล่างทึบ"(solid_panel) ให้ทุกงาน (เจ้าของสั่ง 17ก.ค.69)
@@ -352,6 +391,13 @@ export default function Calculator40Client({ customers = [], priceOverride, line
   //   - "ม่านซิปบนหลังคา"(roof_zip) เฉพาะรุ่นหลังคา (roof/roof_gable/roof_slide)
   const prodRaw: any = (PRODUCTS as any)[prodId];
   const prod: any = withUniversalAddons(prodRaw);
+  // โหมดเซลล์: กำลังกรอกขนาดที่ต่างจากค่าตั้งต้นของรุ่น / กำลังแก้ข้อ (✏️) / ห้องกระจก (กรอกอยู่ในตัวประกอบห้อง) = ห้ามโหลดหน้าทับ
+  const salesBusy = salesMode && (editingKey != null || !!prodRaw?.composite
+    || (w.trim() !== "" && w !== String(prodRaw?.defaults?.w ?? 200)) || (h.trim() !== "" && h !== String(prodRaw?.defaults?.h ?? 200)));
+  useEffect(() => {
+    if (salesMode) onSalesBusy?.(salesBusy);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [salesMode, salesBusy]);
   // กระจกตั้งต้น: state เริ่มเป็น "" (ตั้งจริงเฉพาะตอนกดเลือกรุ่นใน picker) → รุ่นแรกตอนเปิดหน้า/ใบเก่าที่เก็บ "" ไว้
   //   เอนจินใช้ defGlass อยู่แล้ว แต่ช่องเลือกโชว์ว่าง + สูตรที่บันทึกไม่มีกระจก → เติมให้ตรงกับที่คิดจริง (30 ต.ค.69)
   useEffect(() => {
@@ -801,7 +847,9 @@ export default function Calculator40Client({ customers = [], priceOverride, line
 
   // เพิ่มข้อใหม่ หรือ (ถ้ากำลังแก้ ✏️) แทนที่ข้อเดิม ตำแหน่งเดิม key เดิม
   // ถ้าข้อที่กำลังแก้ถูกลบไปแล้ว (เช่น ลบผ่านฟอร์มพรีวิว) → ต่อท้ายแทน ไม่หายเงียบ (QA HIGH-1)
-  function pushQuoteItem(item: Omit<QuoteItem, "key">) {
+  function pushQuoteItem(itemIn: Omit<QuoteItem, "key">) {
+    // โหมดเซลล์: ติดลายนิ้วมือราคาชุดปัจจุบัน (คิดใหม่/อัปเดตข้อ = ราคาล่าสุดเสมอ) · ไม่เก็บทุนลงรายการ
+    const item = salesMode ? { ...itemIn, cost: 0, stamp: salesStamp } : itemIn;
     if (editingKey != null) {
       const stillThere = quote.some((x) => x.key === editingKey);
       if (stillThere) {
@@ -1314,13 +1362,23 @@ export default function Calculator40Client({ customers = [], priceOverride, line
   }
   const [glassSearch, setGlassSearch] = useState("");
 
+  // ตัวเลือกรุ่นของโหมดเซลล์: ค้นหาข้ามกลุ่ม + พับเก็บบนมือถือ (โหมดปกติ = รายการของกลุ่มที่เลือกเหมือนเดิม)
+  const pickerSearch = salesMode ? prodSearch.trim().toLowerCase() : "";
+  const pickerList: any[] = pickerSearch
+    ? Object.values(PRODUCTS as Record<string, any>).filter((x: any) => x && !x.pickerHide && !x.listHide && String(x.name ?? "").toLowerCase().includes(pickerSearch))
+    : prodList;
+  const pickerFolded = salesMode && !pickerOpen && !pickerSearch && !!prod;
+
   return (
+    <SalesModeContext.Provider value={salesMode}>
     <div className="space-y-5">
       {/* พิมพ์ "ฟอร์มนี้" → ซ่อนทุกอย่างยกเว้นฟอร์ม A4 (.qfp-a4) */}
       <style dangerouslySetInnerHTML={{ __html: `
         @media (min-width: 1536px) { .qfp-scale { zoom: 0.72; } }
         @media print { .qfp-scale { zoom: 1 !important; } body * { visibility: hidden !important; } .qfp-a4, .qfp-a4 * { visibility: visible !important; } .qfp-a4 { position: absolute !important; left: 0; top: 0; box-shadow: none !important; } .no-print { display: none !important; } }
       ` }} />
+      {/* โหมดเซลล์ (/quote): ไม่มีหัว/ปุ่มทุน/แก้ราคา/ลิงก์หลังบ้าน/ผูกลูกค้า — หัวหน้าเป็นของหน้า /quote เอง */}
+      {!salesMode && (<>
       <div className="flex items-center justify-between flex-wrap gap-2">
         <h1 className="text-xl font-bold text-brand-dark flex items-center gap-2.5">
           <span className="text-white rounded-xl w-9 h-9 inline-flex items-center justify-center bg-brand shadow-brand">
@@ -1379,9 +1437,10 @@ export default function Calculator40Client({ customers = [], priceOverride, line
           </ul>
         )}
       </div>
+      </>)}
 
       {/* ── แผงแก้ราคา (in-memory เหมือน mockup — รีเฟรชคืนค่าเดิม) ── */}
-      {adminOpen && (
+      {adminOpen && !salesMode && (
         <Card className="p-5 border-2 border-brand/25">
           <div className="flex items-center justify-between mb-3">
             <h3 className="font-bold text-brand-dark">⚙️ ลองปรับราคา (ชั่วคราว — รีเฟรชแล้วคืนค่าจากสต๊อก)</h3>
@@ -1435,29 +1494,44 @@ export default function Calculator40Client({ customers = [], priceOverride, line
 
       {/* ── เมนูประเภทบาน (กลุ่ม + รุ่น) — ไว้ด้านบน แนวนอน (ไม่อัดข้าง อ่านง่าย) ── */}
       <Card className="p-4">
+        {salesMode && (
+          <input value={prodSearch} onChange={(e) => setProdSearch(e.target.value)} type="search" aria-label="ค้นหารุ่น"
+            placeholder="ค้นหารุ่น เช่น บานเลื่อน · หลังคา · มุ้ง"
+            className="w-full glass-soft rounded-xl px-3.5 py-2.5 mb-3 text-sm outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand" />
+        )}
         <div className="flex flex-wrap gap-1.5 mb-3">
           {GROUPS.map((g) => (
-            <button key={g.g} onClick={() => setGroup(g.g)}
-              className={`press text-xs font-semibold rounded-full px-3.5 py-1.5 ${group === g.g ? "bg-brand text-white shadow-brand" : "glass-soft text-ink-2"}`}>
+            <button key={g.g} onClick={() => { setGroup(g.g); if (salesMode) { setPickerOpen(true); setProdSearch(""); } }}
+              className={`press text-xs font-semibold rounded-full px-3.5 py-1.5 ${group === g.g && !pickerSearch ? "bg-brand text-white shadow-brand" : "glass-soft text-ink-2"}`}>
               {g.label}
             </button>
           ))}
         </div>
-        <div className="flex flex-wrap gap-2">
-          {prodList.map((x: any) => (
-            <button key={x.id} onClick={() => pickProduct(x)} aria-current={prodId === x.id}
+        {/* มือถือ (โหมดเซลล์): เลือกรุ่นแล้วพับรายการรุ่นเหลือแถวเดียว — ฟอร์มกรอกขนาดขึ้นมาอยู่ใต้นิ้วทันที */}
+        {pickerFolded && (
+          <button type="button" onClick={() => setPickerOpen(true)}
+            className="press sm:hidden w-full flex items-center gap-2 rounded-xl px-3 py-2.5 text-white bg-brand shadow-brand">
+            <span className="text-base">{prod?.icon ?? "▫️"}</span>
+            <span className="flex-1 min-w-0 truncate text-left font-semibold text-sm">{prod?.name}</span>
+            <span className="shrink-0 text-xs opacity-90">เปลี่ยนรุ่น ▾</span>
+          </button>
+        )}
+        <div className={`flex-wrap gap-2 ${pickerFolded ? "hidden sm:flex" : "flex"}`}>
+          {pickerList.map((x: any) => (
+            <button key={x.id} onClick={() => { if (salesMode) { setGroup(x.group); setPickerOpen(false); setProdSearch(""); } pickProduct(x); }} aria-current={prodId === x.id}
               className={`press text-left rounded-xl px-3 py-2 flex items-center gap-2 ${prodId === x.id ? "text-white bg-brand shadow-brand" : "glass-soft hover:bg-white/70"}`}>
               <span className="text-base">{x.icon ?? "▫️"}</span>
               <span className="font-semibold text-sm">{x.name}</span>
-              {x.isR39Fallback && (
+              {x.isR39Fallback && !salesMode && (
                 <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${prodId === x.id ? "bg-white/25 text-white" : "bg-amber-100 text-amber-800"}`}>R3.9</span>
               )}
             </button>
           ))}
-          {todoList.map((t: any, i: number) => (
+          {!salesMode && !pickerSearch && todoList.map((t: any, i: number) => (
             <div key={i} className="rounded-xl px-3 py-2 text-xs text-ink-3 border border-dashed border-gray-300">⏳ {t.name}</div>
           ))}
-          {prodList.length === 0 && todoList.length === 0 && <p className="text-sm text-ink-3 py-2">กลุ่มนี้ยังไม่มีรุ่น</p>}
+          {!pickerSearch && prodList.length === 0 && todoList.length === 0 && <p className="text-sm text-ink-3 py-2">กลุ่มนี้ยังไม่มีรุ่น</p>}
+          {pickerSearch && pickerList.length === 0 && <p className="text-sm text-ink-3 py-2">ไม่พบรุ่นที่ค้นหา — ลองพิมพ์คำสั้นลง</p>}
         </div>
       </Card>
 
@@ -1472,9 +1546,9 @@ export default function Calculator40Client({ customers = [], priceOverride, line
               <div className="flex items-start justify-between gap-2">
                 <h3 className="text-lg font-bold text-brand-dark flex items-center gap-2">
                   {prod.icon} {prod.name}
-                  {prod.isR39Fallback && <Badge tone="amber">ราคา R3.9 · ยังไม่ถอดทุน</Badge>}
+                  {prod.isR39Fallback && !salesMode && <Badge tone="amber">ราคา R3.9 · ยังไม่ถอดทุน</Badge>}
                 </h3>
-                {prod.note && <span className="text-[11px] text-ink-3 max-w-[45%] text-right">{prod.note.slice(0, 90)}</span>}
+                {prod.note && !salesMode && <span className="text-[11px] text-ink-3 max-w-[45%] text-right">{prod.note.slice(0, 90)}</span>}
               </div>
 
               {/* บานโซลิด: แถบ "ชนิดบาน" (บานเปิด / เลื่อน ยูโร / เลื่อน SMS) — สลับ prodId ในตระกูลโซลิด (เจ้าของสั่ง 9 พ.ย.69)
@@ -1579,12 +1653,12 @@ export default function Calculator40Client({ customers = [], priceOverride, line
                     );
                   })()}
                   {/* 15 ต.ค.69 เจ้าของสั่ง: เอาช่อง "กำไร ค่าของ %" แถวบนออก — ปรับที่การ์ด "ค่าของ" ด้านล่างที่เดียว (เดิมมี 2 ที่) */}
-                  <Field label="กำไร ค่าผลิต %" value={shownMargin.prod} onChange={(v: string) => editMargin("prod", v)} />
-                  <Field label="กำไร ค่าติดตั้ง %" value={shownMargin.inst} onChange={(v: string) => editMargin("inst", v)} />
+                  {!salesMode && <Field label="กำไร ค่าผลิต %" value={shownMargin.prod} onChange={(v: string) => editMargin("prod", v)} />}
+                  {!salesMode && <Field label="กำไร ค่าติดตั้ง %" value={shownMargin.inst} onChange={(v: string) => editMargin("inst", v)} />}
                 </div>
               )}
               {/* ห้องกระจก (G6) — ไม่มีกว้าง/สูง/บานระดับห้อง (กำหนดต่อบาน/ต่อด้านใน RoomComposer) แต่ยังต้องมีกำไร% + สี/กระจกหลัก (ทุกบานในห้องใช้ร่วมกัน) */}
-              {prod.composite && (
+              {prod.composite && !salesMode && (
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm mt-4">
                   <Field label="กำไร ค่าของ %" value={shownMargin.mat} onChange={(v: string) => editMargin("mat", v)} />
                   <Field label="กำไร ค่าผลิต %" value={shownMargin.prod} onChange={(v: string) => editMargin("prod", v)} />
@@ -1699,7 +1773,7 @@ export default function Calculator40Client({ customers = [], priceOverride, line
 
               {/* อุปกรณ์จากใบตัด — รหัสไหนยังไม่ตั้งราคาในสโตร์ ต้องเห็นทันที
                   (ไม่งั้นค่าของหายเงียบ = เสนอราคาต่ำกว่าจริง) ระบบยังใช้ราคาเดิมไปก่อน */}
-              {(result as any)?.hwMissing?.length > 0 && (
+              {!salesMode && (result as any)?.hwMissing?.length > 0 && (
                 <div className="mt-2 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
                   ⚠ อุปกรณ์ {(result as any).hwMissing.length} รายการยังไม่มีราคาในสโตร์ — รายการที่มีราคาสำรองในสูตรจะใช้ราคานั้นไปก่อน ส่วนที่ไม่มีเลยจะคิดเป็น 0 บาท (ค่าของต่ำกว่าจริง)
                   <div className="mt-1 font-mono text-[10px] leading-relaxed">
@@ -1708,13 +1782,13 @@ export default function Calculator40Client({ customers = [], priceOverride, line
                   <div className="mt-1">ตั้งราคาที่หน้าสโตร์แล้วรีเฟรชหน้านี้ ระบบจะสลับไปคิดจากรายการใบตัดให้เอง</div>
                 </div>
               )}
-              {(result as any)?.input && !(result as any)?.hwFromCutlist && HW_FROM_CUTLIST.has(prod.id) && (
+              {!salesMode && (result as any)?.input && !(result as any)?.hwFromCutlist && HW_FROM_CUTLIST.has(prod.id) && (
                 <p className="mt-2 text-[11px] text-ink-3 bg-line/20 border border-line rounded-lg px-3 py-2">
                   ⓘ รูปแบบ/จำนวนบานนี้ยังไม่มีสูตรใบตัดในไฟล์ — คิดราคาได้ปกติ แต่ &quot;ค่าของ&quot; ใช้รายการอุปกรณ์เดิมในสูตร
                   (ไม่ได้แตกรายรหัสเหมือนรูปแบบที่มีใบตัด)
                 </p>
               )}
-              {(result as any)?.hwFromCutlist && (
+              {!salesMode && (result as any)?.hwFromCutlist && (
                 <div className="mt-2 text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
                   ✓ ค่าของ คิดจากรายการอุปกรณ์ในใบตัด (รหัสสโตร์ชุดเดียวกับที่ช่างเบิกจริง)
                   {(result as any).hwFileFallback?.length > 0 && (
@@ -1934,24 +2008,24 @@ export default function Calculator40Client({ customers = [], priceOverride, line
                   //   (เจ้าของจับได้ 10 ก.ย.69 · หน้าจอมี 3 ช่องแต่มีผลจริงช่องเดียว)
                   profitOpt={{ manual: profitManual, edit: profitEdit, mat: pctOr(shownPct.mat, 100), prod: pctOr(shownPct.prod, 100), inst: pctOr(shownPct.inst, 200) }}
                   laborMode={laborMode}
-                  showCost={showCost}
+                  showCost={showCost && !salesMode}
                 />
               )}
 
               {/* ราคา (ห้องกระจก G6 มีการ์ดราคารวมของตัวเองใน RoomComposer แล้ว — ไม่ต้องซ้ำ) */}
               {!prod.composite && (ok ? (
-                <div className="mt-5 grid grid-cols-2 gap-3">
+                <div className="mt-5 grid grid-cols-2 gap-2 sm:gap-3">
                   {/* เลือกว่าจะคิดค่าแรงแบบไหนลงใบเสนอ — กดที่การ์ดได้เลย · การ์ดที่เลือกอยู่ = ราคาที่จะขึ้นใบ */}
                   <button
                     type="button" onClick={() => setLaborMode("mfg")}
-                    className={"press text-left rounded-2xl px-5 py-4 transition " + (laborMode === "mfg" ? "bg-brand text-white shadow-brand" : "glass-soft")}
+                    className={"press text-left rounded-2xl px-3.5 sm:px-5 py-4 transition min-w-0 " + (laborMode === "mfg" ? "bg-brand text-white shadow-brand" : "glass-soft")}
                     aria-pressed={laborMode === "mfg"}
                   >
                     <div className={"text-xs font-medium " + (laborMode === "mfg" ? "text-red-100" : "text-ink-3")}>
                       {laborMode === "mfg" ? "✓ " : ""}ขายผลิตอย่างเดียว
                     </div>
                     {/* รวมบานย่อย (ผสมบาน) เฉพาะตอนโหมดนี้ถูกเลือก — ยอดบานย่อยคิดตาม laborMode ปัจจุบัน */}
-                    <div className={"font-bold leading-tight " + (laborMode === "mfg" ? "text-3xl" : "text-2xl text-brand-dark")}>{baht(result.sell.mfgOnlyNet + (laborMode === "mfg" ? subSellAll : 0))} บาท</div>
+                    <div className={"font-bold leading-tight break-words " + (laborMode === "mfg" ? "text-2xl sm:text-3xl" : "text-xl sm:text-2xl text-brand-dark")}>{baht(result.sell.mfgOnlyNet + (laborMode === "mfg" ? subSellAll : 0))} บาท</div>
                     <div className={"text-[11px] mt-0.5 " + (laborMode === "mfg" ? "text-red-100" : "text-ink-3")}>
                       ขายส่ง · ไม่ไปติดตั้ง
                       {result.sell.wholesalePct > 0 && (
@@ -1961,14 +2035,14 @@ export default function Calculator40Client({ customers = [], priceOverride, line
                   </button>
                   <button
                     type="button" onClick={() => setLaborMode("all")}
-                    className={"press text-left rounded-2xl px-5 py-4 transition " + (laborMode === "all" ? "bg-brand text-white shadow-brand" : "glass-soft")}
+                    className={"press text-left rounded-2xl px-3.5 sm:px-5 py-4 transition min-w-0 " + (laborMode === "all" ? "bg-brand text-white shadow-brand" : "glass-soft")}
                     aria-pressed={laborMode === "all"}
                   >
                     <div className={"text-xs font-medium " + (laborMode === "all" ? "text-red-100" : "text-ink-3")}>
                       {laborMode === "all" ? "✓ " : ""}ขาย + ติดตั้ง
                     </div>
                     {/* รวมบานย่อย (ผสมบาน) ในราคาหัวการ์ด — เจ้าของ 29 ต.ค.69 "กดเพิ่มแล้วไม่ไปเพิ่มในราคา" */}
-                    <div className={"font-bold leading-tight " + (laborMode === "all" ? "text-3xl" : "text-2xl text-brand-dark")}>{baht(result.sell.withInstall + (laborMode === "all" ? subSellAll : 0))} บาท</div>
+                    <div className={"font-bold leading-tight break-words " + (laborMode === "all" ? "text-2xl sm:text-3xl" : "text-xl sm:text-2xl text-brand-dark")}>{baht(result.sell.withInstall + (laborMode === "all" ? subSellAll : 0))} บาท</div>
                     {subLinesAll.length > 0 && laborMode === "all" && (
                       <div className={"text-[11px] " + (laborMode === "all" ? "text-red-100" : "text-ink-3")}>บานหลัก {baht(result.sell.withInstall)} บาท + บานย่อย {subLinesAll.length} บาน {baht(subSellAll)} บาท</div>
                     )}
@@ -1977,6 +2051,7 @@ export default function Calculator40Client({ customers = [], priceOverride, line
                   </button>
                   {/* ── แยก 3 ก้อน: ค่าของ / ค่าผลิต / ค่าติดตั้ง + กดเพิ่มกำไรได้ (เจ้าของสั่ง 19 ส.ค.69)
                        โครงตามไฟล์ถอดทุน v9 บล็อก "⚙ ตั้งค่ากำไร" — คูณกำไรแยกก้อน ปัดร้อยแยกก้อน */}
+                  {!salesMode && (<>
                   <div className="col-span-2 rounded-2xl px-4 py-3 bg-white border border-line">
                     <div className="flex items-center gap-2 mb-2">
                       <span className="text-sm font-semibold text-brand-dark">แยกเป็น 3 ก้อน</span>
@@ -2207,6 +2282,7 @@ export default function Calculator40Client({ customers = [], priceOverride, line
                         : "ใบเสนอจะคิดค่าแรงผลิต + ติดตั้ง (ค่ามาตรฐาน)"}
                     </p>
                   </div>
+                  </>)}
                   {/* น้ำหนักบาน — อลูคิดจากความยาวที่ตัดจริง × กก./เส้นในไฟล์ถอดทุน · กระจก = พื้นที่ × ความหนา × 2.5
                       ใช้เลือกขนาดมอเตอร์ (80/300/1500 = น้ำหนักที่รับได้) และให้เจ้าของตรวจกับของจริงได้
                       โชว์ทุกคน ไม่ผูกปุ่ม 💰 ดูทุน/กำไร เพราะเป็นสเปคของงาน ไม่ใช่ตัวเลขต้นทุน */}
@@ -2231,7 +2307,7 @@ export default function Calculator40Client({ customers = [], priceOverride, line
                       </div>
                     );
                   })()}
-                  {showCost && (
+                  {showCost && !salesMode && (
                     <div className="col-span-2 rounded-2xl px-5 py-4 bg-amber-50 border border-amber-200">
                       <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm">
                         <span>ทุนรวม (ของ + ค่าแรง) <b className="tabular-nums">{baht(fullCost)} บาท</b></span>
@@ -2288,7 +2364,7 @@ export default function Calculator40Client({ customers = [], priceOverride, line
                         <span>
                           {l.desc}
                           {/* ทุนจริงของบานย่อย (ของ + ค่าแรง) — โชว์เมื่อเปิด 💰 ดูทุน */}
-                          {showCost && l.lines?.length > 0 && (
+                          {showCost && !salesMode && l.lines?.length > 0 && (
                             <span className="block text-[11px] text-sky-700/80 tabular-nums">ทุนของ {baht(l.cost)} บาท · ค่าแรง {baht(l.labor)} บาท · ของ {l.lines.length} รายการ</span>
                           )}
                         </span>
@@ -2321,18 +2397,18 @@ export default function Calculator40Client({ customers = [], priceOverride, line
                           {addonLines.map((l: any, i: number) => (
                             <li key={i} className="flex items-baseline justify-between gap-3 text-[13px]">
                               <span className="min-w-0">
-                                {l.fixedSell && <span title="ราคาขายฟิกตามไฟล์ ไม่ผ่านกำไร">📌 </span>}
+                                {l.fixedSell && !salesMode && <span title="ราคาขายฟิกตามไฟล์ ไม่ผ่านกำไร">📌 </span>}
                                 {l.name}
                               </span>
                               <span className="shrink-0 tabular-nums">
-                                {showCost && l.cost != null && <span className="text-emerald-700/70">ทุน {baht(l.cost)} บาท · </span>}
+                                {showCost && !salesMode && l.cost != null && <span className="text-emerald-700/70">ทุน {baht(l.cost)} บาท · </span>}
                                 {baht(aSell(l))} บาท
                               </span>
                             </li>
                           ))}
                         </ul>
                         {/* มอเตอร์: ทุน/ขาย/กำไร + ช่องแก้ราคา (เจ้าของ 12 ก.ย.69 "ยังไม่แสดงต้นทุนมอเตอร์ + ไม่มีช่องแก้ราคามอเตอร์แยก") */}
-                        {(result as any).motor && (
+                        {(result as any).motor && !salesMode && (
                           <div className="mt-2 pt-2 border-t border-emerald-200/70">
                             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[13px]">
                               <span className="font-semibold">มอเตอร์ / ชุดออโต้</span>
@@ -2359,7 +2435,7 @@ export default function Calculator40Client({ customers = [], priceOverride, line
                             <div className="mt-1 text-[11px] text-emerald-700/80">กรอกช่องเดียวพอ — ใส่บาท = ราคาขายชุดออโต้ทั้งก้อน · ใส่ % = ทุนชุดออโต้ × (1+%) · ทั้งสองแบบไม่โดนกำไรค่าของ<br />ก้อนนี้รวมทุกบรรทัดที่ขายราคาฟิกตามไฟล์ (บางรุ่น เช่น SlimLux/ช่างแซก รวมรางและอุปกรณ์ในชุดด้วย) — แก้แล้วราคาต่อหน่วยของบรรทัดพวกนั้นขยับตามสัดส่วน</div>
                           </div>
                         )}
-                        {addonLines.some((l: any) => l.fixedSell) && (
+                        {!salesMode && addonLines.some((l: any) => l.fixedSell) && (
                           <div className="mt-1 text-[11px] text-emerald-700/80">📌 = ราคาขายตามไฟล์ (ชีตราคาออโต้ · ขายขั้นต่ำ) คิดแยกจากกำไรรวม — ทุนยังนับใน &quot;ทุนรวม&quot; ตามปกติ</div>
                         )}
                       </div>
@@ -2423,13 +2499,28 @@ export default function Calculator40Client({ customers = [], priceOverride, line
         {/* ── ขวา: ฟอร์มใบเสนอราคาจริง (A4) พรีวิวสด + แก้ข้อความ inline ── */}
         <div className="w-full 2xl:w-[600px] 2xl:shrink-0 2xl:sticky 2xl:top-4 space-y-3">
           {/* โหมดแก้ใบเดิม (?edit=) — แบนเนอร์ + ปุ่มบันทึกกลับใบเดิม (เลือก Rev) แทนการออกใบใหม่ */}
-          {editingQ && (
+          {editingQ && !salesMode && (
             <div className="no-print rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
               ✏️ กำลังแก้ใบ <b className="font-mono">{editingQ.code}</b>
               {editingQ.revision_label ? ` (${editingQ.revision_label})` : ""} · สถานะ {editingQ.status === "draft" ? "ร่าง" : editingQ.status === "sent" ? "ส่งแล้ว" : editingQ.status}
               — คลิก ✏️ ที่ข้อในรายการเพื่อโหลดสูตรกลับมาแก้ · เสร็จแล้วกด &quot;บันทึกกลับใบเดิม&quot;
             </div>
           )}
+          {salesMode && (
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="font-bold text-brand-dark mr-auto">รายการที่คิดไว้{quote.length > 0 ? ` (${quote.length})` : ""}</h3>
+              {quote.length > 0 && (
+                <button onClick={() => { if (window.confirm("ล้างรายการที่คิดไว้ทั้งหมด?")) { setQuote([]); setEditingKey(null); setQDiscounts([]); setSvc(EMPTY_SERVICES); } }}
+                  className="press text-xs text-ink-3 hover:text-red-600 px-2 py-2">ล้างรายการ</button>
+              )}
+            </div>
+          )}
+          {salesMode && quote.length === 0 && (
+            <p className="rounded-xl border border-dashed border-gray-300 px-4 py-5 text-sm text-ink-3 text-center">
+              ยังไม่มีรายการ — คิดราคาแล้วกด &quot;+ เพิ่มลงรายการ&quot; เพื่อรวมหลายชุดและคัดลอกสรุปไปวางในไลน์
+            </p>
+          )}
+          {!salesMode && (
           <div className="flex items-center gap-2 flex-wrap no-print">
             {editingQ ? (
               <button onClick={() => { setSaveErr(""); setSaveOpen(true); }} disabled={quote.length === 0}
@@ -2448,24 +2539,32 @@ export default function Calculator40Client({ customers = [], priceOverride, line
             </button>
             {quote.length > 0 && <button onClick={() => { setQuote([]); setEditingKey(null); quoteBaselineRef.current = "[]"; }} className="press text-xs text-ink-3 hover:text-red-600 px-2">ล้างรายการ</button>}
           </div>
+          )}
 
           {/* (0093) รายการข้อ — ✏️ แก้ (โหลดสูตรกลับ) · 📋 ก็อป · ▲▼ เลื่อน · ✕ ลบ */}
           {quote.length > 0 && (
-            <Card className="p-3 no-print space-y-1.5">
+            <Card className="p-3 no-print space-y-1.5 qq-list">
               <div className="text-xs font-semibold text-ink-3">
-                รายการ ({quote.length}) — ✏️ = โหลดสูตรกลับเข้าเครื่องคิดเพื่อแก้ · 📋 = ก็อปข้อ (งานคล้ายกัน)
+                {salesMode ? "✏️ = เปิดข้อนี้กลับมาแก้ · 📋 = ก็อปข้อ (งานคล้ายกัน) · ✕ = ลบ" : `รายการ (${quote.length}) — ✏️ = โหลดสูตรกลับเข้าเครื่องคิดเพื่อแก้ · 📋 = ก็อปข้อ (งานคล้ายกัน)`}
               </div>
+              {salesMode && quote.some((x) => (x.stamp ?? "") !== salesStamp) && (
+                <p className="rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-[11px] text-amber-900">
+                  ⚠ ข้อที่มีป้าย &quot;ราคาเก่า&quot; คิดไว้ก่อนราคาอัปเดต — กด ✏️ แล้วกด &quot;อัปเดตข้อ&quot; เพื่อคิดใหม่ด้วยราคาล่าสุด
+                </p>
+              )}
               {quote.map((it, i) => {
                 const hasRecipe = !!(it.recipe && (PRODUCTS as any)[it.recipe.prodId]);
                 const isEditing = editingKey === it.key;
                 return (
                   <div key={it.key}
-                    className={`flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs ${isEditing ? "bg-amber-50 border border-amber-300" : "bg-black/[0.03]"}`}>
-                    <span className="w-5 text-center text-ink-3 shrink-0">{i + 1}</span>
-                    <span className="flex-1 min-w-0 truncate font-medium text-ink-1" title={it.name}>
-                      {it.name}{isEditing ? " ← กำลังแก้" : ""}
+                    className={`flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs ${salesMode ? "flex-wrap sm:flex-nowrap justify-end" : ""} ${isEditing ? "bg-amber-50 border border-amber-300" : "bg-black/[0.03]"}`}>
+                    <span className={`w-5 text-center text-ink-3 shrink-0 ${salesMode ? "hidden sm:block" : ""}`}>{i + 1}</span>
+                    <span className={salesMode ? "basis-full sm:basis-0 sm:flex-1 min-w-0 sm:truncate font-medium text-ink-1 leading-snug" : "flex-1 min-w-0 truncate font-medium text-ink-1"} title={it.name}>
+                      {salesMode && <span className="sm:hidden text-ink-3">{i + 1}. </span>}
+                      {salesMode && (it.stamp ?? "") !== salesStamp && <span className="mr-1 rounded bg-amber-200 px-1 py-0.5 text-[10px] font-bold text-amber-900">ราคาเก่า</span>}
+                      {it.name}{salesMode && it.qty !== 1 ? ` × ${it.qty}` : ""}{isEditing ? " ← กำลังแก้" : ""}
                     </span>
-                    <span className="tabular-nums text-ink-2 shrink-0">{baht(it.perUnit * it.qty)} บาท</span>
+                    <span className={`tabular-nums shrink-0 ${salesMode ? "mr-auto sm:mr-0 font-semibold text-brand-dark" : "text-ink-2"}`}>{baht(it.perUnit * it.qty)} บาท</span>
                     {hasRecipe ? (
                       <button onClick={() => editQuoteItem(it)} title="แก้ข้อนี้ (โหลดขนาด/option ที่บันทึกไว้กลับเข้าเครื่องคิด)"
                         className="press px-1.5 py-1 rounded hover:bg-white">✏️</button>
@@ -2487,7 +2586,7 @@ export default function Calculator40Client({ customers = [], priceOverride, line
           )}
 
           {/* dialog บันทึกกลับใบเดิม — เลือกว่าการแก้ครั้งนี้นับเป็น Rev ไหม (0093) */}
-          {saveOpen && editingQ && (
+          {saveOpen && editingQ && !salesMode && (
             <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60" role="dialog" aria-modal="true">
               <div className="w-full max-w-sm bg-white rounded-2xl p-6 shadow-2xl space-y-4">
                 <h3 className="text-lg font-bold text-brand-dark">บันทึกกลับ {editingQ.code}</h3>
@@ -2526,13 +2625,14 @@ export default function Calculator40Client({ customers = [], priceOverride, line
             </div>
           )}
 
-          {/* footer (VAT/ส่วนลด/หัก ณ ที่จ่าย) + ค่าบริการเพิ่มเติม */}
+          {/* footer (VAT/ส่วนลด/หัก ณ ที่จ่าย) + ค่าบริการเพิ่มเติม · โหมดเซลล์โชว์เมื่อมีรายการแล้ว */}
+          {(!salesMode || quote.length > 0) && (
           <Card className="p-3 no-print space-y-3">
             <div className="grid grid-cols-2 gap-2 text-sm">
               <label className="block"><span className="text-xs font-medium text-ink-3">ภาษีมูลค่าเพิ่ม</span>
                 <select value={qVat} onChange={(e) => setQVat(Number(e.target.value))} className="w-full glass-soft rounded-lg px-2 py-2 mt-1 outline-none">
                   <option value={7}>คิด VAT 7%</option><option value={0}>ไม่คิด VAT</option></select></label>
-              <label className="block"><span className="text-xs font-medium text-ink-3">หัก ณ ที่จ่าย</span>
+              <label className={salesMode ? "hidden" : "block"}><span className="text-xs font-medium text-ink-3">หัก ณ ที่จ่าย</span>
                 <select value={qWht} onChange={(e) => setQWht(Number(e.target.value))} className="w-full glass-soft rounded-lg px-2 py-2 mt-1 outline-none">
                   <option value={0}>ไม่หัก</option><option value={1}>1%</option><option value={2}>2%</option><option value={3}>3%</option><option value={5}>5%</option></select></label>
               {/* ส่วนลดหลายรายการ (0105) — กด "+ เพิ่มส่วนลด" ได้หลายข้อ · แต่ละข้อ % หรือ บาท */}
@@ -2564,13 +2664,71 @@ export default function Calculator40Client({ customers = [], priceOverride, line
                 </div>
               )}
             </div>
-            {showCost && quote.length > 0 && (
+            {showCost && !salesMode && quote.length > 0 && (
               <p className="text-xs text-ink-3">ทุนรวม {baht(quoteCost)} บาท · กำไรรวม {baht(quoteTotal - quoteCost)} บาท</p>
             )}
-            <p className="text-[11px] text-ink-3">แก้ชื่อ/รายละเอียด/จำนวน/ราคา ได้ในฟอร์มด้านล่างเลย · กด &quot;ออกใบเสนอราคา&quot; เพื่อบันทึกเข้าระบบ (ออกเลขเอกสาร)</p>
+            {!salesMode && <p className="text-[11px] text-ink-3">แก้ชื่อ/รายละเอียด/จำนวน/ราคา ได้ในฟอร์มด้านล่างเลย · กด &quot;ออกใบเสนอราคา&quot; เพื่อบันทึกเข้าระบบ (ออกเลขเอกสาร)</p>}
           </Card>
+          )}
+
+          {/* โหมดเซลล์: สรุปยอด + คัดลอกไปวางในไลน์ (แทนฟอร์ม A4 — หน้านี้ไม่ออกเอกสาร ไม่ผูกลูกค้า) */}
+          {salesMode && quote.length > 0 && (() => {
+            const after = previewSubtotal - discountBaht;
+            const vat = Math.round(after * qVat) / 100;
+            const oldN = quote.filter((x) => (x.stamp ?? "") !== salesStamp).length;
+            const copyText = buildSalesCopy({
+              items: quote.map((it) => ({ name: it.name, desc: it.desc, qty: it.qty, perUnit: it.perUnit })),
+              services: svcResult.lines.filter((l) => l.amount > 0).map((l) => ({ name: l.name, amount: l.amount })),
+              discount: discountBaht, vatRate: qVat, withDetail: salesCopyDetail,
+            });
+            const doCopy = async () => {
+              try { await navigator.clipboard.writeText(copyText); }
+              catch {
+                // เบราว์เซอร์เก่า/ไม่อนุญาตคลิปบอร์ด → ใช้วิธีเลือกข้อความแล้วสั่งคัดลอก
+                const ta = document.createElement("textarea");
+                ta.value = copyText; ta.style.position = "fixed"; ta.style.opacity = "0";
+                document.body.appendChild(ta); ta.select();
+                try { document.execCommand("copy"); } catch { /* คัดลอกไม่ได้ — ผู้ใช้ยังเห็นข้อความด้านล่าง กดค้างคัดลอกเองได้ */ }
+                document.body.removeChild(ta);
+              }
+              setSalesCopied(true);
+              window.setTimeout(() => setSalesCopied(false), 2500);
+            };
+            return (
+              <Card className="p-4 space-y-3">
+                <div className="space-y-1 text-sm tabular-nums">
+                  <div className="flex justify-between text-ink-2"><span>รวม{svcResult.total > 0 ? " (สินค้า + ค่าบริการ)" : ""}</span><span>{baht(previewSubtotal)} บาท</span></div>
+                  {discountBaht > 0 && <div className="flex justify-between text-ink-2"><span>ส่วนลด</span><span>−{baht(discountBaht)} บาท</span></div>}
+                  {qVat > 0 && <div className="flex justify-between text-ink-2"><span>ภาษีมูลค่าเพิ่ม {qVat}%</span><span>{baht(vat)} บาท</span></div>}
+                  <div className="flex justify-between items-baseline border-t border-black/10 pt-2">
+                    <span className="font-semibold text-ink-1">รวมทั้งสิ้น</span>
+                    <span className="text-2xl font-bold text-brand-dark">{baht(after + vat)} บาท</span>
+                  </div>
+                </div>
+                {oldN > 0 && (
+                  <p role="alert" className="rounded-lg bg-amber-50 border border-amber-300 px-3 py-2 text-xs text-amber-900">
+                    ⚠ มี {oldN} ข้อเป็น &quot;ราคาเก่า&quot; (คิดไว้ก่อนราคาอัปเดต) — กด ✏️ แล้ว &quot;อัปเดตข้อ&quot; ให้ครบก่อนส่งลูกค้า
+                  </p>
+                )}
+                <button onClick={doCopy}
+                  className={`press w-full min-h-[48px] rounded-xl px-4 py-3 text-sm font-semibold text-white shadow-brand ${salesCopied ? "bg-emerald-600" : "bg-brand"}`}>
+                  {salesCopied ? "✓ คัดลอกแล้ว — ไปวางในไลน์ได้เลย" : oldN > 0 ? `📋 คัดลอกสรุปราคา (ยังมีราคาเก่า ${oldN} ข้อ)` : "📋 คัดลอกสรุปราคา (ไว้วางในไลน์)"}
+                </button>
+                <label className="flex items-center gap-2 text-xs text-ink-2 cursor-pointer select-none">
+                  <input type="checkbox" checked={salesCopyDetail} onChange={(e) => setSalesCopyDetail(e.target.checked)} />
+                  ใส่รายละเอียดงาน (สี/กระจก/ออปชั่น) ของแต่ละข้อด้วย
+                </label>
+                <details className="text-xs text-ink-3">
+                  <summary className="cursor-pointer select-none">ดูข้อความที่จะคัดลอก</summary>
+                  <pre className="mt-2 whitespace-pre-wrap break-words rounded-lg bg-black/[0.04] p-2.5 font-sans text-ink-2 leading-relaxed">{copyText}</pre>
+                </details>
+                <p className="text-[11px] text-ink-3">หน้านี้ไว้คิดราคาเร็ว ๆ — ไม่บันทึกเข้าระบบ ไม่ผูกลูกค้า · รายการจำไว้ในเครื่องนี้จนกว่าจะกดล้าง · ออกใบเสนอราคาจริงที่เว็บหลัก</p>
+              </Card>
+            );
+          })()}
 
           {/* พรีวิวฟอร์ม A4 จริง (แก้ข้อความ inline) · ย่อพอดีคอลัมน์บนจอกว้าง (zoom) */}
+          {!salesMode && (
           <div className="qfp-scale overflow-x-auto rounded-xl bg-gray-100 p-2 2xl:p-3">
             <QuoteFormPreview
               items={previewItems}
@@ -2584,6 +2742,7 @@ export default function Calculator40Client({ customers = [], priceOverride, line
               whtRate={qWht}
             />
           </div>
+          )}
         </div>{/* /ขวา */}
       </div>{/* /split view */}
 
@@ -2719,10 +2878,10 @@ export default function Calculator40Client({ customers = [], priceOverride, line
                         <span className="ml-1.5 text-ink-3/80">({laborMode === "mfg" ? "ผลิตอย่างเดียว" : "ผลิต+ติดตั้ง"})</span>
                       </div>
                       <div className="flex items-baseline gap-2 flex-wrap">
-                        <span className="text-2xl font-bold text-brand-dark tabular-nums leading-tight">{baht(stickyPrice)} บาท</span>
+                        <span className="text-xl sm:text-2xl font-bold text-brand-dark tabular-nums leading-tight whitespace-nowrap">{baht(stickyPrice)} บาท</span>
                         <span className="text-[11px] text-ink-3">/ ชุด</span>
                         {/* ห้องกระจก (G6) ไม่มีทุนรายตัว (cost.total = 0) → ไม่โชว์ กันขึ้นกำไร = ราคาเต็ม */}
-                        {showCost && result.cost.total > 0 && (
+                        {showCost && !salesMode && result.cost.total > 0 && (
                           <span className="text-[11px] text-ink-3 tabular-nums">
                             · ทุน {baht(fullCost)} บาท · กำไร {baht(stickyPrice - fullCost)} บาท
                           </span>
@@ -2731,7 +2890,7 @@ export default function Calculator40Client({ customers = [], priceOverride, line
                     </div>
                     {quote.length > 0 && (
                       <div className="text-right shrink-0 border-l border-black/10 pl-3">
-                        <div className="text-[11px] text-ink-3">รวมในใบ ({quote.length})</div>
+                        <div className="text-[11px] text-ink-3">{salesMode ? "รวมรายการ" : "รวมในใบ"} ({quote.length})</div>
                         <div className="text-sm font-bold text-ink-1 tabular-nums">{baht(grandTotal)} บาท</div>
                       </div>
                     )}
@@ -2751,6 +2910,7 @@ export default function Calculator40Client({ customers = [], priceOverride, line
         </>
       )}
     </div>
+    </SalesModeContext.Provider>
   );
 }
 

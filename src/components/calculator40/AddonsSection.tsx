@@ -18,6 +18,7 @@
 
 import { useEffect } from "react";
 import { fmt } from "@/lib/calculator40/fmt";
+import { useSalesMode, scrubCostText } from "@/lib/calculator40/sales-mode";
 // @ts-expect-error — mosquito helper เป็น ESM JS ล้วน
 import { MOSQ_CHIPS, mosqVariants, mosqSafetyDefault } from "@/lib/calculator40/mosquito.mjs";
 // @ts-expect-error — products เป็น ESM JS ล้วน (ใช้ดึง screen_ready.materials สำหรับรุ่นย่อยมุ้ง)
@@ -103,7 +104,10 @@ function addonsRest(prodAddons: string[]) {
 }
 
 /* ── primitives (glassmorphism ตาม token หน้าปัจจุบัน) ── */
-function Chip({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
+function Chip({ label: rawLabel, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
+  // โหมดเซลล์ (/quote): ป้ายตัวเลือกห้ามมีตัวเลขทุน เช่น "ยก 80 กก. (ทุน 6,200)" → "ยก 80 กก."
+  const sales = useSalesMode();
+  const label = sales ? (scrubCostText(rawLabel) || "เลือก") : rawLabel;
   return (
     <button
       type="button"
@@ -125,7 +129,10 @@ function ChipRow({ items, value, onChange }: { items: { val: string; label: stri
     </div>
   );
 }
-function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+function Field({ label, hint: rawHint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  // โหมดเซลล์ (/quote): คำอธิบายที่พูดเรื่องทุน/กำไร ไม่โชว์
+  const sales = useSalesMode();
+  const hint = sales ? scrubCostText(rawHint) : rawHint;
   return (
     <label className="block">
       <span className="text-xs font-medium text-ink-3">
@@ -206,6 +213,7 @@ function AddonField({ ad, prod, addons, setAddons, area, W, movePanes, color, co
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   spec?: any;
 }) {
+  const sales = useSalesMode();   // โหมดเซลล์ (/quote) — ไม่โชว์ข้อความเรื่องทุน
   const A = addons;
   const set = (k: string, v: any) => setAddons((old) => ({ ...old, [k]: v }));
   const setObj = (k: string, patch: any) => setAddons((old) => ({ ...old, [k]: { ...(old[k] || {}), ...patch } }));
@@ -478,7 +486,7 @@ function AddonField({ ad, prod, addons, setAddons, area, W, movePanes, color, co
         />
         <AwnAutoNote sel={A.awn_auto} size={size} />
 {/* ป้ายต้องดูรุ่นที่ "ได้จริง" ไม่ใช่ค่าที่กดไว้ — โหมดอัตโนมัติเก็บค่าเป็น "auto" ไม่ใช่ชื่อรุ่น */}
-        {String(awnMotorPick(A.awn_auto, size?.W ?? 0, size?.H ?? 0, size?.P ?? 1, PB_JSON).key || "").startsWith("choke") && (size?.P || 0) >= 2 && (
+        {!sales && String(awnMotorPick(A.awn_auto, size?.W ?? 0, size?.H ?? 0, size?.P ?? 1, PB_JSON).key || "").startsWith("choke") && (size?.P || 0) >= 2 && (
           <p className="text-[11px] text-ink-3 mt-1.5">+ อุปกรณ์พิเศษ (โช็ค 2 ตัว) ทุน 600 — ระบบบวกให้แล้ว</p>
         )}
       </Field>

@@ -23,6 +23,7 @@
  *   roomTotal = ceil100(Σ sideTotal + roofTotal + ceilTotal + floorTotal + fanTotal + servicesTotal + svcTotal + roomColorPremium)
  */
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useSalesMode } from "@/lib/calculator40/sales-mode";
 import type { MutableRefObject } from "react";
 import Icon from "@/components/Icon";
 import { fmt } from "@/lib/calculator40/fmt";
@@ -624,6 +625,7 @@ export default function RoomComposer({
   laborMode?: LaborMode;
   onLaborMode?: (m: LaborMode) => void;
 }) {
+  const sales = useSalesMode();   // โหมดเซลล์ (/quote): ไม่โชว์ข้อความหลังบ้าน (R3.9/R4.0/ไฟล์ถอดทุน)
   const ini: any = initial || {};
   const laborMode: LaborMode = laborModeProp === "mfg" ? "mfg" : "all";
   const isMfg = laborMode === "mfg";
@@ -1095,7 +1097,7 @@ export default function RoomComposer({
                     {WALL_TYPES.map((t) => (
                       <button key={t.key} type="button" onClick={() => patchWall(i, { wallType: t.key, ...(t.key === "roofsheet" ? { wmat: s.wmat || DEF_ROOFSHEET_MAT } : {}) })}
                         className={`press text-xs font-semibold rounded-full px-3 py-1.5 min-h-[36px] ${s.wallType === t.key ? "bg-brand text-white" : "glass-soft text-ink-2"}`}>
-                        {t.label}
+                        {sales ? t.label.replace(/\s*\(R\d\.\d\)/, "") : t.label}
                       </button>
                     ))}
                   </div>
@@ -1130,7 +1132,7 @@ export default function RoomComposer({
                     selKey={selKey}
                     onSelect={selectPane}
                   />
-                  {s.wallType === "light" && (
+                  {s.wallType === "light" && !sales && (
                     <p className="text-[11px] text-ink-3">ผนังเบา flat 1,350/ตร.ม. (R3.9 — ยังไม่มี R4.0 cost ของผนังเบาชนิดบางนี้)</p>
                   )}
                   {s.wallType !== "light" && (prod => prod?.addons?.length ? (
@@ -1397,7 +1399,7 @@ export default function RoomComposer({
                   </button>
                   <button type="button" onClick={() => setFloorMat("wpc")}
                     className={`press text-xs font-semibold rounded-full px-3 py-1.5 min-h-[36px] ${floorMat === "wpc" ? "bg-brand text-white" : "glass-soft text-ink-2"}`}>
-                    ไม้เทียม WPC (คิดตามไฟล์ถอดทุน)
+                    {sales ? "ไม้เทียม WPC" : "ไม้เทียม WPC (คิดตามไฟล์ถอดทุน)"}
                   </button>
                   <button type="button" onClick={() => setFloorMat("spc")}
                     className={`press text-xs font-semibold rounded-full px-3 py-1.5 min-h-[36px] ${floorMat === "spc" ? "bg-brand text-white" : "glass-soft text-ink-2"}`}>
@@ -1648,7 +1650,7 @@ export default function RoomComposer({
         </button>
       </div>
 
-      <p className="text-[11px] text-ink-3">
+      <p className={sales ? "hidden" : "text-[11px] text-ink-3"}>
         หมายเหตุ: ดัดโค้ง (curved_*) ยังไม่มีแหล่งราคา R4.0/R3.9 อัตโนมัติในระบบ — ไม่มีในลิสต์ชนิดบาน (สั่งทำแยกนอกระบบ) ·
         ผนังเบา flat R3.9 1,350/ตร.ม. (ยังไม่มี R4.0 cost ของผนังเบาชนิดบาง) ·
         ฝ้าอลูตัวซี/ระแนงอลู 3 แบบ ใช้ราคาขายรวมติดตั้ง R3.9 ต่อตร.ม. (ยังไม่ถอดทุน R4.0)
