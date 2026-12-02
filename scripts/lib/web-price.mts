@@ -34,7 +34,8 @@ export function loadPB(stockFile?: string | null): any {
   const pb = JSON.parse(JSON.stringify(PB0));
   if (!stockFile) return pb;
   const raw = JSON.parse(fs.readFileSync(stockFile, "utf8"));
-  const rows = (raw.rows ?? raw).filter((r: any) => r.is_active !== false);
+  // รับได้ทั้ง { rows } · ผลดิบของ /api/stock { success, data } · หรือ array ตรง ๆ
+  const rows = (raw.rows ?? raw.data ?? raw).filter((r: any) => r.is_active !== false);
   return applyPriceOverride(pb, buildPriceOverride(rows, PB0));
 }
 

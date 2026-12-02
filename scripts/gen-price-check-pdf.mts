@@ -23,7 +23,10 @@ import { HANDLE_FIELDS, HW_FROM_CUTLIST } from "../src/lib/calculator40/hardware
 const arg = (k: string) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : null; };
 const DEBUG = process.argv.includes("--debug");
 const STOCK = arg("--stock");
-const OUT = arg("--out") || "docs/ใบตรวจราคาขาย-คิดราคา4.0-ชุด1.pdf";
+// --set 2 = ชุดขนาดใหญ่ (เจ้าของสั่ง 2 ธ.ค.69: "อีกชุด ขนาดใหญ่กว่าชุดแรก 2 ขนาด รวมแล้วเช็ค 4 ขนาด") · รายการ/ออปชั่นชุดเดียวกับชุด 1
+const SET = Number(arg("--set") || 1) === 2 ? 2 : 1;
+const SET_TXT = SET === 2 ? "ชุดที่ 2 · ขนาดใหญ่" : "ชุดที่ 1";
+const OUT = arg("--out") || (SET === 2 ? "docs/ใบตรวจราคาขาย-คิดราคา4.0-ชุด2-ขนาดใหญ่.pdf" : "docs/ใบตรวจราคาขาย-คิดราคา4.0-ชุด1.pdf");
 const DATE = arg("--date") || new Date().toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "2-digit" });
 const pb = loadPB(STOCK);
 
@@ -37,10 +40,10 @@ const GRP_LABEL: Record<Grp, string> = { spec: "เปลี่ยนแบบ /
 const GRP_ORDER: Grp[] = ["spec", "add", "mat", "color", "glass", "auto"];
 /** patch เป็นฟังก์ชันได้ — รับจำนวนบานของขนาดนั้น (คาดตาราง: เส้นตั้ง = ต่อบาน × จำนวนบาน) */
 type OptDef = { g: Grp; name: string; detail?: string; grid?: { nh: number; nv: number }; patch: Patch | ((p: number) => Patch) };
-type SizeDef = { tag: "เล็ก" | "กลาง"; patch: Patch & { w: number; h: number } };
+type SizeDef = { tag: string; patch: Patch & { w: number; h: number } };
 type CaseDef = {
   prodId: string; title: string; kind: "slide" | "swing" | "awning" | "fixed" | "fold" | "louver" | "roof";
-  base: Patch; sizes: [SizeDef, SizeDef]; opts: OptDef[];
+  base: Patch; sizes: [SizeDef, SizeDef]; sizes2: [SizeDef, SizeDef]; opts: OptDef[];   // sizes = ชุด 1 (เล็ก·กลาง) · sizes2 = ชุด 2 (ใหญ่·ใหญ่มาก)
   note?: string;                       // คำอธิบายสั้นใต้หัว (ภาษาง่าย)
   hideSpec?: string[];                 // คีย์สเปกที่ไม่เกี่ยวกับแบบที่ตรวจ (ไม่พิมพ์)
 };
@@ -75,18 +78,21 @@ const CASES: CaseDef[] = [
     prodId: "sms_slide", title: "บานเลื่อน SMS", kind: "slide",
     base: { form: "สลับ" },
     sizes: [{ tag: "เล็ก", patch: { w: 100, h: 100, p: 2 } }, { tag: "กลาง", patch: { w: 250, h: 240, p: 2 } }],
+    sizes2: [{ tag: "ใหญ่", patch: { w: 360, h: 240, p: 3, form: "อิสระ" } }, { tag: "ใหญ่มาก", patch: { w: 480, h: 260, p: 4, form: "เปิดคู่กลาง" } }],
     opts: [LOWRAIL, GRID11, MQ_SMALL, MQ_BIG, WRAP3, C_SAHARA, C_TEAK, G_CLEAR6, G_TEMP6, G_LAMI44, SLIDE_EVECCA],
   },
   {
     prodId: "euro_slide", title: "บานเลื่อน ยูโร", kind: "slide",
     base: { form: "สลับ" },
     sizes: [{ tag: "เล็ก", patch: { w: 100, h: 100, p: 2 } }, { tag: "กลาง", patch: { w: 250, h: 240, p: 2 } }],
+    sizes2: [{ tag: "ใหญ่", patch: { w: 360, h: 240, p: 3, form: "อิสระ" } }, { tag: "ใหญ่มาก", patch: { w: 480, h: 260, p: 4, form: "เปิดคู่กลาง" } }],
     opts: [LOWRAIL, GRID11, MQ_SMALL, MQ_BIG, WRAP3, C_SAHARA, C_TEAK, G_CLEAR6, G_TEMP6, G_LAMI44, SLIDE_EVECCA],
   },
   {
     prodId: "slimlux", title: "บานเลื่อนเฟรมบาง SlimLux", kind: "slide",
     base: { form: "อิสระ" },
     sizes: [{ tag: "เล็ก", patch: { w: 250, h: 240, p: 2 } }, { tag: "กลาง", patch: { w: 400, h: 240, p: 4, form: "เปิดคู่กลาง" } }],
+    sizes2: [{ tag: "ใหญ่", patch: { w: 450, h: 260, p: 3, form: "ลากจูง" } }, { tag: "ใหญ่มาก", patch: { w: 600, h: 280, p: 4, form: "เปิดคู่กลาง" } }],
     opts: [
       // ซ่อนราง / เสริมคาน = ช่องสเปคของ SlimLux (1 ธ.ค.69 เลือกแล้วเอนจินบวกเงินเอง: ซ่อนราง 5,000 · เสริมคาน 4,000 +500/ม.ที่เกิน 3 ม.)
       //   ⚠ ห้ามใส่ Soft Close / มุ้ง / ครอบวงกบ — SlimLux มี Soft Close + สลิงมาในตัว และเจ้าของเคาะ 21 ส.ค.69 ว่าสลิมไม่มีมุ้ง/ครอบวงกบ
@@ -100,6 +106,7 @@ const CASES: CaseDef[] = [
     prodId: "open_door", title: "บานเปิด", kind: "swing",
     base: { form: "มีธรณี" },
     sizes: [{ tag: "เล็ก", patch: { w: 80, h: 200, p: 1 } }, { tag: "กลาง", patch: { w: 160, h: 220, p: 2 } }],
+    sizes2: [{ tag: "ใหญ่", patch: { w: 100, h: 240, p: 1 } }, { tag: "ใหญ่มาก", patch: { w: 200, h: 260, p: 2 } }],
     hideSpec: ["odside", "odbot", "odlitglass", "odwrapcolor"],
     opts: [
       { g: "spec", name: "ไม่มีธรณี", patch: { form: "ไม่มีธรณี" } },
@@ -113,6 +120,7 @@ const CASES: CaseDef[] = [
     prodId: "awning", title: "บานกระทุ้ง", kind: "awning",
     base: { form: "เปิดล่าง" },
     sizes: [{ tag: "เล็ก", patch: { w: 60, h: 60, p: 1 } }, { tag: "กลาง", patch: { w: 60, h: 120, p: 1 } }],
+    sizes2: [{ tag: "ใหญ่", patch: { w: 80, h: 120, p: 1 } }, { tag: "ใหญ่มาก", patch: { w: 100, h: 150, p: 1 } }],
     opts: [
       { g: "spec", name: "เปิดข้าง", detail: "แทนเปิดล่าง", patch: { form: "เปิดข้าง" } },
       { g: "add", name: "แขนค้ำ 1 ชุด", patch: { addons: { awn_brace: "yes" } } },
@@ -125,12 +133,14 @@ const CASES: CaseDef[] = [
     prodId: "fixed", title: "บานติดตาย", kind: "fixed",
     base: { form: "กระจกล้วน" },
     sizes: [{ tag: "เล็ก", patch: { w: 80, h: 80, p: 1 } }, { tag: "กลาง", patch: { w: 150, h: 150, p: 1 } }],
+    sizes2: [{ tag: "ใหญ่", patch: { w: 200, h: 240, p: 1 } }, { tag: "ใหญ่มาก", patch: { w: 300, h: 260, p: 2 } }],
     opts: [GRID11, GRID22, WRAP4, C_SAHARA, C_TEAK, G_CLEAR6, G_TEMP6, G_TEMP10, G_LAMI44],
   },
   {
     prodId: "folding", title: "บานเฟี้ยม", kind: "fold",
     base: {},
     sizes: [{ tag: "เล็ก", patch: { w: 120, h: 200, p: 2, form: "2บาน: รวบเปิดซ้าย (2-0)" } }, { tag: "กลาง", patch: { w: 300, h: 240, p: 4, form: "4บาน: รวบเปิดซ้าย (4-0)" } }],
+    sizes2: [{ tag: "ใหญ่", patch: { w: 400, h: 250, p: 5, form: "5บาน: รวบเปิดซ้าย (5-0)" } }, { tag: "ใหญ่มาก", patch: { w: 480, h: 260, p: 6, form: "6บาน: รวบเปิดซ้าย (6-0)" } }],
     opts: [
       { g: "spec", name: "ธรณีหลังเต่า", detail: "แทนธรณีกันน้ำ", patch: { spec: { threshf: "ธรณีหลังเต่า" } } },
       { g: "spec", name: "รางยู", detail: "แทนธรณีกันน้ำ", patch: { spec: { threshf: "รางยู" } } },
@@ -142,10 +152,11 @@ const CASES: CaseDef[] = [
     prodId: "velora", title: "Velora บานเปิด (เฟรมสลิม)", kind: "swing",
     base: {},
     sizes: [{ tag: "เล็ก", patch: { w: 80, h: 200, p: 1 } }, { tag: "กลาง", patch: { w: 90, h: 240, p: 1 } }],
+    sizes2: [{ tag: "ใหญ่", patch: { w: 100, h: 260, p: 1 } }, { tag: "ใหญ่มาก", patch: { w: 180, h: 260, p: 2 } }],
     opts: [
       CLOSER, DIGI_S1, GRID11, WRAP3, G_TEMP8,
-      { g: "auto", name: "ชุดออโต้ Velora 1 บาน", detail: "มอเตอร์ Kuangdi · Touch Switch", patch: { addons: { velora_motor: { touch: true } } } },
-      { g: "auto", name: "ชุดออโต้ Velora 1 บาน + สแกนหน้า", detail: "มอเตอร์ Kuangdi", patch: { addons: { velora_motor: { scan: true } } } },
+      { g: "auto", name: "ชุดออโต้ Velora", detail: "มอเตอร์ Kuangdi · Touch Switch", patch: { addons: { velora_motor: { touch: true } } } },
+      { g: "auto", name: "ชุดออโต้ Velora + สแกนหน้า", detail: "มอเตอร์ Kuangdi", patch: { addons: { velora_motor: { scan: true } } } },
     ],
   },
   {
@@ -153,6 +164,7 @@ const CASES: CaseDef[] = [
     note: "ระแนงตั้ง = ใบแนวตั้ง · โชว์หน้า = ด้านของใบที่หันออก · เว้น = ช่องว่างระหว่างใบ",
     base: { form: "ตั้ง", spec: { rnBox: "1x1.6", rnFace: "4.5", rnGap: "2", rnFrame: "รวมโครง" } },
     sizes: [{ tag: "เล็ก", patch: { w: 100, h: 200 } }, { tag: "กลาง", patch: { w: 200, h: 240 } }],
+    sizes2: [{ tag: "ใหญ่", patch: { w: 300, h: 240 } }, { tag: "ใหญ่มาก", patch: { w: 400, h: 260 } }],
     hideSpec: ["foldDir"],
     opts: [
       { g: "spec", name: "เว้น 5 ซม.", detail: "แทนเว้น 2 ซม.", patch: { spec: { rnGap: "5" } } },
@@ -171,6 +183,7 @@ const CASES: CaseDef[] = [
     note: "กว้าง = ด้านที่ติดผนังบ้าน · ยื่น = ระยะที่ยื่นออกจากผนัง · ราคานี้ยังไม่รวมเสา",
     base: { material: "ไวนิล" },
     sizes: [{ tag: "เล็ก", patch: { w: 200, h: 120 } }, { tag: "กลาง", patch: { w: 400, h: 200 } }],
+    sizes2: [{ tag: "ใหญ่", patch: { w: 500, h: 300 } }, { tag: "ใหญ่มาก", patch: { w: 600, h: 400 } }],
     hideSpec: ["glassfilm", "rfsample", "hideslopemat"],
     opts: [
       { g: "add", name: "เสา 4×8 นิ้ว 2 ต้น", patch: { addons: { roof_pole: { pole4: 2 } } } },
@@ -187,6 +200,8 @@ const CASES: CaseDef[] = [
     ],
   },
 ];
+
+if (SET === 2) for (const c of CASES) c.sizes = c.sizes2;
 
 // ───────────────────────── คิดราคา ─────────────────────────
 const patchOf = (o: OptDef | undefined, p: number): Patch => (!o ? {} : typeof o.patch === "function" ? o.patch(p) : o.patch);
@@ -388,7 +403,7 @@ function gridIcon(g: { nh: number; nv: number }): string {
 
 // ───────────────────────── HTML ─────────────────────────
 const TOTAL_PG = built.length + 1;
-const pgHead = (n: number) => `<div class="ph"><div class="pt">ใบตรวจราคาขาย · คิดราคา 4.0 <span class="set">ชุดที่ 1</span></div>
+const pgHead = (n: number) => `<div class="ph"><div class="pt">ใบตรวจราคาขาย · คิดราคา 4.0 <span class="set">${SET_TXT}</span></div>
   <div class="who">ผู้ตรวจ ............................ วันที่ ................ <span class="pn">หน้า ${n}/${TOTAL_PG}</span></div></div>`;
 
 const sizeTxt = (r: any) => { const f = r.__input; return isRoof(f.prod) ? `กว้าง ${n2(f.w / 100)} × ยื่น ${n2(f.h / 100)} ม.` : `${n0(f.w)} × ${n0(f.h)} ซม.`; };
@@ -447,7 +462,7 @@ function casePage(b: Built, idx: number): string {
 
   <div class="sec">ออปชั่น <small>ราคาที่บวกเพิ่มจากราคาข้างบน เมื่อเลือกอย่างนั้นอย่างเดียว (บาท)</small></div>
   <table class="opt"><colgroup><col class="c1"><col><col class="cs"><col class="cs"><col class="c5"><col class="c6"></colgroup>
-    <thead><tr><th class="c">#</th><th>ออปชั่น</th><th class="n s0">ขนาดเล็ก</th><th class="n s1">ขนาดกลาง</th><th class="c">ตรง</th><th>ไม่ตรง → ราคาที่ใช้จริง</th></tr></thead>
+    <thead><tr><th class="c">#</th><th>ออปชั่น</th><th class="n s0">ขนาด${esc(sz[0].tag)}</th><th class="n s1">ขนาด${esc(sz[1].tag)}</th><th class="c">ตรง</th><th>ไม่ตรง → ราคาที่ใช้จริง</th></tr></thead>
     <tbody>${optTr}</tbody></table>
   <div class="memo">หมายเหตุ <span class="dots long"></span></div>
 </div></section>`;
@@ -460,7 +475,7 @@ function coverPage(): string {
     <td class="c">${i + 2}</td></tr>`).join("");
   return `<section class="pg cover"><div class="in">${pgHead(1)}
   <h1>ใบตรวจราคาขาย เว็บคิดราคา 4.0</h1>
-  <p class="lead">ชุดที่ 1 · 10 รายการที่ใช้บ่อย · ราคาจากเว็บ ณ วันที่ ${esc(DATE)}</p>
+  <p class="lead">${SET === 2 ? "ชุดที่ 2 · 10 รายการเดิม ขนาดใหญ่ขึ้นอีก 2 ขนาด (ต่อจากชุดที่ 1 เล็ก · กลาง)" : "ชุดที่ 1 · 10 รายการที่ใช้บ่อย"} · ราคาจากเว็บ ณ วันที่ ${esc(DATE)}</p>
   <div class="how">
     <div class="step"><span class="sn">1</span><div><b>ดูขนาดกับสเปค</b> แล้วเทียบ "ราคาเว็บ" กับราคาที่ใช้ขายจริง</div></div>
     <div class="step"><span class="sn">2</span><div><b>ติ๊ก ตรง หรือ ไม่ตรง</b> ถ้าไม่ตรง เขียนราคาที่ใช้จริงลงไป</div></div>
@@ -468,7 +483,7 @@ function coverPage(): string {
   </div>
   <p class="rule">ทุกราคา = ราคาขายรวมค่าติดตั้ง · ยังไม่รวม VAT · 1 ชุด · สีอลูอบขาว</p>
   <table class="sumt"><colgroup><col class="c1"><col><col class="cz"><col class="cp"><col class="cz"><col class="cp"><col class="co"></colgroup>
-    <thead><tr><th class="c">#</th><th>รายการ</th><th class="s0">ขนาดเล็ก</th><th class="n s0">ราคาเว็บ</th><th class="s1">ขนาดกลาง</th><th class="n s1">ราคาเว็บ</th><th class="c">หน้า</th></tr></thead>
+    <thead><tr><th class="c">#</th><th>รายการ</th><th class="s0">ขนาด${esc(built[0].sz[0].tag)}</th><th class="n s0">ราคาเว็บ</th><th class="s1">ขนาด${esc(built[0].sz[1].tag)}</th><th class="n s1">ราคาเว็บ</th><th class="c">หน้า</th></tr></thead>
     <tbody>${rows}</tbody></table>
 </div></section>`;
 }
