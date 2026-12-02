@@ -19,6 +19,7 @@
 import { useEffect } from "react";
 import { fmt } from "@/lib/calculator40/fmt";
 import { useSalesMode, scrubCostText } from "@/lib/calculator40/sales-mode";
+import CmInput, { cmText } from "@/components/calculator40/CmInput";
 // @ts-expect-error — mosquito helper เป็น ESM JS ล้วน
 import { MOSQ_CHIPS, mosqVariants, mosqSafetyDefault } from "@/lib/calculator40/mosquito.mjs";
 // @ts-expect-error — products เป็น ESM JS ล้วน (ใช้ดึง screen_ready.materials สำหรับรุ่นย่อยมุ้ง)
@@ -155,6 +156,14 @@ function NumberInput({ value, onChange, placeholder, step }: { value: number | s
     />
   );
 }
+/** ช่องกรอก "ซม." ของของเสริมที่ค่าเก็บเป็น "เมตร" (ความยาวราง/ครอบ/ปิดปลาย ฯลฯ) — หน้าตาเดียวกับ NumberInput
+ *  เจ้าของ 2 ธ.ค.69 "แก้หน่วยให้เป็น ซม. ทั้งหมด" · ค่าที่ส่งเข้า engine ยังเป็นเมตรเหมือนเดิม (ราคาเท่าเดิม) */
+function CmNumberInput({ value, onChange, placeholder, warnBelow }: { value: number | string; onChange: (v: number) => void; placeholder?: string; warnBelow?: number }) {
+  return (
+    <CmInput block m={value} onM={onChange} placeholder={placeholder ?? "0"} warnBelow={warnBelow}
+      className="w-full min-h-[44px] glass-soft rounded-lg px-3 py-2 outline-none tabular-nums focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand" />
+  );
+}
 /**
  * ป้ายใต้ปุ่มมอเตอร์ — บอกว่าอัตโนมัติเลือกอะไรให้ หรือทำไมเลือกไม่ได้
  *   ต้องมี ไม่งั้นกด "อัตโนมัติ" แล้วมอเตอร์ไม่ขึ้น ผู้ใช้ไม่รู้ว่าเพราะอะไร (QA จับ 8 ก.ย.69)
@@ -263,21 +272,21 @@ function AddonField({ ad, prod, addons, setAddons, area, W, movePanes, color, co
           <NumberInput value={g.nv || 0} onChange={(v) => setObj("grid", { nv: Math.round(v) })} placeholder="แนวตั้ง" />
           <NumberInput value={g.nc || 0} onChange={(v) => setObj("grid", { nc: Math.round(v) })} placeholder="เส้นโค้ง (+3,000)" />
         </div>
-        {/* กำหนดขนาดเส้นเอง (ม.) — เว้นว่าง = อัตโนมัติตามบาน */}
+        {/* กำหนดขนาดเส้นเอง (กรอก ซม. · เก็บเป็นเมตร) — เว้นว่าง = อัตโนมัติตามบาน */}
         <div className="grid grid-cols-2 gap-2 mt-2">
           <div>
-            <div className="text-[11px] text-ink-3 mb-0.5">ยาวเส้นนอน (ม. · เว้น=กว้าง {fmtNum(wM)})</div>
-            <NumberInput value={g.hLen || 0} onChange={(v) => setObj("grid", { hLen: v })} placeholder={fmtNum(wM)} />
+            <div className="text-[11px] text-ink-3 mb-0.5">ยาวเส้นนอน (ซม. · เว้น=กว้าง {cmText(wM)})</div>
+            <CmNumberInput value={g.hLen || 0} onChange={(v) => setObj("grid", { hLen: v })} placeholder={cmText(wM)} />
           </div>
           <div>
-            <div className="text-[11px] text-ink-3 mb-0.5">ยาวเส้นตั้ง (ม. · เว้น=สูง {fmtNum(hM)})</div>
-            <NumberInput value={g.vLen || 0} onChange={(v) => setObj("grid", { vLen: v })} placeholder={fmtNum(hM)} />
+            <div className="text-[11px] text-ink-3 mb-0.5">ยาวเส้นตั้ง (ซม. · เว้น=สูง {cmText(hM)})</div>
+            <CmNumberInput value={g.vLen || 0} onChange={(v) => setObj("grid", { vLen: v })} placeholder={cmText(hM)} />
           </div>
         </div>
         {/* 30 ต.ค.69 เจ้าของเคาะ "ถอดจริง": เส้นนอน/ตั้ง = เส้นกลางจริง ติด 2 ฝั่ง เข้า "ค่าของ" ราคาตามสี · รุ่นขายเหมา (R3.9 สำรอง/ตู้/ม่านซิป) ยังเหมา บาท/ม. */}
         {!(prod?.sellR39 || prod?.sellDirect || prod?.sellCabinet || prod?.sellZip) ? (
           <p className="text-[11px] text-ink-3 mt-1.5">
-            ถอดเส้นจริง: เส้นกลาง นอน {g.nh || 0}×{fmtNum(hLen)} ม. + ตั้ง {g.nv || 0}×{fmtNum(vLen)} ม. × 2 ฝั่ง = {fmtNum(len * 2)} ม. (เข้า &quot;ค่าของ&quot; ราคาเส้นตามสี){(g.nc || 0) > 0 ? ` · เส้นโค้ง ${g.nc} × 3,000` : ""}
+            ถอดเส้นจริง: เส้นกลาง นอน {g.nh || 0}×{cmText(hLen)} ซม. + ตั้ง {g.nv || 0}×{cmText(vLen)} ซม. × 2 ฝั่ง = {cmText(len * 2)} ซม. (เข้า &quot;ค่าของ&quot; ราคาเส้นตามสี){(g.nc || 0) > 0 ? ` · เส้นโค้ง ${g.nc} × 3,000` : ""}
           </p>
         ) : (
         <p className="text-[11px] text-ink-3 mt-1.5">
@@ -369,20 +378,20 @@ function AddonField({ ad, prod, addons, setAddons, area, W, movePanes, color, co
           <>
             <div className="grid grid-cols-2 gap-2 mt-2">
               <div>
-                <div className="text-[11px] text-ink-3 mb-0.5">กว้างแผ่น (ม. · เว้น=กว้างบาน {fmtNum(W || 0)})</div>
-                <NumberInput value={g.w || 0} onChange={(v) => setObj("solid_panel", { w: v })} placeholder={fmtNum(W || 0)} />
+                <div className="text-[11px] text-ink-3 mb-0.5">กว้างแผ่น (ซม. · เว้น=กว้างบาน {cmText(W || 0)})</div>
+                <CmNumberInput value={g.w || 0} onChange={(v) => setObj("solid_panel", { w: v })} placeholder={cmText(W || 0)} />
               </div>
               <div>
-                <div className="text-[11px] text-ink-3 mb-0.5">สูงแผ่นล่าง (ม.)</div>
-                <NumberInput value={g.h || 0} onChange={(v) => setObj("solid_panel", { h: v })} placeholder="0" />
+                <div className="text-[11px] text-ink-3 mb-0.5">สูงแผ่นล่าง (ซม.)</div>
+                <CmNumberInput value={g.h || 0} onChange={(v) => setObj("solid_panel", { h: v })} placeholder="0" warnBelow={10} />
               </div>
             </div>
             {/* ลูกฟูก = ของจริง (29 ต.ค.69): เส้นลูกฟูก 2 หน้า กว้าง 10 ซม. ยาวเท่าสูงแผ่น · ราคาตามสีจากชีตราคาสี · เข้า "ค่าของ" × กำไร · หักกระจกส่วนนั้นออก */}
             {ph > 0
               ? (t === "look"
-                ? <p className="text-[11px] text-ink-3 mt-1.5">ลูกฟูก 2 หน้า กว้างเส้น 10 ซม. → {Math.ceil(pw * 100 / 10 - 1e-9)} เส้น × ยาว {fmtNum(ph)} ม. (เข้า &quot;ค่าของ&quot; ราคาตามสี · หักกระจก {fmtNum(pw * ph)} ตร.ม.)</p>
-                : <p className="text-[11px] text-ink-3 mt-1.5">แผ่น {fmtNum(pw)}×{fmtNum(ph)} = {fmtNum(pw * ph)} ตร.ม. × {rate} = {fmt(pw * ph * rate)} บาท</p>)
-              : <p className="text-[11px] text-amber-600 mt-1.5">กรอกสูงแผ่นล่าง (ม.) เพื่อคิดราคา</p>}
+                ? <p className="text-[11px] text-ink-3 mt-1.5">ลูกฟูก 2 หน้า กว้างเส้น 10 ซม. → {Math.ceil(pw * 100 / 10 - 1e-9)} เส้น × ยาว {cmText(ph)} ซม. (เข้า &quot;ค่าของ&quot; ราคาตามสี · หักกระจก {fmtNum(pw * ph)} ตร.ม.)</p>
+                : <p className="text-[11px] text-ink-3 mt-1.5">แผ่น {cmText(pw)}×{cmText(ph)} ซม. = {fmtNum(pw * ph)} ตร.ม. × {rate} = {fmt(pw * ph * rate)} บาท</p>)
+              : <p className="text-[11px] text-amber-600 mt-1.5">กรอกสูงแผ่นล่าง (ซม.) เพื่อคิดราคา</p>}
           </>
         )}
       </Field>
@@ -728,8 +737,8 @@ function AddonField({ ad, prod, addons, setAddons, area, W, movePanes, color, co
               </Field>
               {A.mqSize === "custom" && (
                 <div className="grid grid-cols-2 gap-2">
-                  <NumberInput value={A.mqW || 0} onChange={(v) => set("mqW", v)} placeholder="กว้าง (ม.)" step={0.1} />
-                  <NumberInput value={A.mqH || 0} onChange={(v) => set("mqH", v)} placeholder="ยาว (ม.)" step={0.1} />
+                  <CmNumberInput value={A.mqW || 0} onChange={(v) => set("mqW", v)} placeholder="กว้าง (ซม.)" />
+                  <CmNumberInput value={A.mqH || 0} onChange={(v) => set("mqH", v)} placeholder="ยาว (ซม.)" />
                 </div>
               )}
               <Field label="จำนวนบานมุ้ง" hint={`(ราคา×จำนวน · default บานกระจก ${movePanes})`}>
@@ -765,7 +774,7 @@ function AddonField({ ad, prod, addons, setAddons, area, W, movePanes, color, co
             value={String(g.rate || 0)}
             onChange={(v) => setObj("gutter", { rate: +v })}
           />
-          <NumberInput value={g.len || 0} onChange={(v) => setObj("gutter", { len: v })} placeholder="ยาว (ม.)" step={0.1} />
+          <CmNumberInput value={g.len || 0} onChange={(v) => setObj("gutter", { len: v })} placeholder="ยาว (ซม.)" />
         </div>
       </Field>
     );
@@ -780,7 +789,7 @@ function AddonField({ ad, prod, addons, setAddons, area, W, movePanes, color, co
   if (ad === "pipe_cover") {
     return (
       <Field label="ครอบท่อ PVC" hint="(1,500/1.5ม. · ปัดขึ้น)">
-        <NumberInput value={A.pipe_cover || 0} onChange={(v) => set("pipe_cover", v)} placeholder="ยาว (ม.)" step={0.1} />
+        <CmNumberInput value={A.pipe_cover || 0} onChange={(v) => set("pipe_cover", v)} placeholder="ยาว (ซม.)" />
       </Field>
     );
   }
@@ -791,7 +800,7 @@ function AddonField({ ad, prod, addons, setAddons, area, W, movePanes, color, co
         <div className="grid grid-cols-3 gap-2">
           <NumberInput value={g.gw || 0} onChange={(v) => setObj("gutter_cover", { gw: v })} placeholder="กว้างราง (ซม.)" step={0.1} />
           <NumberInput value={g.gh || 0} onChange={(v) => setObj("gutter_cover", { gh: v })} placeholder="สูง (ซม.)" step={0.1} />
-          <NumberInput value={g.gll || 0} onChange={(v) => setObj("gutter_cover", { gll: v })} placeholder="ยาวรวม (ม.)" step={0.1} />
+          <CmNumberInput value={g.gll || 0} onChange={(v) => setObj("gutter_cover", { gll: v })} placeholder="ยาวรวม (ซม.)" />
         </div>
       </Field>
     );
@@ -804,8 +813,8 @@ function AddonField({ ad, prod, addons, setAddons, area, W, movePanes, color, co
           <ChipRow items={[{ val: "none", label: "ไม่มี" }, { val: "comp", label: "คอมโพสิต 3มม." }, { val: "smart", label: "สมาร์ทบอร์ด 6มม." }]} value={g.type || "none"} onChange={(v) => setObj("hide_slope", { type: v })} />
           {g.type && g.type !== "none" && (
             <div className="grid grid-cols-3 gap-2">
-              <NumberInput value={g.h || 0} onChange={(v) => setObj("hide_slope", { h: v })} placeholder="สูง (ม.)" step={0.1} />
-              <NumberInput value={g.l || 0} onChange={(v) => setObj("hide_slope", { l: v })} placeholder="ยาว/ด้าน (ม.)" step={0.1} />
+              <CmNumberInput value={g.h || 0} onChange={(v) => setObj("hide_slope", { h: v })} placeholder="สูง (ซม.)" warnBelow={5} />
+              <CmNumberInput value={g.l || 0} onChange={(v) => setObj("hide_slope", { l: v })} placeholder="ยาว/ด้าน (ซม.)" />
               <NumberInput value={g.n ?? 1} onChange={(v) => setObj("hide_slope", { n: v })} placeholder="จำนวนด้าน" step={1} />
             </div>
           )}
@@ -949,7 +958,7 @@ function AddonField({ ad, prod, addons, setAddons, area, W, movePanes, color, co
             value={String(g.rate || 0)}
             onChange={(v) => setObj("truss_beam", { rate: +v })}
           />
-          {g.rate > 0 && <NumberInput value={g.len || 0} onChange={(v) => setObj("truss_beam", { len: v })} placeholder="ยาว (ม.)" step={0.1} />}
+          {g.rate > 0 && <CmNumberInput value={g.len || 0} onChange={(v) => setObj("truss_beam", { len: v })} placeholder="ยาว (ซม.)" />}
         </div>
       </Field>
     );
@@ -960,7 +969,7 @@ function AddonField({ ad, prod, addons, setAddons, area, W, movePanes, color, co
       <Field label="ปลายหลังคา">
         <div className="space-y-2">
           <ChipRow items={[{ val: "no", label: "ปล่อย / มีรางน้ำ" }, { val: "yes", label: "ปิดปลายกันน้ำ 1,000/ม." }]} value={g.on ? "yes" : "no"} onChange={(v) => setObj("roof_eave", { on: v === "yes" })} />
-          {g.on && <NumberInput value={g.len || 0} onChange={(v) => setObj("roof_eave", { len: v })} placeholder="ยาว (ม. ว่าง=ด้านยาว)" step={0.1} />}
+          {g.on && <CmNumberInput value={g.len || 0} onChange={(v) => setObj("roof_eave", { len: v })} placeholder="ยาว (ซม. ว่าง=ด้านยาว)" />}
         </div>
       </Field>
     );
@@ -973,8 +982,8 @@ function AddonField({ ad, prod, addons, setAddons, area, W, movePanes, color, co
           <ChipRow items={[{ val: "no", label: "ไม่มี" }, { val: "yes", label: "มีงานครอบคาน" }]} value={g.on ? "yes" : "no"} onChange={(v) => setObj("beam_cover", { on: v === "yes" })} />
           {g.on && (
             <div className="grid grid-cols-2 gap-2">
-              <NumberInput value={g.bcw || 0} onChange={(v) => setObj("beam_cover", { bcw: v })} placeholder="กว้างห่อ (ม.)" step={0.1} />
-              <NumberInput value={g.bcl || 0} onChange={(v) => setObj("beam_cover", { bcl: v })} placeholder="ยาวคาน (ม.)" step={0.1} />
+              <CmNumberInput value={g.bcw || 0} onChange={(v) => setObj("beam_cover", { bcw: v })} placeholder="กว้างห่อ (ซม.)" warnBelow={5} />
+              <CmNumberInput value={g.bcl || 0} onChange={(v) => setObj("beam_cover", { bcl: v })} placeholder="ยาวคาน (ซม.)" />
             </div>
           )}
         </div>
@@ -987,7 +996,7 @@ function AddonField({ ad, prod, addons, setAddons, area, W, movePanes, color, co
       <Field label="วัสดุปิดรอยต่อหลังคา">
         <div className="space-y-2">
           <ChipRow items={[{ val: "no", label: "ไม่มี" }, { val: "yes", label: "มี (ขั้นต่ำ 5,000 · 800/ม.)" }]} value={g.on ? "yes" : "no"} onChange={(v) => setObj("roof_sealer", { on: v === "yes" })} />
-          {g.on && <NumberInput value={g.len || 0} onChange={(v) => setObj("roof_sealer", { len: v })} placeholder="ยาว (ม.)" step={0.1} />}
+          {g.on && <CmNumberInput value={g.len || 0} onChange={(v) => setObj("roof_sealer", { len: v })} placeholder="ยาว (ซม.)" />}
         </div>
       </Field>
     );
@@ -1011,8 +1020,8 @@ function AddonField({ ad, prod, addons, setAddons, area, W, movePanes, color, co
           />
           {g.mat && (
             <div className="grid grid-cols-3 gap-2">
-              <NumberInput value={g.len || 0} onChange={(v) => setObj("roof_2nd", { len: v })} placeholder="ยาว (ม.)" step={0.1} />
-              <NumberInput value={g.proj || 0} onChange={(v) => setObj("roof_2nd", { proj: v })} placeholder="ยื่น (ม.)" step={0.1} />
+              <CmNumberInput value={g.len || 0} onChange={(v) => setObj("roof_2nd", { len: v })} placeholder="ยาว (ซม.)" />
+              <CmNumberInput value={g.proj || 0} onChange={(v) => setObj("roof_2nd", { proj: v })} placeholder="ยื่น (ซม.)" warnBelow={10} />
               <NumberInput value={g.rate || 0} onChange={(v) => setObj("roof_2nd", { rate: v })} placeholder="บาท/ตร.ม." />
             </div>
           )}
@@ -1102,8 +1111,8 @@ function AddonField({ ad, prod, addons, setAddons, area, W, movePanes, color, co
             />
           </Field>
           {kw === "1500" && (
-            <Field label="ฟันเฟือง — ระยะยื่น (ม.)" hint="· 340/ม. · เว้น 0 = ไม่มี">
-              <NumberInput value={sm.gearLen || 0} onChange={(v) => setObj("slide_motor", { gearLen: v })} placeholder="0" step={0.1} />
+            <Field label="ฟันเฟือง — ระยะยื่น (ซม.)" hint="· 340/ม. · เว้น 0 = ไม่มี">
+              <CmNumberInput value={sm.gearLen || 0} onChange={(v) => setObj("slide_motor", { gearLen: v })} placeholder="0" warnBelow={10} />
             </Field>
           )}
           </>)}

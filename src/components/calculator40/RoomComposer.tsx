@@ -33,6 +33,7 @@ import { ALU_COLOR_LABEL, resolveAluColor, aluColorKeysFor } from "@/lib/calcula
 // @ts-expect-error — ESM JS ล้วน
 import { glassOptionGroups, glassDisplayName, glassCanonical, glassGroupsOnly, isRoofGlassMaterial, roofMaterialLabel, roofMaterialOptions, roofMaterialSelectValue, ROOF_GLASS_MATERIAL_LABELS, ROOF_GLASS_STD } from "@/lib/calculator40/glass-catalog.mjs";
 import GlassPicker from "@/components/calculator40/GlassPicker";
+import CmInput from "@/components/calculator40/CmInput";
 // @ts-expect-error — engine เป็น ESM JS ล้วน
 import { computeCost, ceil100, CEIL_RATE } from "@/lib/calculator40/engine.mjs";
 import { stockColorOfCalc } from "@/lib/calculator40/stock-link";
@@ -315,8 +316,8 @@ function WallElevation({
           </g>
         ))}
         {/* มิติ กว้าง/สูง */}
-        <text x={x0 + drawW / 2} y={svgH - 7} textAnchor="middle" fontSize="9" fill="#80868b">{fmtNum(aw)} ม.</text>
-        <text x={9} y={y0 + drawH / 2} textAnchor="middle" fontSize="9" fill="#80868b" transform={`rotate(-90 9 ${y0 + drawH / 2})`}>{fmtNum(ah)} ม.</text>
+        <text x={x0 + drawW / 2} y={svgH - 7} textAnchor="middle" fontSize="9" fill="#80868b">{fmtNum(aw * 100)} ซม.</text>
+        <text x={9} y={y0 + drawH / 2} textAnchor="middle" fontSize="9" fill="#80868b" transform={`rotate(-90 9 ${y0 + drawH / 2})`}>{fmtNum(ah * 100)} ซม.</text>
       </svg>
       <p className="text-[11px] text-ink-2 mt-1 leading-snug">
         <b>{wallLabel}</b>
@@ -399,7 +400,7 @@ function ColsEditor({
             className="press shrink-0 rounded-md border-2 border-dashed border-black/25 text-ink-3 hover:border-brand/50 hover:text-brand flex flex-col items-center justify-center font-bold"
             style={{ width: 54, minHeight: 110 }}><span className="text-lg leading-none">＋</span><span className="text-[10px]">ช่อง</span></button>
         </div>
-        <p className="text-[11px] text-ink-3 mt-1.5">รวมกว้าง ≈ {fmtNum(totalW)} ม. · {cols.length} ช่อง · {allPcs.length} บาน</p>
+        <p className="text-[11px] text-ink-3 mt-1.5">รวมกว้าง ≈ {fmtNum(totalW * 100)} ซม. · {cols.length} ช่อง · {allPcs.length} บาน</p>
       </div>
 
       {sel && (
@@ -457,11 +458,11 @@ function ColsEditor({
                 {SILL_OPTS.map((o) => <option key={o} value={o}>{o}</option>)}
               </select>
             )}
-            <input type="number" step={0.1} value={sel.w || ""} placeholder="กว้าง(ม.)"
-              onChange={(e) => onPatchPane(sel.key, { w: +e.target.value || 0 })}
+            <CmInput m={sel.w} placeholder="กว้าง(ซม.)" warnBelow={20}
+              onM={(v) => onPatchPane(sel.key, { w: v })}
               className="min-h-[40px] glass-soft rounded-lg px-2 py-1.5 w-20 outline-none tabular-nums text-sm" />
-            <input type="number" step={0.1} value={sel.h || ""} placeholder="สูง(ม.)"
-              onChange={(e) => onPatchPane(sel.key, { h: +e.target.value || 0 })}
+            <CmInput m={sel.h} placeholder="สูง(ซม.)" warnBelow={20}
+              onM={(v) => onPatchPane(sel.key, { h: v })}
               className="min-h-[40px] glass-soft rounded-lg px-2 py-1.5 w-20 outline-none tabular-nums text-sm" />
             {/* รูปแบบที่ล็อกจำนวนบาน (เปิดคู่กลาง = 4/6) → เลือกจากลิสต์ · อื่น ๆ พิมพ์เลขได้ตามเดิม */}
             {formRule(prod, sel.form || prod?.defForm)?.panes?.length ? (
@@ -514,10 +515,16 @@ function ColsEditor({
                   return (
                     <span key={o.key} className="inline-flex items-center gap-1">
                       <span className={altLocked ? "text-ink-3/40" : "text-ink-3"}>{o.label}</span>
+                      {o.unitM ? (
+                        <CmInput m={paneSpec(prod, sel)[o.key]} disabled={altLocked} warnBelow={10}
+                          onM={(v) => onPatchPane(sel.key, { spec: { ...paneSpec(prod, sel), [o.key]: String(v) } })}
+                          className="min-h-[32px] w-20 glass-soft rounded-lg px-2 py-1 outline-none tabular-nums text-xs disabled:opacity-40 disabled:cursor-not-allowed" />
+                      ) : (
                       <input type="number" step={o.step ?? 0.1} min={0} value={paneSpec(prod, sel)[o.key] ?? ""}
                         onChange={(e) => onPatchPane(sel.key, { spec: { ...paneSpec(prod, sel), [o.key]: e.target.value } })}
                         disabled={altLocked}
                         className="min-h-[32px] w-20 glass-soft rounded-lg px-2 py-1 outline-none tabular-nums text-xs disabled:opacity-40 disabled:cursor-not-allowed" />
+                      )}
                     </span>
                   );
                 }
@@ -1112,12 +1119,12 @@ export default function RoomComposer({
                   )}
                   <div className="flex items-center gap-2 flex-wrap text-sm">
                     <span className="text-xs text-ink-3">ขนาด</span>
-                    <input type="number" step={0.1} value={s.aw || ""} onChange={(e) => patchWall(i, { aw: +e.target.value || 0 })}
+                    <CmInput m={s.aw} onM={(v) => patchWall(i, { aw: v })}
                       className="min-h-[40px] glass-soft rounded-lg px-2 py-1.5 w-20 outline-none tabular-nums" />
                     <span className="text-ink-3">×</span>
-                    <input type="number" step={0.1} value={s.ah || ""} onChange={(e) => patchWall(i, { ah: +e.target.value || 0 })}
+                    <CmInput m={s.ah} onM={(v) => patchWall(i, { ah: v })}
                       className="min-h-[40px] glass-soft rounded-lg px-2 py-1.5 w-20 outline-none tabular-nums" />
-                    <span className="text-ink-3">ม.</span>
+                    <span className="text-ink-3">ซม.</span>
                     <span className="ml-2 font-semibold text-brand-dark tabular-nums">{fmtBaht(wallPrice(s, pb, profitPct, profitOpt, laborMode))}</span>
                   </div>
                   {/* รูปด้านผนัง — วาดประตู/หน้าต่างเจาะในผนัง (ลายทแยง) + ป้ายชนิดผนัง + พื้นที่สุทธิ (หักช่องบาน) */}
@@ -1263,12 +1270,12 @@ export default function RoomComposer({
                 </div>
                 <div className="flex items-center gap-2 flex-wrap text-sm">
                   <span className="text-xs text-ink-3">{roofIsAwning ? "กว้าง×ยื่น" : "กว้าง×ลึก"}</span>
-                  <input type="number" step={0.1} value={roofW} onChange={(e) => setRoofW(e.target.value)}
+                  <CmInput m={roofW} onM={(v) => setRoofW(v ? String(v) : "")}
                     className="min-h-[40px] glass-soft rounded-lg px-2 py-1.5 w-20 outline-none tabular-nums" />
                   <span className="text-ink-3">×</span>
-                  <input type="number" step={0.1} value={roofL} onChange={(e) => setRoofL(e.target.value)}
+                  <CmInput m={roofL} onM={(v) => setRoofL(v ? String(v) : "")}
                     className="min-h-[40px] glass-soft rounded-lg px-2 py-1.5 w-20 outline-none tabular-nums" />
-                  <span className="text-ink-3">ม.</span>
+                  <span className="text-ink-3">ซม.</span>
                   <span className="ml-2 font-semibold text-brand-dark tabular-nums">{fmtBaht(roofTotal)}</span>
                 </div>
                 <label className="block">
@@ -1300,11 +1307,11 @@ export default function RoomComposer({
                   {roofSegs.map((sg, si) => (
                     <div key={si} className="flex items-center gap-2">
                       <span className="text-[11px] text-ink-3 w-14">ช่วง {si + 2}</span>
-                      <input type="number" step={0.1} placeholder="กว้าง(ม.)" value={sg.w}
-                        onChange={(e) => setRoofSegs((arr) => arr.map((x, xi) => xi === si ? { ...x, w: e.target.value } : x))}
+                      <CmInput placeholder="กว้าง(ซม.)" m={sg.w}
+                        onM={(v) => setRoofSegs((arr) => arr.map((x, xi) => xi === si ? { ...x, w: v ? String(v) : "" } : x))}
                         className="min-h-[36px] glass-soft rounded-lg px-2 py-1 w-20 outline-none tabular-nums text-xs" />
-                      <input type="number" step={0.1} placeholder="ลึก(ม.)" value={sg.l}
-                        onChange={(e) => setRoofSegs((arr) => arr.map((x, xi) => xi === si ? { ...x, l: e.target.value } : x))}
+                      <CmInput placeholder="ลึก(ซม.)" m={sg.l}
+                        onM={(v) => setRoofSegs((arr) => arr.map((x, xi) => xi === si ? { ...x, l: v ? String(v) : "" } : x))}
                         className="min-h-[36px] glass-soft rounded-lg px-2 py-1 w-20 outline-none tabular-nums text-xs" />
                       <button type="button" onClick={() => setRoofSegs((arr) => arr.filter((_, xi) => xi !== si))}
                         className="press text-ink-3 hover:text-red-600 min-h-[32px] min-w-[32px]"><Icon name="trash" size={13} /></button>
@@ -1350,12 +1357,12 @@ export default function RoomComposer({
                 </div>
                 <div className="flex items-center gap-2 flex-wrap text-sm">
                   <span className="text-xs text-ink-3">กว้าง×ยาว</span>
-                  <input type="number" step={0.1} value={ceilW} onChange={(e) => setCeilW(e.target.value)}
+                  <CmInput m={ceilW} onM={(v) => setCeilW(v ? String(v) : "")}
                     className="min-h-[40px] glass-soft rounded-lg px-2 py-1.5 w-20 outline-none tabular-nums" />
                   <span className="text-ink-3">×</span>
-                  <input type="number" step={0.1} value={ceilL} onChange={(e) => setCeilL(e.target.value)}
+                  <CmInput m={ceilL} onM={(v) => setCeilL(v ? String(v) : "")}
                     className="min-h-[40px] glass-soft rounded-lg px-2 py-1.5 w-20 outline-none tabular-nums" />
-                  <span className="text-ink-3">ม.</span>
+                  <span className="text-ink-3">ซม.</span>
                   <span className="ml-2 font-semibold text-brand-dark tabular-nums">{fmtBaht(ceilTotal)}</span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -1408,12 +1415,12 @@ export default function RoomComposer({
                 </div>
                 <div className="flex items-center gap-2 flex-wrap text-sm">
                   <span className="text-xs text-ink-3">กว้าง×ยาว</span>
-                  <input type="number" step={0.1} value={floorW} onChange={(e) => setFloorW(e.target.value)}
+                  <CmInput m={floorW} onM={(v) => setFloorW(v ? String(v) : "")}
                     className="min-h-[40px] glass-soft rounded-lg px-2 py-1.5 w-20 outline-none tabular-nums" />
                   <span className="text-ink-3">×</span>
-                  <input type="number" step={0.1} value={floorL} onChange={(e) => setFloorL(e.target.value)}
+                  <CmInput m={floorL} onM={(v) => setFloorL(v ? String(v) : "")}
                     className="min-h-[40px] glass-soft rounded-lg px-2 py-1.5 w-20 outline-none tabular-nums" />
-                  <span className="text-ink-3">{floorMat === "wpc" ? "ม." : "ม. (ขั้นต่ำ 5 ตร.ม.)"}</span>
+                  <span className="text-ink-3">{floorMat === "wpc" ? "ซม." : "ซม. (ขั้นต่ำ 5 ตร.ม.)"}</span>
                 </div>
                 {floorMat === "wpc" && (
                   <div className="grid grid-cols-2 gap-2">
@@ -1537,7 +1544,7 @@ export default function RoomComposer({
                     {demoRail ? "มี ✓" : "ไม่มี"}
                   </button>
                   {demoRail && (
-                    <input type="number" min={0} placeholder="ยาว(ม.)" value={demoRailLen} onChange={(e) => setDemoRailLen(e.target.value)}
+                    <CmInput placeholder="ยาว(ซม.)" m={demoRailLen} onM={(v) => setDemoRailLen(v ? String(v) : "0")}
                       className="min-h-[32px] w-20 glass-soft rounded-lg px-2 py-1 outline-none tabular-nums" />
                   )}
                 </div>

@@ -1725,7 +1725,7 @@ export const PRODUCTS = {
     altSell: { pct: 50 },             // I24 กำไรเส้นคาด+ค่าแปะ 50%
     specOpts: [
       { key: 'corrDeg', label: 'มุมลูกฟูก (องศา · 90 = ตั้ง · 0 = นอน)', type: 'number', def: '90', step: 1, priced: true },
-      { key: 'gridM', label: 'เส้นคาดตาราง (ม. ต่อ 1 ด้าน · 0 = ไม่มี)', type: 'number', def: '0', step: 0.1, priced: true },
+      { key: 'gridM', label: 'เส้นคาดตาราง (ซม. ต่อ 1 ด้าน · 0 = ไม่มี)', type: 'number', def: '0', step: 0.1, priced: true, unitM: true },   // unitM = ค่าเก็บเป็นเมตร (สูตร GM) หน้าจอกรอก ซม.
       { key: 'gridColor', label: 'สีเส้นคาด', opts: ['อบขาว', 'ดำ', 'เทาซาฮาร่า', 'ดำซาฮาร่า', 'แอทแทคเกรย์', 'ลายไม้สักทอง', 'ลายไม้มะฮอกกานี', 'ลายไม้ไวท์โอ๊ค', 'อบสีพิเศษ', 'อบลายไม้พิเศษ'], def: 'อบขาว' },
     ],
     tables: {
@@ -2738,7 +2738,7 @@ export const PRODUCTS = {
     icon: '🪵', defForm: 'มาตรฐาน', forms: ['มาตรฐาน'],
     noAluColor: true,   // ไม่มีเส้นอลู — ไม่ต้องเลือก/พิมพ์สีอลูมิเนียม
     defaults: { w: 300, h: 400, p: 1 }, defGlass: null, minP: 1, maxP: 1,
-    dimLabels: { w: 'กว้างพื้น (ม.)', h: 'ยาวพื้น (ม.)', meters: true },
+    dimLabels: { w: 'กว้างพื้น (ซม.)', h: 'ยาวพื้น (ซม.)', meters: true },   // meters = รุ่นที่ไฟล์ถอดทุนคิดเป็นเมตร (หน้าจอกรอก ซม. เหมือนทุกรุ่นแล้ว · 2 ธ.ค.69)
     areaExpr: 'FN.xround(W*H,2)',   // B7 = ROUND(กว้าง×ยาว, 2)
     laborRound: true,               // E24/E25 = ROUND(ตร.ม. × เรต, 0) — ชีตปัดค่าแรงเป็นบาท
     materialLabel: 'รุ่นพื้นไม้ (reMood)',

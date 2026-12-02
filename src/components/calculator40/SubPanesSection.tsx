@@ -17,6 +17,7 @@ import type { PaneProfit } from "@/lib/calculator40/pane-calc";
 // @ts-expect-error — glass-catalog / mosquito เป็น ESM JS ล้วน
 import { glassOptionGroups, glassDisplayName } from "@/lib/calculator40/glass-catalog.mjs";
 import GlassPicker from "@/components/calculator40/GlassPicker";
+import CmInput from "@/components/calculator40/CmInput";
 // @ts-expect-error — mosquito helper เป็น ESM JS ล้วน
 import { MOSQ_CHIPS } from "@/lib/calculator40/mosquito.mjs";
 // ตัวคิด/ข้อความ export ต่อให้โค้ดเดิมที่ import จากไฟล์นี้ยังใช้ได้
@@ -126,8 +127,8 @@ export default function SubPanesSection({ subs, setSubs, pb, mainColor, mainGlas
                 </>
               ) : (
                 <>
-                  <NumInput value={s.w} onChange={(v) => patch(s.key, { w: v })} placeholder="กว้าง(ม.)" step={0.1} />
-                  <NumInput value={s.h} onChange={(v) => patch(s.key, { h: v })} placeholder="สูง(ม.)" step={0.1} />
+                  <CmInput m={s.w} onM={(v) => patch(s.key, { w: v })} placeholder="กว้าง(ซม.)" warnBelow={20} className="min-h-[44px] glass-soft rounded-lg px-2.5 py-2 w-20 outline-none tabular-nums text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand" />
+                  <CmInput m={s.h} onM={(v) => patch(s.key, { h: v })} placeholder="สูง(ซม.)" warnBelow={20} className="min-h-[44px] glass-soft rounded-lg px-2.5 py-2 w-20 outline-none tabular-nums text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand" />
                   <NumInput value={s.n || 1} onChange={(v) => patch(s.key, { n: Math.max(1, Math.round(v)) })} placeholder="บาน" />
                   <span className="text-sm font-semibold text-brand-dark tabular-nums">{fmtBaht(c.amount)} บาท</span>
                   {s.fprice! > 0 && <span className="text-[11px] text-amber-700">ราคาแยก</span>}

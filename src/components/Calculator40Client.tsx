@@ -58,6 +58,7 @@ import { cutHardwareLines, HANDLE_FIELDS, HW_FROM_CUTLIST } from "@/lib/calculat
 // @ts-expect-error — ESM JS ล้วน
 import { glassOptionGroups, glassDisplayName, glassCanonical, glassGroupsOnly, roofGlassChoice, roofMaterialLabel, isRoofGlassMaterial, roofMaterialOptions, roofMaterialSelectValue, ROOF_GLASS_MATERIAL_LABELS, ROOF_GLASS_STD } from "@/lib/calculator40/glass-catalog.mjs";
 import GlassPicker from "@/components/calculator40/GlassPicker";
+import CmInput, { mToCm } from "@/components/calculator40/CmInput";
 import { computeServices, EMPTY_SERVICES, type ServiceInput } from "@/lib/calculator40/services";
 import SubPanesSection from "@/components/calculator40/SubPanesSection";
 // ผสมบาน: ตัวคิดอยู่ lib (ไม่มี JSX) — subCalc คืน ขาย/ทุนของ/ค่าแรง/รายการของ ทั้งก้อน (29 ต.ค.69)
@@ -774,11 +775,17 @@ export default function Calculator40Client({ customers = [], priceOverride, line
     if (!prod || prod.composite) return "";
     const nw = w === "" ? null : Number(w), nh = h === "" ? null : Number(h), np = p === "" ? null : Number(p);
     const wLb = prod.dimLabels?.w || "กว้าง (ซม.)", hLb = prod.dimLabels?.h || "สูง (ซม.)";   // รุ่นที่กรอกเป็นเมตร/ชื่อช่องของตัวเอง (พื้นไม้เทียม)
-    const unitHint = prod.dimLabels?.meters ? "" : " — เช็คหน่วย (ต้องเป็น ซม.)";
+    const unitHint = " — เช็คหน่วย (ต้องเป็น ซม.)";
     if (nw != null && !(nw > 0)) return wLb + " ต้องมากกว่า 0";
     if (nh != null && !(nh > 0)) return hLb + " ต้องมากกว่า 0";
-    if (nw != null && nw > 5000) return (prod.dimLabels?.meters ? "กว้างเกิน 50 ม." : "กว้างเกิน 50 ม.") + unitHint;
-    if (nh != null && nh > 5000) return (prod.dimLabels?.meters ? "ยาวเกิน 50 ม." : "สูงเกิน 50 ม.") + unitHint;
+    if (nw != null && nw > 5000) return "กว้างเกิน 5,000 ซม." + unitHint;
+    if (nh != null && nh > 5000) return (prod.dimLabels?.meters ? "ยาว" : "สูง") + "เกิน 5,000 ซม." + unitHint;
+    // ช่องที่เคยกรอกเป็นเมตร (หลังคา · กลาสเฮ้าส์ · พื้นไม้เทียม) ตอนนี้เป็น ซม. เหมือนทุกรุ่น (เจ้าของ 2 ธ.ค.69)
+    //   เลขน้อยผิดปกติ = น่าจะพิมพ์เมตรตามความเคยชิน (4 = 4 เมตร) → ไม่คิดราคาให้ ดีกว่าได้ราคาเพี้ยน 100 เท่าเงียบ ๆ
+    if (prod.roofShape || prod.spanMeters || prod.dimLabels?.meters) {
+      if (nw != null && nw < 30) return `กว้าง ${nw} ซม. น้อยผิดปกติ — ช่องนี้กรอกเป็น ซม. แล้ว (เช่น 4 เมตร = 400)`;
+      if (nh != null && nh < 30) return `${prod.dimLabels?.meters ? "ยาว" : "ยื่น"} ${nh} ซม. น้อยผิดปกติ — ช่องนี้กรอกเป็น ซม. แล้ว (เช่น 2 เมตร = 200)`;
+    }
     const minP = Number(prod.minP) || 1, maxP = Number(prod.maxP) || 99;
     if (np != null && (!Number.isInteger(np) || np < minP || np > maxP)) return `จำนวน${prod.pLabel || "บาน"}ต้องเป็นจำนวนเต็ม ${minP}–${maxP}`;
     return "";
@@ -1601,20 +1608,20 @@ export default function Calculator40Client({ customers = [], priceOverride, line
 
               {!prod.composite && (
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm mt-4">
-                  {/* หลังคา: กรอกเป็นเมตร + ป้าย "ยื่น" (เจ้าของขอ) · อื่น ๆ กรอก ซม. ป้าย "สูง" */}
+                  {/* ทุกรุ่นกรอก ซม. (เจ้าของ 2 ธ.ค.69 "แก้หน่วยให้เป็น ซม. ทั้งหมด" · เดิมหลังคากรอกเมตร) · หลังคาใช้ป้าย "ยื่น" แทน "สูง" */}
                   {prod.multiSide === "d" ? (
                     // จั่วหลายด้าน: ยาวช่วงกรอกรายด้าน แต่ "ลึก 2 สโลป" ใช้ค่าเดียวทั้งหลัง = ช่องกว้างนี้
-                    <MetersField label="กว้าง — ลึก 2 สโลป (ม.)" cm={w} onCm={setW} />
+                    <Field label="กว้าง — ลึก 2 สโลป (ซม.)" value={w} onChange={setW} />
                   ) : prod.multiSide ? null : (prod.roofShape || prod.spanMeters) ? (
                     <>
-                      <MetersField label="ความกว้าง (ม.)" cm={w} onCm={setW} />
-                      <MetersField label="ยื่น (ม.)" cm={h} onCm={setH} />
+                      <Field label="ความกว้าง (ซม.)" value={w} onChange={setW} />
+                      <Field label="ยื่น (ซม.)" value={h} onChange={setH} />
                     </>
                   ) : prod.dimLabels?.meters ? (
                     // รุ่นที่ไฟล์ถอดทุนกรอกเป็นเมตร + ใช้ชื่อช่องของตัวเอง (พื้นไม้เทียม: กว้างพื้น/ยาวพื้น)
                     <>
-                      <MetersField label={prod.dimLabels.w} cm={w} onCm={setW} />
-                      <MetersField label={prod.dimLabels.h} cm={h} onCm={setH} />
+                      <Field label={prod.dimLabels.w} value={w} onChange={setW} />
+                      <Field label={prod.dimLabels.h} value={h} onChange={setH} />
                     </>
                   ) : (
                     <>
@@ -1644,8 +1651,8 @@ export default function Calculator40Client({ customers = [], priceOverride, line
                           onChange={(v: string) => setSpec((s) => ({ ...s, railLen: v }))} />
                         <p className="col-span-2 md:col-span-4 text-xs text-ink-2 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 leading-relaxed">
                           <b>บานเลื่อนเดี่ยว (เลื่อนซ้อนผนัง)</b> — ช่อง &quot;กว้าง&quot; ให้กรอก<b>กว้างของบาน</b> (= ช่องที่บานปิด) ไม่ใช่ความยาวราง ·
-                          ตอนนี้: บานกว้าง <b className="tabular-nums">{r2(panelM)}</b> ม. · รางยาว <b className="tabular-nums">{r2(lenM)}</b> ม.
-                          {" "}(ช่องเปิด {r2(panelM)} + ซ้อนผนัง {r2(Math.max(0, lenM - panelM))} ม.)
+                          ตอนนี้: บานกว้าง <b className="tabular-nums">{r2(panelM * 100)}</b> ซม. · รางยาว <b className="tabular-nums">{r2(lenM * 100)}</b> ซม.
+                          {" "}(ช่องเปิด {r2(panelM * 100)} + ซ้อนผนัง {r2(Math.max(0, lenM - panelM) * 100)} ซม.)
                           {rail?.clamped ? <span className="text-red-700"> · รางที่กรอกสั้นกว่าบาน ระบบคิดรางเท่าความกว้างบานแทน</span> : null}
                           {" "}· กระจก/ค่าแรงคิดตามขนาดบาน · เฟรมบน-ล่างและรางคิดตามยาวราง
                         </p>
@@ -1717,10 +1724,15 @@ export default function Calculator40Client({ customers = [], priceOverride, line
                     return (
                       <label key={o.key} className="block">
                         <span className={altLocked ? "text-xs font-medium text-ink-3/40" : "text-xs font-medium text-ink-3"}>{o.label}</span>
+                        {o.unitM ? (
+                          <CmInput block m={spec[o.key]} onM={(v) => setSpec((s) => ({ ...s, [o.key]: String(v) }))} disabled={altLocked} warnBelow={10}
+                            className="mt-1.5 w-full min-h-[44px] glass-soft rounded-lg px-3 py-2 outline-none tabular-nums text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40 disabled:cursor-not-allowed" />
+                        ) : (
                         <input type="number" step={o.step ?? 0.1} min={0} value={spec[o.key] ?? ""} placeholder={o.placeholder ?? ""}
                           onChange={(e) => setSpec((s) => ({ ...s, [o.key]: e.target.value }))}
                           disabled={altLocked}
                           className="mt-1.5 w-full min-h-[44px] glass-soft rounded-lg px-3 py-2 outline-none tabular-nums text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-40 disabled:cursor-not-allowed" />
+                        )}
                       </label>
                     );
                   }
@@ -1859,8 +1871,13 @@ export default function Calculator40Client({ customers = [], priceOverride, line
               {prod.sellCabinet && (
                 <div className="mt-3 space-y-3">
                   <div className="grid grid-cols-2 md:grid-cols-3 gap-3 text-sm">
-                    <Field label="ความลึกตู้ (ม.)" value={depth} onChange={setDepth}
-                      placeholder={String(prod.defDepth ?? (kind.kind === "shoe" ? 0.4 : 0.6))} />
+                    <label className="block">
+                      <span className="text-xs font-medium text-ink-3">ความลึกตู้ (ซม.)</span>
+                      {/* ค่าเก็บเป็นเมตร (opt.depth) — หน้าจอกรอก ซม. */}
+                      <CmInput block m={depth} onM={(v) => setDepth(v ? String(v) : "")} warnBelow={10}
+                        placeholder={String(mToCm(prod.defDepth ?? (kind.kind === "shoe" ? 0.4 : 0.6)))}
+                        className="w-full glass-soft rounded-lg px-3 py-2 mt-1 outline-none tabular-nums" />
+                    </label>
                     {!prod.faceOnly && (
                       <Field label="จำนวนชั้น (เว้น=อัตโนมัติ)" value={shelves} onChange={setShelves} />
                     )}
@@ -1963,11 +1980,11 @@ export default function Calculator40Client({ customers = [], priceOverride, line
                   {roofSegs.map((s, i) => (
                     <div key={i} className="flex items-center gap-2">
                       <span className="text-xs font-medium text-ink-3 w-14 shrink-0">ช่วง {i + 2}</span>
-                      <input type="number" step={0.1} placeholder="กว้าง(ม.)" value={s.w || ""}
-                        onChange={(e) => setRoofSegs((arr) => arr.map((x, xi) => xi === i ? { ...x, w: +e.target.value || 0 } : x))}
+                      <CmInput placeholder="กว้าง(ซม.)" m={s.w}
+                        onM={(v) => setRoofSegs((arr) => arr.map((x, xi) => xi === i ? { ...x, w: v } : x))}
                         className="min-h-[44px] glass-soft rounded-lg px-3 py-2 w-24 outline-none tabular-nums focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand" />
-                      <input type="number" step={0.1} placeholder="ลึก(ม.)" value={s.h || ""}
-                        onChange={(e) => setRoofSegs((arr) => arr.map((x, xi) => xi === i ? { ...x, h: +e.target.value || 0 } : x))}
+                      <CmInput placeholder="ลึก(ซม.)" m={s.h}
+                        onM={(v) => setRoofSegs((arr) => arr.map((x, xi) => xi === i ? { ...x, h: v } : x))}
                         className="min-h-[44px] glass-soft rounded-lg px-3 py-2 w-24 outline-none tabular-nums focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand" />
                       <button type="button" onClick={() => setRoofSegs((arr) => arr.filter((_, xi) => xi !== i))}
                         className="press min-w-[44px] min-h-[44px] rounded-lg glass-soft text-ink-3 hover:text-red-600">
@@ -2463,7 +2480,7 @@ export default function Calculator40Client({ customers = [], priceOverride, line
               {/* บานเปิดดัดโค้ง — สูงเกิน 2.8 ม. = สั่งร้านอื่น ไม่มีราคาในตาราง (clamp เรต 2.8 ม.) เตือนให้กรอกราคาจริง */}
               {ok && prod.id === "curve_open" && (Number(h) || prod.defaults?.h || 0) > 280 && (
                 <p className="mt-2 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5">
-                  ⚠️ บานดัดโค้งสูง {((Number(h) || 0) / 100).toFixed(2)} ม. — เกิน 2.8 ม. ไม่มีราคาในตาราง (คิดที่เรต 2.8 ม. · บานสั่งร้านอื่น) <b>ตรวจ/กรอกราคาจริงก่อนเสนอลูกค้า</b>
+                  ⚠️ บานดัดโค้งสูง {Number(h) || 0} ซม. — เกิน 280 ซม. ไม่มีราคาในตาราง (คิดที่เรต 280 ซม. · บานสั่งร้านอื่น) <b>ตรวจ/กรอกราคาจริงก่อนเสนอลูกค้า</b>
                 </p>
               )}
 
@@ -2921,21 +2938,6 @@ function Field({ label, value, onChange, narrow, placeholder }: { label: string;
       <input type="number" value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)}
         className="w-full glass-soft rounded-lg px-3 py-2 mt-1 outline-none tabular-nums" />
     </label>
-  );
-}
-
-// ช่องกรอกหน่วย "เมตร" ที่ผูกกับ state หน่วย ซม. (สำหรับหลังคา — เจ้าของขอกรอกเป็นเมตร)
-//   เก็บ buffer เมตรในตัวเอง (พิมพ์ทศนิยม "4." ได้) · แปลง ×100 → ซม. ก่อนยัดเข้า state (engine ไม่แตะ · parity ไม่พัง)
-function MetersField({ label, cm, onCm }: { label: string; cm: string; onCm: (cm: string) => void }) {
-  const toM = (c: string) => (c === "" ? "" : String(Number(c) / 100));
-  const [txt, setTxt] = useState(toM(cm));
-  useEffect(() => {
-    const m = toM(cm);
-    // อัปเดต buffer เมื่อ cm เปลี่ยนจากภายนอก (สลับรุ่น/โหลดสูตร) แต่คงไว้ถ้ากำลังพิมพ์ค่าเดียวกัน (เช่น "4.")
-    setTxt((prev) => (prev !== "" && Number(prev) === Number(m) ? prev : m));
-  }, [cm]);
-  return (
-    <Field label={label} value={txt} onChange={(v) => { setTxt(v); onCm(v === "" ? "" : String(Math.round((Number(v) || 0) * 100))); }} />
   );
 }
 
