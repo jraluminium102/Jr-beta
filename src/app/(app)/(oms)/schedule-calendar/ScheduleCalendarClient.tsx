@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Icon from "@/components/Icon";
+import FitScale from "@/components/FitScale";
 
 export type CalItem = {
   id: string;
@@ -101,8 +102,8 @@ export default function ScheduleCalendarClient({
         ))}
       </div>
 
-      {/* ปฏิทิน — เลื่อนแนวนอนได้บนจอแคบ */}
-      <div className="overflow-x-auto">
+      {/* ปฏิทิน — หน้าต่างแคบ (เช่น แบ่ง 2 จอ) ย่อทั้งตารางให้พอดี ไม่ต้องเลื่อนซ้ายขวา (1 ธ.ค.69) · จอมือถือที่ย่อแล้วเล็กเกินอ่าน = เลื่อนแนวนอนแบบเดิม */}
+      <FitScale designWidth={900} minScale={0.5} fallbackClassName="overflow-x-auto">
         <div className="min-w-[820px]">
           <div className="grid grid-cols-7 gap-px bg-gray-200 border border-gray-200 rounded-t-lg overflow-hidden">
             {WEEKDAYS.map((w, i) => (
@@ -142,7 +143,7 @@ export default function ScheduleCalendarClient({
             })}
           </div>
         </div>
-      </div>
+      </FitScale>
 
       <p className="text-xs text-ink-3">กดที่นัด → ไปหน้าต้นทาง (นัดวัดจริง / จัดคิวงานพื้น) · ✓ = วัดแล้ว · เสาร์-อาทิตย์เป็นสีแดง</p>
 

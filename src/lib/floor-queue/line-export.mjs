@@ -5,13 +5,17 @@
 //   ☀️🌤️ อัพเดทคิวเดือน{เดือนไทย} 🌤️✨
 //
 //   {emoji} วันที่ {D} {เดือนไทย} {ปีพ.ศ.} , {H.MM} น.{ (รอCF)/(รอCFJR) ถ้ามี}
-//   - คุณ{ชื่อ} : {งาน}{ (durationNote) ถ้ามี}
+//   - คุณ{ชื่อ}{ วันที่ - วันที่ ถ้าทำหลายวัน} : {งาน}{ (durationNote) ถ้ามี}
+//     ทำหลายวัน (0176 · เจ้าของ 1 ธ.ค.69 "ระบบ copy ก็ให้ขึ้นแบบ ชื่อลูกค้า วันที่ - วันที่"):
+//     ขึ้นครั้งเดียวใต้วันเริ่มงาน แล้วบอกช่วงวันต่อท้ายชื่อ เช่น "- คุณสมชาย 4 - 10 ธ.ค. : ปูกระเบื้อง"
 //
 //   งานที่รอต่อหลังJRเสร็จ
 //   - คุณ{ชื่อ}{ : งาน ถ้ามี}{ (note) ถ้ามี}
 //
 //   ลูกค้ามัดจำมาแล้ว รอลงคิว
 //   - คุณ{ชื่อ}{ : งาน ถ้ามี}{ (note) ถ้ามี}
+
+import { rangeLabel } from "./range.mjs";
 
 const TH_MONTHS = [
   "", "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน",
@@ -56,7 +60,8 @@ function scheduledPersonLine(e) {
   const dur = e.duration_note ? ` (${e.duration_note})` : "";
   const extra = e.extra_note ? ` (${e.extra_note})` : "";
   const st = STATUS_SUFFIX[e.status] ?? "";
-  return `- ${nameWithPrefix(e.customer_name)}${work}${dur}${extra}${st}`;
+  const span = rangeLabel(e);   // ทำหลายวัน → "4 - 10 ธ.ค." · ทำวันเดียว → ""
+  return `- ${nameWithPrefix(e.customer_name)}${span ? ` ${span}` : ""}${work}${dur}${extra}${st}`;
 }
 
 /** บรรทัดคนในถังท้าย (after_jr / deposit_wait) */

@@ -7,6 +7,9 @@ import Icon from "@/components/Icon";
 import DateField from "@/components/ui/DateField";
 // pure JS generator (ไม่มี type) — ใช้ร่วมกับ scripts/verify-floor-queue.mjs (golden test)
 import { buildLineExport } from "@/lib/floor-queue/line-export.mjs";
+// ช่วงวันทำงาน (วันเริ่ม → วันเสร็จงาน · 0176)
+import { rangeDays, rangeEnd, isMultiDay, dayShort } from "@/lib/floor-queue/range.mjs";
+import { useFitScale } from "@/components/FitScale";
 import type {
   FloorQueueEntry, FloorQueueStatus, FloorQueueBucket, FloorQueueKind,
 } from "@/lib/floor-queue/types";
@@ -16,6 +19,8 @@ import { FLOOR_QUEUE_STATUS_LABEL, COMMON_WORK_TYPES } from "@/lib/floor-queue/t
 
 type QueueJob = { job_code: string | null; customer_name: string | null; current_stage?: number | null } | null;
 type QueueEntry = FloorQueueEntry & { job: QueueJob };
+// 1 ช่องในรายการรายวัน: คิว + วันที่ของช่องนั้น + เป็นวันที่เท่าไหร่ของช่วง (idx 0 = วันเริ่ม)
+type DayItem = { entry: QueueEntry; day: string; idx: number; total: number };
 
 // ── style ────────────────────────────────────────────────────────────────────
 // ธีมสบายตา (เจ้าของ 16 พ.ย.69 "ไม่เอาสีแดง มันแสบตา"): พื้นเทาอมฟ้าอ่อน · การ์ดขาว · ตัวหนังสือเข้ม · ปุ่มหลักน้ำเงินกรม
@@ -103,6 +108,13 @@ export default function FloorQueuePage() {
   const [justAddedId, setJustAddedId] = useState<string | null>(null);
   const [showTop, setShowTop] = useState(false);
 
+  // ย่อพอดีจอ (1 ธ.ค.69): หน้าต่างแคบ เช่น แบ่ง 2 จอ → ย่อทั้งหน้าตามความกว้าง หน้าตาเหมือนเต็มจอ ไม่ต้องจัดเรียงใหม่
+  //   ปิดได้ (ตัวหนังสือปกติ จัดเรียงแบบจอแคบ) · จำค่าไว้ในเครื่อง
+  const [fitOn, setFitOn] = useState(true);
+  useEffect(() => { try { if (localStorage.getItem("floorQueue.fit") === "0") setFitOn(false); } catch { /* ignore */ } }, []);
+  const toggleFit = () => setFitOn((v) => { try { localStorage.setItem("floorQueue.fit", v ? "0" : "1"); } catch { /* ignore */ } return !v; });
+  const fs = useFitScale(1080, 0.58, fitOn);
+
   const invalidate = () => qc.invalidateQueries({ queryKey: key });
 
   // ปุ่มเลื่อนขึ้นบนสุด — โผล่เมื่อเลื่อนลงเยอะ
@@ -187,24 +199,32 @@ export default function FloorQueuePage() {
   const afterJr = useMemo(() => entries.filter((e) => e.bucket === "after_jr" && matchQ(e)), [entries, q]);
   const depositWait = useMemo(() => entries.filter((e) => e.bucket === "deposit_wait" && matchQ(e)), [entries, q]);
 
+  // คิวที่ทำหลายวัน (มีวันเสร็จงาน) → ขึ้นชื่อซ้ำทุกวันในช่วง (เจ้าของ 1 ธ.ค.69 "ใส่ชื่อซ้ำ ๆ ลงปฏิทินตามวันเลย มันดูง่าย")
+  //   idx 0 = วันเริ่ม (แถวจริง กดแก้ได้) · idx > 0 = วันต่อเนื่อง (แถวบาง กดแล้วเลื่อนไปแถวจริง)
+  const dayItems = useMemo(() => scheduled.flatMap((e) => {
+    const days = rangeDays(e) as string[];
+    return days.map((day, idx) => ({ entry: e, day, idx, total: days.length }));
+  }), [scheduled]);
+
   const monthGroups = useMemo(() => {
-    const byMonth = new Map<string, QueueEntry[]>();
-    scheduled.forEach((e) => {
-      const ym = e.scheduled_date!.slice(0, 7);
+    const byMonth = new Map<string, DayItem[]>();
+    dayItems.forEach((it) => {
+      const ym = it.day.slice(0, 7);
       if (!byMonth.has(ym)) byMonth.set(ym, []);
-      byMonth.get(ym)!.push(e);
+      byMonth.get(ym)!.push(it);
     });
     return [...byMonth.entries()].sort(([a], [b]) => a.localeCompare(b));
-  }, [scheduled]);
+  }, [dayItems]);
 
-  const dayGroupsOf = (monthEntries: QueueEntry[]) => {
-    const byDay = new Map<string, QueueEntry[]>();
-    monthEntries.forEach((e) => {
-      const d = e.scheduled_date!;
-      if (!byDay.has(d)) byDay.set(d, []);
-      byDay.get(d)!.push(e);
+  const dayGroupsOf = (monthItems: DayItem[]) => {
+    const byDay = new Map<string, DayItem[]>();
+    monthItems.forEach((it) => {
+      if (!byDay.has(it.day)) byDay.set(it.day, []);
+      byDay.get(it.day)!.push(it);
     });
-    return [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b));
+    // ในวันเดียวกัน: คิวที่เริ่มวันนั้นขึ้นก่อน แล้วตามด้วยคิวที่ทำต่อเนื่องมา
+    return [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b))
+      .map(([d, list]) => [d, [...list.filter((x) => x.idx === 0), ...list.filter((x) => x.idx > 0)]] as [string, DayItem[]]);
   };
 
   if (isLoading) return (
@@ -221,7 +241,8 @@ export default function FloorQueuePage() {
   );
 
   return (
-    <div className="space-y-5">
+    <div ref={fs.ref}>
+    <div className="space-y-5" style={fs.style}>
       {/* combobox ตัวเลือกรายละเอียดงานที่ใช้บ่อย — ใช้ร่วมกันทุกช่อง work_desc ในหน้านี้ (list="work-types") */}
       <datalist id="work-types">
         {COMMON_WORK_TYPES.map((t) => <option key={t} value={t} />)}
@@ -257,6 +278,14 @@ export default function FloorQueuePage() {
             className={`focusable pressable inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-sm font-medium min-h-[44px] disabled:opacity-60 ${btnPlain}`}>
             <Icon name="refresh" size={15} className={isFetching ? "animate-spin" : ""} />
           </button>
+          {/* โผล่เฉพาะตอนหน้าต่างแคบพอจะย่อได้ — สลับ ย่อพอดีจอ ↔ ตัวหนังสือปกติ */}
+          {fs.canFit && (
+            <button onClick={toggleFit} aria-pressed={fitOn}
+              title={fitOn ? "ตอนนี้ย่อทั้งหน้าให้พอดีหน้าต่าง — กดเพื่อกลับเป็นตัวหนังสือขนาดปกติ" : "กดเพื่อย่อทั้งหน้าให้พอดีหน้าต่าง (หน้าตาเหมือนตอนเต็มจอ)"}
+              className={`focusable pressable inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-sm font-medium min-h-[44px] ${btnPlain}`}>
+              {fitOn ? "ตัวหนังสือปกติ" : "ย่อพอดีจอ"}
+            </button>
+          )}
         </div>
       </div>
 
@@ -271,23 +300,24 @@ export default function FloorQueuePage() {
         )}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      {/* ตอนย่อพอดีจอ บังคับ 2 คอลัมน์แบบเต็มจอ (ตัวตัดจอของ lg: ดูความกว้างหน้าต่าง ไม่ใช่ความกว้างที่ออกแบบ) */}
+      <div className={`grid gap-4 ${fs.fit ? "grid-cols-3" : "grid-cols-1 lg:grid-cols-3"}`}>
         {/* คิวที่ลงวันแล้ว */}
-        <div className="lg:col-span-2 space-y-4">
+        <div className={`${fs.fit ? "col-span-2" : "lg:col-span-2"} space-y-4`}>
           {monthGroups.length === 0 ? (
             <div className={`${cardCls} p-10 text-center`}>
               <div className="text-[15px] font-medium text-slate-800">ยังไม่มีคิวที่ลงวันที่</div>
               <div className="text-[13px] mt-1 text-slate-600">เพิ่มคิว หรือดึงลูกค้าอัตโนมัติ แล้วลงวันที่จากถังด้านขวา</div>
             </div>
           ) : (
-            monthGroups.map(([ym, monthEntries]) => (
+            monthGroups.map(([ym, monthItems]) => (
               <div key={ym} className={cardCls}>
                 <div className="text-[15px] font-bold mb-3" style={{ color: NAVY }}>
                   ☀️🌤️ อัพเดทคิวเดือน{TH_MONTHS[Number(ym.slice(5, 7))]} 🌤️✨
                 </div>
                 <div className="space-y-4">
-                  {dayGroupsOf(monthEntries).map(([d, dayEntries]) => {
-                    const dayKinds = [...new Set(dayEntries.map((e) => e.kind))];
+                  {dayGroupsOf(monthItems).map(([d, dayList]) => {
+                    const dayKinds = [...new Set(dayList.map((it) => it.entry.kind))];
                     const dayEmoji = dayKinds.length === 1 ? kindEmoji(dayKinds[0]) : "🔴🟣";
                     return (
                       <div key={d}>
@@ -296,8 +326,10 @@ export default function FloorQueuePage() {
                           <span className="text-[14px] font-semibold text-slate-900">{thaiDateFull(d)}</span>
                         </div>
                         <div className="space-y-1.5">
-                          {dayEntries.map((e) => (
-                            <ScheduledRow key={e.id} entry={e} canWrite={canWrite} onPatch={patch} onDelete={remove} highlight={e.id === justAddedId} />
+                          {dayList.map((it) => it.idx === 0 ? (
+                            <ScheduledRow key={it.entry.id} entry={it.entry} canWrite={canWrite} onPatch={patch} onDelete={remove} highlight={it.entry.id === justAddedId} />
+                          ) : (
+                            <ContinueRow key={`${it.entry.id}-${it.day}`} item={it} onJump={() => setJustAddedId(it.entry.id)} />
                           ))}
                         </div>
                       </div>
@@ -316,6 +348,7 @@ export default function FloorQueuePage() {
         </div>
       </div>
 
+    </div>
       {showAdd && (
         <AddQueueModal onClose={() => setShowAdd(false)} onSaved={(newId) => { setShowAdd(false); setJustAddedId(newId ?? null); invalidate(); }} />
       )}
@@ -364,6 +397,8 @@ function ScheduledRow({ entry, canWrite, onPatch, onDelete, highlight }: {
   const e = entry;
   const [expanded, setExpanded] = useState(false);
   const statusLabel = e.status !== "confirmed" ? FLOOR_QUEUE_STATUS_LABEL[e.status] : null;
+  const multi = isMultiDay(e) as boolean;
+  const endIso = (rangeEnd(e) ?? "") as string;
 
   return (
     <div id={`fq-${e.id}`} className={`rounded-xl border overflow-hidden transition-shadow ${highlight ? hiCls : "bg-white border-slate-200"}`}>
@@ -380,6 +415,11 @@ function ScheduledRow({ entry, canWrite, onPatch, onDelete, highlight }: {
           {e.work_desc && <span className="text-slate-700 text-[14px]"> · {e.work_desc}</span>}
           {e.duration_note && <span className="text-slate-600 text-[13px]"> ({e.duration_note})</span>}
         </span>
+        {multi && (
+          <span className="shrink-0 text-[12px] font-medium px-1.5 py-0.5 rounded-md bg-[#E6EEF5] border border-[#C9D8E6] text-[#1F4E78] whitespace-nowrap">
+            ถึง {dayShort(endIso)} · {(rangeDays(e) as string[]).length} วัน
+          </span>
+        )}
         {statusLabel && (
           <span className="shrink-0 text-[12px] font-medium px-1.5 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-amber-900">{statusLabel}</span>
         )}
@@ -396,12 +436,29 @@ function ScheduledRow({ entry, canWrite, onPatch, onDelete, highlight }: {
               onBlur={(ev) => ev.target.value !== e.work_desc && onPatch(e.id, { work_desc: ev.target.value })}
               className={fieldCls} aria-label="รายละเอียดงาน" />
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-center">
-            <DateField value={e.scheduled_date ?? ""} disabled={!canWrite} onChange={(iso) => iso && onPatch(e.id, { scheduled_date: iso })}
-              className={fieldCls} aria-label="วันที่" />
-            <input type="time" step={60} defaultValue={e.start_time} disabled={!canWrite}
-              onBlur={(ev) => ev.target.value && ev.target.value !== e.start_time && onPatch(e.id, { start_time: ev.target.value })}
-              className={`${fieldCls} tnum`} aria-label="เวลา" />
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 items-end">
+            <div>
+              <span className={labelCls}>วันเริ่มงาน</span>
+              <DateField value={e.scheduled_date ?? ""} disabled={!canWrite} onChange={(iso) => iso && iso !== e.scheduled_date && onPatch(e.id, { scheduled_date: iso })}
+                className={fieldCls} aria-label="วันเริ่มงาน" />
+            </div>
+            <div>
+              <span className={labelCls}>ถึงวันที่ (วันเสร็จงาน)</span>
+              <DateField value={e.end_date ?? ""} disabled={!canWrite} min={e.scheduled_date ?? undefined}
+                onChange={(iso) => (iso || null) !== (e.end_date ?? null) && onPatch(e.id, { end_date: iso || null })}
+                className={fieldCls} aria-label="วันเสร็จงาน" />
+            </div>
+            <div>
+              <span className={labelCls}>เวลา</span>
+              <input type="time" step={60} defaultValue={e.start_time} disabled={!canWrite}
+                onBlur={(ev) => ev.target.value && ev.target.value !== e.start_time && onPatch(e.id, { start_time: ev.target.value })}
+                className={`${fieldCls} tnum`} aria-label="เวลา" />
+            </div>
+          </div>
+          <p className="text-[12.5px] text-slate-600 -mt-0.5">
+            {multi ? `ทำ ${(rangeDays(e) as string[]).length} วัน — ชื่อจะขึ้นซ้ำทุกวันจนถึง ${dayShort(endIso)} · เลื่อนวันเริ่ม วันเสร็จงานเลื่อนตามให้` : "ทำวันเดียว — ถ้าทำหลายวัน ใส่วันเสร็จงานในช่อง “ถึงวันที่”"}
+          </p>
+          <div className="grid grid-cols-2 gap-2 items-center">
             <div className="relative">
               <select defaultValue={e.status} disabled={!canWrite} onChange={(ev) => onPatch(e.id, { status: ev.target.value as FloorQueueStatus })}
                 className={selectCls} aria-label="สถานะ">
@@ -437,6 +494,28 @@ function ScheduledRow({ entry, canWrite, onPatch, onDelete, highlight }: {
   );
 }
 
+// ── แถว "ทำต่อเนื่อง" ของคิวที่ทำหลายวัน — ขึ้นชื่อซ้ำในวันที่ 2, 3, … ของช่วง ──────
+//   แถวบาง ไม่มีช่องแก้ (แก้ที่แถวของวันเริ่มที่เดียว กันแก้ 2 ที่แล้วไม่ตรงกัน) · กดแล้วเลื่อนไปแถวจริง
+
+function ContinueRow({ item, onJump }: { item: DayItem; onJump: () => void }) {
+  const e = item.entry;
+  const last = item.idx === item.total - 1;
+  return (
+    <button type="button" onClick={onJump} title="กดเพื่อไปที่วันเริ่มงานของคิวนี้ (แก้ไขได้ที่นั่น)"
+      className="focusable w-full flex items-center gap-2.5 px-3 py-2 min-h-[40px] text-left rounded-xl border border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 transition-colors">
+      <span className="text-[15px] shrink-0" aria-hidden="true">{kindEmoji(e.kind)}</span>
+      <span className="tabular-nums text-[13.5px] text-slate-600 shrink-0 w-11">{(e.start_time || "").slice(0, 5) || "--:--"}</span>
+      <span className="flex-1 min-w-0 truncate">
+        <span className="text-slate-900 font-semibold text-[15px]">{e.customer_name || "(ไม่มีชื่อ)"}</span>
+        {e.work_desc && <span className="text-slate-700 text-[14px]"> · {e.work_desc}</span>}
+      </span>
+      <span className={`shrink-0 text-[12px] font-medium px-1.5 py-0.5 rounded-md border whitespace-nowrap ${last ? "bg-emerald-100 border-emerald-300 text-emerald-900" : "bg-white border-slate-300 text-slate-700"}`}>
+        {last ? "วันเสร็จงาน" : "ทำต่อ"} · วันที่ {item.idx + 1}/{item.total}
+      </span>
+    </button>
+  );
+}
+
 // ── ถังท้าย (ไม่มีวัน) ────────────────────────────────────────────────────────
 
 function BucketPanel({ title, entries, canWrite, onPatch, onDelete, otherBucket, highlightId }: {
@@ -450,6 +529,7 @@ function BucketPanel({ title, entries, canWrite, onPatch, onDelete, otherBucket,
 }) {
   const [setDateFor, setSetDateFor] = useState<string | null>(null);
   const [pendingDate, setPendingDate] = useState("");
+  const [pendingEnd, setPendingEnd] = useState("");   // วันเสร็จงาน (ไม่บังคับ)
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   return (
@@ -473,7 +553,7 @@ function BucketPanel({ title, entries, canWrite, onPatch, onDelete, otherBucket,
                     </span>
                   </button>
                   {canWrite && (
-                    <button onClick={() => { setSetDateFor(setDateFor === e.id ? null : e.id); setPendingDate(""); }}
+                    <button onClick={() => { setSetDateFor(setDateFor === e.id ? null : e.id); setPendingDate(""); setPendingEnd(""); }}
                       className="focusable pressable shrink-0 text-[13px] font-medium px-2.5 py-1.5 rounded-md bg-[#E6EEF5] hover:bg-[#D5E3EF] border border-[#C9D8E6] text-[#1F4E78] min-h-[40px]">
                       ลงวันที่
                     </button>
@@ -512,14 +592,30 @@ function BucketPanel({ title, entries, canWrite, onPatch, onDelete, otherBucket,
                 )}
 
                 {setDateFor === e.id && (
-                  <div className="flex gap-2 px-3 pb-3">
-                    <DateField value={pendingDate} onChange={setPendingDate} className={fieldCls} aria-label="เลือกวันที่ลงคิว" />
-                    <button
-                      onClick={() => { if (pendingDate) { onPatch(e.id, { scheduled_date: pendingDate }); setSetDateFor(null); } }}
-                      disabled={!pendingDate}
-                      className={`focusable pressable shrink-0 px-3 rounded-lg text-[13px] font-semibold disabled:opacity-50 min-h-[40px] ${btnPrimary}`}>
-                      ยืนยัน
-                    </button>
+                  <div className="px-3 pb-3 space-y-1.5">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <span className={labelCls}>วันเริ่มงาน</span>
+                        <DateField value={pendingDate} onChange={setPendingDate} className={fieldCls} aria-label="เลือกวันเริ่มงาน" />
+                      </div>
+                      <div>
+                        <span className={labelCls}>ถึงวันที่ (ถ้าทำหลายวัน)</span>
+                        <DateField value={pendingEnd} onChange={setPendingEnd} min={pendingDate || undefined} className={fieldCls} aria-label="เลือกวันเสร็จงาน" />
+                      </div>
+                    </div>
+                    <div className="flex justify-end">
+                      <button
+                        onClick={() => {
+                          if (!pendingDate) return;
+                          if (pendingEnd && pendingEnd < pendingDate) { alert("วันเสร็จงานต้องไม่ก่อนวันเริ่มงาน"); return; }
+                          onPatch(e.id, { scheduled_date: pendingDate, ...(pendingEnd && pendingEnd > pendingDate ? { end_date: pendingEnd } : {}) });
+                          setSetDateFor(null);
+                        }}
+                        disabled={!pendingDate}
+                        className={`focusable pressable shrink-0 px-4 rounded-lg text-[13px] font-semibold disabled:opacity-50 min-h-[40px] ${btnPrimary}`}>
+                        ยืนยัน
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -548,6 +644,7 @@ function AddQueueModal({ onClose, onSaved }: { onClose: () => void; onSaved: (ne
   const [bucket, setBucket] = useState<FloorQueueBucket>("scheduled");
   const [kind, setKind] = useState<FloorQueueKind>("work");
   const [date, setDate] = useState("");
+  const [endDate, setEndDate] = useState("");   // วันเสร็จงาน (ไม่บังคับ · ว่าง = ทำวันเดียว)
   const [time, setTime] = useState("09:00");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -569,6 +666,7 @@ function AddQueueModal({ onClose, onSaved }: { onClose: () => void; onSaved: (ne
     setErr("");
     if (!nameForSave) { setErr("กรุณาระบุชื่อลูกค้า หรือเลือกงาน JR"); return; }
     if (bucket === "scheduled" && !date) { setErr("กรุณาเลือกวันที่ (หรือเปลี่ยนไปลงถังแทน)"); return; }
+    if (bucket === "scheduled" && endDate && endDate < date) { setErr("วันเสร็จงานต้องไม่ก่อนวันเริ่มงาน"); return; }
     setBusy(true);
     try {
       const r = await api.post<{ id: string }>("/floor-queue", {
@@ -579,6 +677,7 @@ function AddQueueModal({ onClose, onSaved }: { onClose: () => void; onSaved: (ne
         duration_note: durationNote.trim(),
         bucket,
         scheduled_date: bucket === "scheduled" ? date : null,
+        ...(bucket === "scheduled" && endDate && endDate > date ? { end_date: endDate } : {}),
         start_time: time,
         kind,
       });
@@ -662,11 +761,15 @@ function AddQueueModal({ onClose, onSaved }: { onClose: () => void; onSaved: (ne
 
         {bucket === "scheduled" ? (
           <div className="grid grid-cols-2 gap-2 mb-3">
-            <label className="block">
-              <span className={labelCls}>วันที่</span>
-              <DateField value={date} onChange={setDate} className={fieldCls} aria-label="วันที่ลงคิว" />
-            </label>
-            <label className="block">
+            <div className="block">
+              <span className={labelCls}>วันเริ่มงาน</span>
+              <DateField value={date} onChange={setDate} className={fieldCls} aria-label="วันเริ่มงาน" />
+            </div>
+            <div className="block">
+              <span className={labelCls}>ถึงวันที่ (วันเสร็จงาน · ถ้าทำหลายวัน)</span>
+              <DateField value={endDate} onChange={setEndDate} min={date || undefined} className={fieldCls} aria-label="วันเสร็จงาน" />
+            </div>
+            <label className="block col-span-2">
               <span className={labelCls}>เวลา</span>
               <input type="time" step={60} value={time} onChange={(e) => setTime(e.target.value.slice(0, 5))}
                 className={`${fieldCls} tnum`} aria-label="เวลา" />

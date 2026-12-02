@@ -144,13 +144,13 @@ export default function Shell({ profile, children }: { profile: Profile; childre
     <div className="bgwrap">
       <div className="flex max-w-[1600px] mx-auto">
         {/* Desktop sidebar */}
-        <aside className="w-60 flex-shrink-0 p-4 sticky top-0 h-screen hidden md:block no-print">
+        <aside className="w-60 flex-shrink-0 p-4 sticky top-0 h-screen hidden lg:block no-print">
           <Sidebar />
         </aside>
 
         {/* Mobile drawer */}
         {open && (
-          <div className="md:hidden fixed inset-0 z-50 flex no-print">
+          <div className="lg:hidden fixed inset-0 z-50 flex no-print">
             <div className="absolute inset-0 scrim" onClick={() => setOpen(false)} />
             <div className="relative w-64 max-w-[80%] h-[100dvh] p-3">
               <Sidebar onNav={() => setOpen(false)} />
@@ -159,9 +159,9 @@ export default function Shell({ profile, children }: { profile: Profile; childre
         )}
 
         {/* Content */}
-        <main className="flex-1 min-w-0 p-4 md:pr-6">
+        <main className="flex-1 min-w-0 p-4 lg:pr-6">
           {/* mobile top bar */}
-          <div className="md:hidden flex items-center gap-2 mb-4 glass rounded-2xl px-3 py-2 no-print">
+          <div className="lg:hidden flex items-center gap-2 mb-4 glass rounded-2xl px-3 py-2 no-print">
             {/* ปุ่มเปิด drawer มือถือ: จุดแดงเล็กมุมบน-ขวาเมื่อมี overdue */}
             <div className="relative">
               <button aria-label="เปิดเมนู" onClick={() => setOpen(true)}

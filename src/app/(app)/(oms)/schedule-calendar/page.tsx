@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getProfile } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import ScheduleCalendarClient, { type CalItem } from "./ScheduleCalendarClient";
+import { rangeDays, rangeLabel, addDaysIso, RANGE_MAX_DAYS } from "@/lib/floor-queue/range.mjs";
 
 export const dynamic = "force-dynamic";
 
@@ -53,11 +54,13 @@ export default async function ScheduleCalendarPage({ searchParams }: { searchPar
 
   // จัดคิวงานพื้น (floor_queue_entries ที่ลงวันแล้ว) — bucket scheduled
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  //   คิวที่ทำหลายวัน (0176 end_date) อาจเริ่มก่อนเดือนนี้แล้วยาวเข้ามา → ดึงย้อนหลังเท่าช่วงยาวสุด แล้วคัดวันที่ตกในเดือนนี้เอง
+  //   select("*") — ห้ามเรียกชื่อ end_date ตรง ๆ (ฐานที่ยังไม่รัน 0176 จะพังทั้ง query → งานพื้นหายจากปฏิทิน)
   const { data: floors } = await (sb as any)
     .from("floor_queue_entries")
-    .select("id, customer_name, work_desc, duration_note, extra_note, scheduled_date, start_time, bucket, job:job_id(job_code, customer_name)")
+    .select("*, job:job_id(job_code, customer_name)")
     .eq("bucket", "scheduled")
-    .gte("scheduled_date", start)
+    .gte("scheduled_date", addDaysIso(start, -RANGE_MAX_DAYS))
     .lt("scheduled_date", nextStart);
 
   const items: CalItem[] = [];
@@ -82,17 +85,24 @@ export default async function ScheduleCalendarPage({ searchParams }: { searchPar
   for (const f of (floors ?? []) as Record<string, unknown>[]) {
     const job = f.job as { customer_name?: string } | null;
     const workDesc = String(f.work_desc || "").trim();
+    // ทำหลายวัน (0176) → ขึ้นชื่อซ้ำทุกวันในช่วง (เจ้าของ 1 ธ.ค.69 "ใส่ชื่อซ้ำ ๆ ลงปฏิทินตามวันเลย มันดูง่าย")
+    const days = rangeDays(f) as string[];
+    const span = rangeLabel(f) as string;   // "4 - 10 ธ.ค." · ทำวันเดียว = ""
+    days.forEach((day, i) => {
+    if (day < start || day >= nextStart) return;   // เฉพาะวันที่ตกในเดือนที่กำลังดู
+    const part = days.length > 1 ? `วันที่ ${i + 1}/${days.length}` : "";
     items.push({
-      id: `f${f.id}`,
+      id: `f${f.id}-${day}`,
       type: "floor",
-      date: String(f.scheduled_date),
+      date: day,
       time: normTime(f.start_time as string),
       title: (f.customer_name as string) || job?.customer_name || "-",
-      line2: workDesc || String(f.duration_note || "").trim(),   // ไปทำอะไร (สั้น ๆ)
-      sub: [workDesc, f.duration_note as string, f.extra_note as string].filter(Boolean).join(" · "),
+      line2: [workDesc || String(f.duration_note || "").trim(), part].filter(Boolean).join(" · "),   // ไปทำอะไร (สั้น ๆ) + วันที่เท่าไหร่ของช่วง
+      sub: [workDesc, span ? `ทำ ${span} (${part})` : "", f.duration_note as string, f.extra_note as string].filter(Boolean).join(" · "),
       done: false,
       // ?focus=<id คิว> → หน้าคิวงานพื้นเลื่อนไปหาลูกค้าคนนี้ ที่คิวล่าสุด (วันที่อนาคตที่สุด) เอง (เจ้าของ 16 พ.ย.69)
       href: `/floor-queue?focus=${f.id}`,
+    });
     });
   }
 

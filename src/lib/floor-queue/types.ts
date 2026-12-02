@@ -11,7 +11,8 @@ export type FloorQueueEntry = {
   work_desc: string;
   extra_note: string;
   duration_note: string;
-  scheduled_date: string | null; // ISO YYYY-MM-DD หรือ null (อยู่ในถัง)
+  scheduled_date: string | null; // ISO YYYY-MM-DD หรือ null (อยู่ในถัง) — วันเริ่มงาน
+  end_date?: string | null;      // (0176) วันเสร็จงาน · ว่าง = ทำวันเดียว · ยังไม่รัน migration = ไม่มีช่องนี้
   start_time: string;            // "HH:MM"
   status: FloorQueueStatus;
   bucket: FloorQueueBucket;
