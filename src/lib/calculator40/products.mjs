@@ -1949,7 +1949,9 @@ export const PRODUCTS = {
       E1: "material.indexOf('เมทัล')>=0?100:(material==='ดีไลท์'?100:(material==='โพลีตัน'?122:(material.indexOf('ชินโคร์')>=0?138:100)))",
       E2: 'Math.ceil((W*100)/E1)+1',                 // จำนวนแนวจันทัน/เพลท
       // ชินโคร์ไลท์ = ตร.ม. ที่ซื้อจริง เมื่อเลือกความยาวแผ่นคุ้มสุด (v20.1 บล็อก J) — แทน E7 เดิมที่ตรึงความยาวตามยื่น
-      SCL: "(function(){var R=Math.ceil(Wc/138),D=Math.max(Dc,1),PR=(material==='ชินโคร์ Prime 10มม'||material==='ชินโคร์ Grand 10มม');var best=1e15;[3,4,5,6].forEach(function(L){if(L*100<D)return;if(PR&&(L===4||L===5))return;var t=Math.max(1,Math.trunc(L*100/D));var s=Math.ceil(R/t)*1.38*L;if(s<best)best=s;});return best<1e15?best:R*1.38*Math.ceil(D/100);})()",
+      //   3 ธ.ค.69 (เจ้าของสั่งให้ตรงไฟล์): ยื่นเกิน 6 ม. ไฟล์ยังคิดเป็นแผ่น 6 ม. (J7 = CEILING(แถว ÷ MAX(1, INT(600÷ยื่น))) × 1.38 × 6 ไม่มีเงื่อนไขตัดทิ้ง)
+      //     → แผ่น 6 ม. ใช้ได้เสมอ (L<6 เท่านั้นที่ข้ามเมื่อสั้นกว่ายื่น) · เดิมเว็บข้ามแล้วไปคิด แถว × 1.38 × ยื่นปัดขึ้นเป็นเมตร (300×610 Prime 151,206 ≠ ไฟล์ 129,605) · ทุกทรง เพิง/จั่ว/เลื่อน
+      SCL: "(function(){var R=Math.ceil(Wc/138),D=Math.max(Dc,1),PR=(material==='ชินโคร์ Prime 10มม'||material==='ชินโคร์ Grand 10มม');var best=1e15;[3,4,5,6].forEach(function(L){if(L<6&&L*100<D)return;if(PR&&(L===4||L===5))return;var t=Math.max(1,Math.trunc(L*100/D));var s=Math.ceil(R/t)*1.38*L;if(s<best)best=s;});return best<1e15?best:R*1.38*Math.ceil(D/100);})()",
       // ② คำนวณ ตรงไฟล์ v1 (หลังคา_ตัด ⑦ แผงค่าหัก/ค่าคงที่ · คิดทุน หลังคา)
       // เวฟ 5: ยื่นเอียง = √(ยื่น² + ตก²) ตามใบตัด v1 E9 (เดิมใช้ องศา 7 ตายตัว → 201.5 แทน 200.8)
       //   "ตก" กรอกได้ (หลังคา_ตัด B8 = 18 ซม. ค่าตั้งต้นในไฟล์ · องศาที่ได้ ≈ 5.1°)
@@ -2118,7 +2120,7 @@ export const PRODUCTS = {
       E2: 'Math.round(Math.sqrt((Wc/2)*(Wc/2)+RIDGE*RIDGE)*10)/10',                          // เฉียง/ด้าน (จันทัน)
       E3: 'Math.ceil(Dc/E1)+1',                                                              // จำนวนแนวจันทัน/เพลท
       // ชินโคร์ไลท์ 2 ด้าน: แถว = 2×⌈ลึก/138⌉ · ช่วงปู = เฉียง (v20.1 บล็อก K) เลือกความยาวแผ่นคุ้มสุด
-      SCLG: "(function(){var R=2*Math.ceil(Dc/138),D=Math.max(E2,1),PR=(material==='ชินโคร์ Prime 10มม'||material==='ชินโคร์ Grand 10มม');var best=1e15;[3,4,5,6].forEach(function(L){if(L*100<D)return;if(PR&&(L===4||L===5))return;var t=Math.max(1,Math.trunc(L*100/D));var s=Math.ceil(R/t)*1.38*L;if(s<best)best=s;});return best<1e15?best:R*1.38*Math.ceil(D/100);})()",
+      SCLG: "(function(){var R=2*Math.ceil(Dc/138),D=Math.max(E2,1),PR=(material==='ชินโคร์ Prime 10มม'||material==='ชินโคร์ Grand 10มม');var best=1e15;[3,4,5,6].forEach(function(L){if(L<6&&L*100<D)return;if(PR&&(L===4||L===5))return;var t=Math.max(1,Math.trunc(L*100/D));var s=Math.ceil(R/t)*1.38*L;if(s<best)best=s;});return best<1e15?best:R*1.38*Math.ceil(D/100);})()",
       E5: 'E2<=300?3:(E2<=400?4:(E2<=500?5:6))',                                            // (เดิม) จำนวนแผ่นชินโคร์ตามเฉียง
       // ② ค่าจากใบตัด "หลังคาจั่วตรง"
       // เวฟ 5 (16 ก.ย.69) decisions ข้อ 5 "ค่าหักปลายจันทันเฉียง = 0" — จั่ว_ตัด #3 ใช้ "ยาว = เฉียง" เต็ม
@@ -2253,8 +2255,8 @@ export const PRODUCTS = {
       H6: 'FH<=300?3:(FH<=400?4:(FH<=500?5:6))',                                        // จำนวนแผ่นชินโคร์ ส่วนติดตาย (ชีต H6)
       J6: 'SH<=300?3:(SH<=400?4:(SH<=500?5:6))',
       // ชินโคร์ไลท์ เลือกความยาวแผ่นคุ้มสุด (v20.1 บล็อก N) แยกส่วนติดตาย/เลื่อน
-      SCLF: "(function(){if(!(FW>0))return 0;var R=Math.ceil(FW/138),D=Math.max(FH,1),PR=(material==='ชินโคร์ Prime 10มม'||material==='ชินโคร์ Grand 10มม');var best=1e15;[3,4,5,6].forEach(function(L){if(L*100<D)return;if(PR&&(L===4||L===5))return;var t=Math.max(1,Math.trunc(L*100/D));var s=Math.ceil(R/t)*1.38*L;if(s<best)best=s;});return best<1e15?best:R*1.38*Math.ceil(D/100);})()",
-      SCLS: "(function(){var R=Math.ceil(SW/138),D=Math.max(SH,1),PR=(material==='ชินโคร์ Prime 10มม'||material==='ชินโคร์ Grand 10มม');var best=1e15;[3,4,5,6].forEach(function(L){if(L*100<D)return;if(PR&&(L===4||L===5))return;var t=Math.max(1,Math.trunc(L*100/D));var s=Math.ceil(R/t)*1.38*L;if(s<best)best=s;});return best<1e15?best:R*1.38*Math.ceil(D/100);})()",                                            // จำนวนแผ่นชินโคร์ ส่วนเลื่อน (ชีต J6 — เดิมตรึง 3)
+      SCLF: "(function(){if(!(FW>0))return 0;var R=Math.ceil(FW/138),D=Math.max(FH,1),PR=(material==='ชินโคร์ Prime 10มม'||material==='ชินโคร์ Grand 10มม');var best=1e15;[3,4,5,6].forEach(function(L){if(L<6&&L*100<D)return;if(PR&&(L===4||L===5))return;var t=Math.max(1,Math.trunc(L*100/D));var s=Math.ceil(R/t)*1.38*L;if(s<best)best=s;});return best<1e15?best:R*1.38*Math.ceil(D/100);})()",
+      SCLS: "(function(){var R=Math.ceil(SW/138),D=Math.max(SH,1),PR=(material==='ชินโคร์ Prime 10มม'||material==='ชินโคร์ Grand 10มม');var best=1e15;[3,4,5,6].forEach(function(L){if(L<6&&L*100<D)return;if(PR&&(L===4||L===5))return;var t=Math.max(1,Math.trunc(L*100/D));var s=Math.ceil(R/t)*1.38*L;if(s<best)best=s;});return best<1e15?best:R*1.38*Math.ceil(D/100);})()",                                            // จำนวนแผ่นชินโคร์ ส่วนเลื่อน (ชีต J6 — เดิมตรึง 3)
       fJ: 'FW>0?Math.ceil(FW/E1)+1:0',                                                            // แนวจันทัน ติดตาย (ชีต H2)
       sJ: 'Math.ceil(SW/E1)+1',                                                             // แนวจันทัน เลื่อน (ชีต J2 — เดิมตรึง ⌈150/100⌉+1)
       BATP: "spec.batten==='แปคู่'?395:770",                                                // ราคาแป/เส้น (ชีต F5/F6 · เวฟ 5: แปคู่ 393 → 395 = ราคาสี!D196)
