@@ -151,10 +151,12 @@ console.log("\n═══ ⑥ กฎที่ต้องไม่พัง ═�
   const push = computeCost(PB, PRODUCTS.gate, { w: 350, h: 180, p: 1, form: "ตั้ง", material: "1x1.6", color: "white", colorKey: "white", spec: { drive: "มือผลัก (ไม่มีมอเตอร์)" }, addons: {} });
   const moto = computeCost(PB, PRODUCTS.gate, { w: 350, h: 180, p: 1, form: "ตั้ง", material: "1x1.6", color: "white", colorKey: "white", spec: {}, addons: {} });
   // v20.1 (3 ก.ย.69): ชีตราคาออโต้ มอเตอร์ประตูรั้ว = 10,000 (เว็บเคยค้าง 16,000)
-  ok("มือผลัก = ตัดมอเตอร์ 10,000", Math.round(moto.cost.total - push.cost.total) === 10000, String(Math.round(moto.cost.total - push.cost.total)));
+  // 26 พ.ย.69 (ไฟล์ #42): มีมอเตอร์ = รีโมทแถม 1 ตัว (ทุน 500) ติดมาด้วย → มือผลักตัดทั้งมอเตอร์ 10,000 + รีโมท 500
+  ok("มือผลัก = ตัดมอเตอร์ 10,000 + รีโมทแถม 500", Math.round(moto.cost.total - push.cost.total) === 10500, String(Math.round(moto.cost.total - push.cost.total)));
   // รีโมท 2 ตัว = +1,000
   const rem = computeCost(PB, PRODUCTS.gate, { w: 350, h: 180, p: 1, form: "ตั้ง", material: "1x1.6", color: "white", colorKey: "white", spec: { gremote: "2" }, addons: {} });
-  ok("รีโมท 2 ตัว = +1,000 (ของใหม่ ตามไฟล์ ⑤)", Math.round(rem.cost.total - moto.cost.total) === 1000, String(Math.round(rem.cost.total - moto.cost.total)));
+  // ตั้งต้น 1 ตัว (แถม) → 2 ตัว = ทุนเพิ่ม 500 · ขายเพิ่ม 1,000 ฟิก (ตัวที่ 2 ขึ้นไป)
+  ok("รีโมท 2 ตัว = ทุน +500 · ขาย +1,000 (แถมตัวแรก)", Math.round(rem.cost.total - moto.cost.total) === 500 && Math.round(rem.sell.withInstall - moto.sell.withInstall) === 1000, Math.round(rem.cost.total - moto.cost.total) + " / " + Math.round(rem.sell.withInstall - moto.sell.withInstall));
 }
 
 // ── ⑦ ของสั่งตามงาน ต้องขึ้นเขียว "ไม่สต็อก สั่งใหม่" ไม่ใช่เทา "ไม่มีรหัส" (เจ้าของสั่ง 26 ส.ค.69) ──

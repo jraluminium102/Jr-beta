@@ -658,7 +658,11 @@ export default function RoomComposer({
   // ชนิดกระจกหลังคา (26 พ.ย.69) — มีผลเฉพาะวัสดุมุงกระจก · ว่าง = กระจกมาตรฐานของวัสดุมุง · ส่งเข้าเอนจินทาง spec.roofglass
   const [roofGlass, setRoofGlass] = useState<string>(ini.roofGlass ?? "");
   const roofSpec = roofGlass ? { roofglass: roofGlass } : {};
-  const roofMatLabel = roofMaterialLabel(roofMaterial, roofSpec) as string;
+  // สีวัสดุมุง (2 ธ.ค.69) — ตอนนี้มีผลราคาเฉพาะ ไวนิล: สีเทา/สีน้ำตาล = แผ่น 34.2 ซม. × 6 ม. คนละราคากับไวนิลขาว (ไฟล์ถอดทุน 26 พ.ย.69)
+  //   ว่าง/ห้องเก่าที่ไม่ได้เก็บ = สีขาว (ราคาเท่าเดิม)
+  const [roofSheetColor, setRoofSheetColor] = useState<string>(ini.roofSheetColor ?? "");
+  const roofVinylColored = roofMaterial === "ไวนิล" && /เทา|น้ำตาล/.test(roofSheetColor);
+  const roofMatLabel = (roofMaterialLabel(roofMaterial, roofSpec) as string) + (roofVinylColored ? " " + roofSheetColor : "");
   const [roofSegs, setRoofSegs] = useState<{ w: string; l: string }[]>(() => (Array.isArray(ini.roofSegs) ? ini.roofSegs : []));
   const [roofAddons, setRoofAddons] = useState<Record<string, any>>(() => ini.roofAddons || {});
   // product ของทรงที่เลือก (roof/roof_gable/roof_slide มีอยู่ครบใน products.mjs)
@@ -754,7 +758,7 @@ export default function RoomComposer({
     // เลื่อน (roof_slide) จำนวนบานเริ่ม 2 · อื่น ๆ 1
     const pnl = prod.defaults?.p ?? 1;
     const rOpt: any = {
-      w: w * 100, h: l * 100, p: pnl, form: prod.defForm, material: roofMaterial, spec: roofSpec, profitPct, installProfitPct: profitPct, addons: roofAddons,
+      w: w * 100, h: l * 100, p: pnl, form: prod.defForm, material: roofMaterial, sheetColor: roofVinylColored ? roofSheetColor : "", spec: roofSpec, profitPct, installProfitPct: profitPct, addons: roofAddons,
       ...(profitOpt && profitOpt.manual ? { profitManual: true, profitMat: profitOpt.mat ?? profitPct, profitProd: profitOpt.prod ?? profitPct, profitInst: profitOpt.inst ?? profitPct, installProfitPct: profitOpt.inst ?? profitPct } : {}),
     };
     // ม่านซิปบนหลังคา (Skylight) — คิดจากรุ่นม่านซิปจริง ส่งเข้า opt.roofZipR4 (แบบ mosquito)
@@ -766,13 +770,13 @@ export default function RoomComposer({
     if (roofIsAwning) roofSegs.forEach((sg) => {
       const sw = (Number(sg.w) || 0) * 100, sh = (Number(sg.l) || 0) * 100;
       if (!(sw > 0 && sh > 0)) return;
-      const sr: any = computeCost(pb, prod, { w: sw, h: sh, p: 1, form: prod.defForm, material: roofMaterial, spec: roofSpec, profitPct, installProfitPct: profitPct, addons: {},
+      const sr: any = computeCost(pb, prod, { w: sw, h: sh, p: 1, form: prod.defForm, material: roofMaterial, sheetColor: roofVinylColored ? roofSheetColor : "", spec: roofSpec, profitPct, installProfitPct: profitPct, addons: {},
         ...(profitOpt && profitOpt.manual ? { profitManual: true, profitMat: profitOpt.mat ?? profitPct, profitProd: profitOpt.prod ?? profitPct, profitInst: profitOpt.inst ?? profitPct, installProfitPct: profitOpt.inst ?? profitPct } : {}) });
       t += sr.sell.withInstall; tm += sellOf(sr, "mfg");
     });
     return { all: t, mfg: tm };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roofOn, roofShapeId, roofW, roofL, roofMaterial, roofGlass, roofSegs, roofAddons, pb, profitPct, profitKey]);
+  }, [roofOn, roofShapeId, roofW, roofL, roofMaterial, roofGlass, roofSheetColor, roofSegs, roofAddons, pb, profitPct, profitKey]);
   const roofTotalAll = roofTotals.all, roofTotalMfg = roofTotals.mfg;
   const roofTotal = isMfg ? roofTotalMfg : roofTotalAll;
 
@@ -857,12 +861,12 @@ export default function RoomComposer({
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sides, roofOn, roofShapeId, roofMaterial, roofGlass, roofAddons]);
+  }, [sides, roofOn, roofShapeId, roofMaterial, roofGlass, roofSheetColor, roofAddons]);
 
   // สแนป state ทั้งห้อง (0093) — parent เก็บเป็น "สูตร" ในใบเสนอ · โหลดกลับผ่าน prop initial
   const savedState = {
     sides, sideColorOvr,
-    roofOn, roofShapeId, roofW, roofL, roofMaterial, ...(roofGlass ? { roofGlass } : {}), roofSegs, roofAddons,
+    roofOn, roofShapeId, roofW, roofL, roofMaterial, ...(roofGlass ? { roofGlass } : {}), ...(roofVinylColored ? { roofSheetColor } : {}), roofSegs, roofAddons,
     ceilOn, ceilType, ceilW, ceilL, ceilInsul, ceilPos, ceilDir,
     floorOn, floorMat, floorW, floorL, floorRate, floorDisc,
     ...(floorMat === "wpc" ? { floorModel, floorH, floorEdgeW, floorEdgeL } : {}),
@@ -1286,6 +1290,16 @@ export default function RoomComposer({
                     {(roofMaterialOptions(roofProd.materials || []) as string[]).map((m: string) => <option key={m} value={m}>{(ROOF_GLASS_MATERIAL_LABELS as Record<string, string>)[m] ?? m}</option>)}
                   </select>
                 </label>
+                {/* ไวนิล: เลือกสีแผ่น — สีเทา/สีน้ำตาล เป็นแผ่นคนละขนาด/ราคากับสีขาว (ไฟล์ถอดทุน 26 พ.ย.69) */}
+                {roofMaterial === "ไวนิล" && (
+                  <label className="block">
+                    <span className="text-xs font-medium text-ink-3">สีไวนิล</span>
+                    <select value={roofVinylColored ? roofSheetColor : "สีขาว"} onChange={(e) => setRoofSheetColor(e.target.value)}
+                      className="w-full min-h-[40px] glass-soft rounded-lg px-2 py-1.5 mt-1 outline-none text-sm">
+                      {["สีขาว", "สีเทา", "สีน้ำตาล"].map((c) => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                  </label>
+                )}
                 {/* หลังคากระจก → เลือกชนิดกระจกลามิเนตได้ (ลิสต์เดียวกับประตู/หน้าต่าง เอาเฉพาะลามิเนต) · ไม่เลือก = กระจกมาตรฐาน ราคาเดิม */}
                 {isRoofGlassMaterial(roofMaterial) && (
                   <div className="block">

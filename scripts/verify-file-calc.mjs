@@ -42,7 +42,7 @@ for (const c of FX.cases) {
     chk(tag, "ขายผลิตอย่างเดียว B31", r.sell.mfgOnly, x.B31); chk(tag, "ขายผลิต+ติดตั้ง B32", r.sell.withInstall, x.B32);
   } else if (c.kind === "solid") {
     const [ck, bake] = COLOR[i.color];
-    const material = i.kind === "คอมโพสิต" ? "คอมโพสิต " + i.thick : i.kind === "แผ่นอลูเรียบ" ? "แผ่นอลูเรียบ 3 มม." : i.kind;
+    const material = i.kind === "คอมโพสิต" ? "คอมโพสิต " + i.thick : (i.kind === "แผ่นอลูเรียบ" || i.kind === "โซลิดชีท (อลูแผ่น)") ? "โซลิดชีท (อลูแผ่น) 3 มม." : i.kind;
     const r = C("alu_solid", { w: i.w, h: i.h, p: i.n, material, colorKey: ck, color: bake, spec: { corrDeg: String(i.deg), gridM: String(i.gridM), gridColor: i.gridColor } });
     const tag = `${c.id} ${material} ${i.w}×${i.h}×${i.n} ${i.color} มุม ${i.deg}° คาด ${i.gridM} ม. ${i.gridColor}`;
     // ลูกฟูกเล็ก = เส้น JR01994 คิดตามน้ำหนัก × เรตต่อโล (ระบบเดิมของเว็บ · เจ้าของเคาะ 14 พ.ย.69) → จำนวนเส้นต้องเท่าชีต แต่ราคา/ทุน/ขาย ไม่เทียบกับชีต
@@ -54,12 +54,13 @@ for (const c of FX.cases) {
       if (ck !== "aztec") chk(tag, "ราคาลูกฟูกเล็ก = บานโซลิด", price(r, /^ลูกฟูก/), price(bs, /^ลูกฟูก/));
       smallN++;
     } else if (x.B17 > 0) chk(tag, "ราคาลูกฟูก D17", price(r, /^ลูกฟูก/), x.D17);
-    chk(tag, "คอมโพสิต B18", qty(r, /^แผ่นคอมโพสิต/), x.B18); chk(tag, "อลูเรียบ B19", qty(r, /^แผ่นอลูเรียบ/), x.B19);
-    chk(tag, "กก.อบ B20", qty(r, /^ค่าอบสีแผ่น/), x.B20); if (x.B20 > 0) chk(tag, "เรตอบ D20", price(r, /^ค่าอบสีแผ่น/), x.D20);
+    chk(tag, "คอมโพสิต B18", qty(r, /^แผ่นคอมโพสิต/), x.B18); chk(tag, "โซลิดชีท B19", qty(r, /^โซลิดชีท/), x.B19);
+    chk(tag, "กก.อบ B20", qty(r, /^ค่าอบสีโซลิดชีท/), x.B20); if (x.B20 > 0) chk(tag, "เรตอบ D20", price(r, /^ค่าอบสีโซลิดชีท/), x.D20);
+    chk(tag, "ค่าแรงผลิตไส้ E25", (r.lines || []).filter((l) => /^ค่าแรงผลิตไส้/.test(l.name || "")).reduce((s, l) => s + (Number(l.amount) || 0), 0), x.E25);
     if (!small) chk(tag, "เปิดตู้อบ B21", r.cost.openOven > 0 ? 1 : 0, x.B21);
     chk(tag, "เส้นคาด B22", qty(r, /^เส้นคาด/), x.B22); if (x.B22 > 0) chk(tag, "ราคาเส้นคาด D22", price(r, /^เส้นคาด/), x.D22);
     if (!small) { chk(tag, "ทุนรวม E24", r.cost.total, x.E24); chk(tag, "ขายรวม B31", r.sell.withInstall, x.B31); chk(tag, "ขายไส้+ขายเส้นคาด B29+B30", r.sell.beforeLabor, x.B29 + x.B30); }
-    else chk(tag, "ขายเส้นคาด+ค่าแปะ B30", r.sell.withInstall - Math.ceil((r.cost.total - x.B28) * 2 / 100 - 1e-9) * 100, x.B30);
+    else chk(tag, "ทุนเส้นคาด+ค่าแปะ B28", (r.lines || []).filter((l) => /^เส้นคาด|^ค่าแปะ/.test(l.name || "")).reduce((s, l) => s + (Number(l.amount) || 0), 0), x.B28);
   } else if (c.kind === "fixed") {
     // ปิดเรตแบรนด์ = ราคาเส้นตามไฟล์ (กล่อง 1,240 · 9014 380) → ทุนต้องเท่า D20 เป๊ะ
     const r = C("fixed", { w: i.w, h: i.h, p: i.n, form: "กระจกล้วน", glassType: "เขียว 6มม." }, { ...PB, ALU_BRAND_ON: false });
@@ -70,9 +71,9 @@ for (const c of FX.cases) {
     const two = C("bansolid", { w: i.w, h: i.h, p: i.n, form: "มีธรณี", spec: { solidLayer: "โซลิด 2 ชั้น" } });
     const r = C("bansolid", { w: i.w, h: i.h, p: i.n, form: "มีธรณี", spec: { solidLayer: i.model === "โซลิด 1" ? "โซลิด 1 ชั้น" : "โซลิด 2 ชั้น" } });
     const tag = `${c.id} บานโซลิด ${i.w}×${i.h}×${i.n} ${i.model}`;
-    chk(tag, "ค่าแรงผลิต D36", r.labor.prod, x.D36, 0.011);
-    // ค่าติดตั้งตามไฟล์ (เจ้าของเคาะ 14 พ.ย.69): D37 = (2,100 + 65.625 × ตร.ม.) × ตัวคูณรุ่น
-    chk(tag, "ค่าติดตั้ง D37", r.labor.install, x.D37, 0.011);
+    // 16 พ.ย.69 (ไฟล์ #27): ผลิต (16 ชม. + 0.832/ตร.ม.) × 1.5 คน · ติดตั้ง (7 ชม. + 0.23/ตร.ม.) × 2 คน · โซลิด1 × 0.75 ทั้งคู่ (D44/D45)
+    chk(tag, "ค่าแรงผลิต D44", r.labor.prod, x.D44, 0.011);
+    chk(tag, "ค่าติดตั้ง D45", r.labor.install, x.D45, 0.011);
     chk(tag, "ค่าติดตั้ง ตัวคูณรุ่น", r.labor.install, two.labor.install * (i.model === "โซลิด 1" ? 0.75 : 1), 0.011);
   }
 }

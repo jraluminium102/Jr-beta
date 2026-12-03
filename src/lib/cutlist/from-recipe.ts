@@ -5,7 +5,7 @@
  *
  * ขยายรุ่น: เพิ่ม case ใน switch ให้ตรง spec_id ใน products.ts (พอร์ตจาก Excel "ตัดประกอบ")
  */
-import { CUT_SPEC_BY_ID, GATE_BOX_FROM_CALC } from "./products.ts";
+import { CUT_SPEC_BY_ID, GATE_BOX_FROM_CALC, VINYL_COLORED_SHEET } from "./products.ts";
 import type { CutInput } from "./engine.ts";
 import { calcColorToStock } from "./stock-match.ts";
 // ค่าตั้งต้นรายด้านของหลังคาหลายด้าน — ดึงจากฝั่งคิดราคา แหล่งเดียว ห้ามพิมพ์ซ้ำสองที่
@@ -30,6 +30,10 @@ const glassMm = (s: unknown): number => {
 //   ⚠ /api/cutlists (สร้างใบตัดจริง → หักสต็อก) ห้ามส่ง rawCompare → กันสาดจะตกไป skipped ให้ช่างกรอกเอง
 //   (โมเดลราคา↔ใบตัดกันสาดยังคนละแบบ + หลังคาหลายช่วง roofSegs ยังไม่ถูกอ่าน → auto-seed = ตัดสต็อกผิดเงียบ)
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
+/** ไวนิล: สีวัสดุมุง เทา/น้ำตาล = แผ่นคนละขนาดกับไวนิลขาว (34.2 ซม. × 6 ม. · ไฟล์ 26 พ.ย.69) → ชนิดแผ่นใบตัดคนละตัว */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const vinylSheetOf = (recipe: any): string => (/เทา|น้ำตาล/.test(String(recipe?.sheetColor ?? "")) ? VINYL_COLORED_SHEET : "ไวนิล");
+
 export function cutInputFromRecipe(recipe: any, opts?: { rawCompare?: boolean }): RecipeCutMap | null {
   if (!recipe || recipe.kind !== "std") return null; // room (G6) แตกเป็นบานย่อยจาก recipe รวมไม่ได้ — เฟสถัดไป
   const W = Number(recipe.w) || 0;
@@ -231,7 +235,7 @@ export function cutInputFromRecipe(recipe: any, opts?: { rawCompare?: boolean })
       const sheet = mat.startsWith("เมทัล") ? "เมทัลชีท"
         : mat === "ชินโคร์ Sup" ? "ชินโคร์ Sup"
         : mat.startsWith("ชินโคร์") ? "ชินโคร์ HC"
-        : (mat === "ไวนิล" || mat === "ดีไลท์" || mat === "โพลีตัน") ? mat
+        : mat === "ไวนิล" ? vinylSheetOf(recipe) : (mat === "ดีไลท์" || mat === "โพลีตัน") ? mat
         : "ไวนิล";   // กระจก/อื่นๆ ยังไม่มีชนิดแผ่นในใบตัด → ไวนิล (ช่างปรับเอง)
       m = { spec_id: "awning", input: {
         W, H: 0, N: 1, P: H, drop: Number(sp.roofdrop) > 0 ? Number(sp.roofdrop) : 18,
@@ -251,7 +255,7 @@ export function cutInputFromRecipe(recipe: any, opts?: { rawCompare?: boolean })
       const sheet = mat.startsWith("เมทัล") ? "เมทัลชีท"
         : mat === "ชินโคร์ Sup" ? "ชินโคร์ Sup"
         : mat.startsWith("ชินโคร์") ? "ชินโคร์ HC"
-        : (mat === "ไวนิล" || mat === "ดีไลท์" || mat === "โพลีตัน") ? mat
+        : mat === "ไวนิล" ? vinylSheetOf(recipe) : (mat === "ดีไลท์" || mat === "โพลีตัน") ? mat
         : "ไวนิล";   // กระจก/อื่นๆ ยังไม่มีชนิดแผ่นในใบตัด → ไวนิล (ช่างปรับเอง)
       const ridge = Number(sp.ridge);
       m = { spec_id: "gable_straight", input: {
@@ -297,7 +301,7 @@ export function cutInputFromRecipe(recipe: any, opts?: { rawCompare?: boolean })
       const sheet = mat.startsWith("เมทัล") ? "เมทัลชีท"
         : mat === "ชินโคร์ Sup" ? "ชินโคร์ Sup"
         : mat.startsWith("ชินโคร์") ? "ชินโคร์ HC"
-        : (mat === "ไวนิล" || mat === "ดีไลท์" || mat === "โพลีตัน") ? mat
+        : mat === "ไวนิล" ? vinylSheetOf(recipe) : (mat === "ดีไลท์" || mat === "โพลีตัน") ? mat
         : "ไวนิล";
       const nOr = (k: string, d: number) => { const v = Number(sp[k]); return Number.isFinite(v) && v > 0 ? v : d; };
       m = { spec_id: "glasshouse", input: {
@@ -320,7 +324,7 @@ export function cutInputFromRecipe(recipe: any, opts?: { rawCompare?: boolean })
       const sheet = mat.startsWith("เมทัล") ? "เมทัลชีท"
         : mat === "ชินโคร์ Sup" ? "ชินโคร์ Sup"
         : mat.startsWith("ชินโคร์") ? "ชินโคร์ HC"
-        : (mat === "ไวนิล" || mat === "ดีไลท์" || mat === "โพลีตัน") ? mat
+        : mat === "ไวนิล" ? vinylSheetOf(recipe) : (mat === "ดีไลท์" || mat === "โพลีตัน") ? mat
         : "ไวนิล";
       const nOr = (k: string, d: number) => { const v = Number(sp[k]); return Number.isFinite(v) ? v : d; };
       const isGable = recipe.prodId === "gable_multi";

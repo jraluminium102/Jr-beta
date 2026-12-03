@@ -19,7 +19,7 @@
  */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { computeCutList, type CutInput } from "../cutlist/engine.ts";
-import { CUT_SPEC_BY_ID } from "../cutlist/products.ts";
+import { CUT_SPEC_BY_ID, VINYL_COLORED_SHEET } from "../cutlist/products.ts";
 
 /** รุ่นที่ "เส้นอลู" คิดจากใบตัดแล้ว — เปิดทีละรุ่น */
 export const ALU_FROM_CUTLIST: Record<string, string> = {
@@ -263,6 +263,8 @@ export function cutRoofConsumLines(
   } catch { return null; }
 
   const sheetKey = sheetOfMaterial(inp.material);
+  // ไวนิล เทา/น้ำตาล (ไฟล์ 26 พ.ย.69): ใบตัดนับแถบด้วยหน้ากว้าง 34.2 แล้ว (cutInput.sheet) · แผ่นยาว 6 ม. · ราคาแผ่น 2,340 · ฝาครอบ 360
+  const vinylColored = inp.material === "ไวนิล" && String((inp.cutInput as Record<string, unknown>)?.sheet ?? "") === VINYL_COLORED_SHEET;
   const sheetW = MH_W[sheetKey] ?? 25;
   // วัสดุที่ใบตัดไม่มีชนิดแผ่นให้ (กระจก) → sheetOfMaterial ตกไปเป็นไวนิล ทั้งที่ไม่ใช่ไวนิลจริง
   const noSheetType = sheetKey !== inp.material;
@@ -293,7 +295,7 @@ export function cutRoofConsumLines(
     const nm = String(r.name);
 
     if (/^แผ่นหลังคา/.test(nm)) {
-      const price = inp.rm[inp.material];
+      const price = vinylColored ? inp.rm["ไวนิล สี"] : inp.rm[inp.material];
       if (!price) continue;
       // ⚠ วัสดุที่ใบตัด "ไม่มีชนิดแผ่น" (กระจก) จะตกไปใช้เรขาคณิตของไวนิล (แผ่นกว้าง 25 ซม.)
       //   ถ้าเอาจำนวนแผ่นนั้นมาคูณกลับเป็น ตร.ม. จะเกินจริง 37-96% → กระจกคิดจากพื้นที่หลังคาตรง ๆ
@@ -309,12 +311,14 @@ export function cutRoofConsumLines(
       // ⚠ ไวนิลขายเป็นแผ่นยาว 7 ม. เอามาตัดแบ่งเอง (เจ้าของยืนยัน 27 ส.ค.69)
       //   ใบตัดนับเป็น "แถบ" (ยาวเท่าจันทัน) → ต้องหารว่า 1 แผ่นตัดได้กี่แถบ ก่อนคิดเงิน
       //   คิดแยกต่อด้าน เหมือนที่ชีตถอดทุนคิดแยกต่อช่วง (แถบยาวไม่เท่ากันข้ามด้าน เอามารวมแผ่นเดียวไม่ได้)
-      const n = price.u === "แผ่น" ? Math.ceil(r.qty / Math.max(1, Math.trunc(SHEET_LEN_CM / r.len)))
+      const n = price.u === "แผ่น" ? Math.ceil(r.qty / Math.max(1, Math.trunc((vinylColored ? 600 : SHEET_LEN_CM) / r.len)))
         : price.u === "ม." ? (r.qty * r.len) / 100
         : (r.qty * (sheetW / 100) * (r.len / 100));
-      bump(sideTag(`แผ่น${inp.material === "ไวนิล" ? "ไวนิล" : inp.material}`), price.p, `ROOFMAT.${inp.material}`, price.u, n, undefined, BUF);
+      bump(sideTag(`แผ่น${vinylColored ? "ไวนิล เทา/น้ำตาล" : inp.material === "ไวนิล" ? "ไวนิล" : inp.material}`), price.p, `ROOFMAT.${vinylColored ? "ไวนิล สี" : inp.material}`, price.u, n, undefined, BUF);
       // ฝาครอบไวนิล เดินคู่แผ่นไวนิลเสมอ (เหมือนหลังคาเดี่ยว)
-      if (inp.material === "ไวนิล" && inp.rm["ฝาครอบไวนิล"]) {
+      if (vinylColored && inp.rm["ฝาครอบไวนิล สี"]) {
+        bump(sideTag("ฝาครอบไวนิล เทา/น้ำตาล"), inp.rm["ฝาครอบไวนิล สี"].p, "ROOFMAT.ฝาครอบไวนิล สี", inp.rm["ฝาครอบไวนิล สี"].u, n);
+      } else if (inp.material === "ไวนิล" && inp.rm["ฝาครอบไวนิล"]) {
         bump(sideTag("ฝาครอบไวนิล"), inp.rm["ฝาครอบไวนิล"].p, "ROOFMAT.ฝาครอบไวนิล", inp.rm["ฝาครอบไวนิล"].u, n);   // 18 ก.ย.69 ไฟล์: ฝาครอบ 1 เส้น/แผ่นไวนิล (= จำนวนแผ่น ไม่ใช่จำนวนแถบ)   // เดินคู่แผ่นไวนิลเสมอ
       }
       continue;

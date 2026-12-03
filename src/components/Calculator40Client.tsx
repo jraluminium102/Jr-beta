@@ -596,7 +596,7 @@ export default function Calculator40Client({ customers = [], priceOverride, line
       if (ALU_FROM_CUTLIST[prod.id]) {
         const map = cutInputFromRecipe({
           kind: "std", prodId: prod.id, w: wCm, h: hCm, p: pCount, form: formVal,
-          spec: specForCalc, material, color,
+          spec: specForCalc, material, color, sheetColor,   // สีวัสดุมุง → ไวนิล เทา/น้ำตาล ใช้แผ่นคนละขนาด (26 พ.ย.69)
         }, { rawCompare: true });
         if (map) {
           const ci = map.input as Record<string, unknown>;

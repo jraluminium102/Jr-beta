@@ -1575,6 +1575,8 @@ const ROOF_SHEET: Record<string, { max: number; w: number }> = {
   // v1 + decisions ข้อ 5: ระยะจันทันไวนิล = 100 (ไฟล์ทั้งคิดทุน E1 และใบตัด F45 · ไฟล์ตัดเดิมก็ 100)
   //   เดิมเว็บ 75 มาจากที่เจ้าของเคาะ 27 ส.ค.69 — v1 สั่งยึดไฟล์ จึงกลับเป็น 100
   "ไวนิล": { max: 100, w: 25 }, "ดีไลท์": { max: 100, w: 100 }, "เมทัลชีท": { max: 100, w: 34 },
+  // ไวนิล เทา/น้ำตาล (ไฟล์ 26 พ.ย.69): หน้ากว้าง 34.2 ซม. (ขาว 25) · ระยะจันทัน ≤100 เท่าขาว · แผ่นยาว 6 ม. · ยังไม่มีรหัสสโตร์ (รอรหัสสินค้า)
+  "ไวนิล เทา/น้ำตาล": { max: 100, w: 34.2 },
   "โพลีตัน": { max: 122, w: 122 }, "ชินโคร์ HC": { max: 138, w: 138 }, "ชินโคร์ Sup": { max: 138, w: 138 },
   // ── เพิ่ม 12 ชนิดที่คิดราคามีแต่ใบตัดยังไม่รู้จัก (เจ้าของให้ตัวเลข 2 ก.ย.69) ──
   //   เจ้าของยืนยัน: "ระยะจันทัน คือระยะกว้าง 138ซม. กับ กว้าง 100 ซม." → max = w (จันทันวางตามแนวรอยต่อแผ่น)
@@ -1586,8 +1588,11 @@ const ROOF_SHEET: Record<string, { max: number; w: number }> = {
   //   (แทน 8 แบบเดิม PVC/เหล็ก-EPS/ฟอยล์-PU/เหล็ก-PU × 1"/2" ที่ไฟล์ใหม่ไม่มีแล้ว)
   'เมทัลชีท EPS 2 นิ้ว เหล็ก': { max: 100, w: 34 }, 'เมทัลชีท EPS 2 นิ้ว PVC': { max: 100, w: 34 }, 'เมทัลชีท EPS 1 นิ้ว PVC': { max: 100, w: 34 },
 };
+/** ชื่อชนิดแผ่นของไวนิลสี (เทา/น้ำตาล) — from-recipe + alu-from-cutlist ใช้ชื่อนี้ */
+export const VINYL_COLORED_SHEET = "ไวนิล เทา/น้ำตาล";
+const isVinyl = (o: CutInput) => o.sheet === "ไวนิล" || o.sheet === VINYL_COLORED_SHEET;
 const SHEET_TYPES = [
-  "ไวนิล", "ดีไลท์", "เมทัลชีท", "โพลีตัน", "ชินโคร์ HC", "ชินโคร์ Sup",
+  "ไวนิล", "ไวนิล เทา/น้ำตาล", "ดีไลท์", "เมทัลชีท", "โพลีตัน", "ชินโคร์ HC", "ชินโคร์ Sup",
   "ชินโคร์ Shade 4มม", "ชินโคร์ Prime 10มม",
   'เมทัลชีท EPS 2 นิ้ว เหล็ก', 'เมทัลชีท EPS 2 นิ้ว PVC', 'เมทัลชีท EPS 1 นิ้ว PVC',
 ];
@@ -1637,7 +1642,7 @@ export const AWNING: CutSpec = {
     { name: "รางน้ำอลู", code: "-", len: (o) => o.W, qty: (o) => (o.roofEnd === "รางน้ำ" ? ceil(o.W / 600) : 0) },
     { name: "แผ่นหลังคา", code: "-", len: (o) => r1(aRake(o) - 3), qty: (o) => ceil(o.W / sW(o)), note: "ระยะตก − 3" },
     { name: 'กล่องปิดปลาย 1"×4"', code: boxCode("1×4"), len: (o) => o.W - 0.3, qty: (o) => (o.roofEnd === "ปิดปลาย" ? 1 : 0), note: "เฉพาะปิดปลาย · ⏳ คิดราคายังไม่มีบรรทัดนี้" },
-    { name: "ฝาครอบ", code: "-", len: (o) => r1(aRake(o) - 3), qty: (o) => (o.sheet === "ไวนิล" || o.sheet === "โพลีตัน" ? ceil(o.W / sW(o)) : 0), note: "ยาวเท่าแผ่นหลังคา · เฉพาะไวนิล/โพลีตัน" },
+    { name: "ฝาครอบ", code: "-", len: (o) => r1(aRake(o) - 3), qty: (o) => (isVinyl(o) || o.sheet === "โพลีตัน" ? ceil(o.W / sW(o)) : 0), note: "ยาวเท่าแผ่นหลังคา · เฉพาะไวนิล/โพลีตัน" },
   ],
 };
 
@@ -1733,8 +1738,8 @@ export const AWNING_L: CutSpec = {
     { name: "กล่องเหล็ก 1×1 B", code: "-", len: (o) => (lIsL(o) ? lRaftB(o) : 0), qty: lTotB },
     { name: "กล่องครอบเพลท 1.6×4 A", code: boxCode("1.6×4"), len: (o) => r1(lRaftA(o) / 3), qty: lTotA, note: "⏳ ไฟล์ยังไม่ใส่ค่าหัก (B93=0)" },
     { name: "กล่องครอบเพลท 1.6×4 B", code: boxCode("1.6×4"), len: (o) => (lIsL(o) ? r1(lRaftB(o) / 3) : 0), qty: lTotB },
-    { name: "ฝาครอบ A (ไวนิล/โพลี)", code: "-", len: lRaftA, qty: (o) => (o.sheet === "ไวนิล" ? ceil((o.LA ?? 0) / sW(o)) : o.sheet === "โพลีตัน" ? lTotA(o) : 0) },
-    { name: "ฝาครอบ B", code: "-", len: (o) => (lIsL(o) ? lRaftB(o) : 0), qty: (o) => (!lIsL(o) ? 0 : o.sheet === "ไวนิล" ? ceil((o.LB ?? 0) / sW(o)) : o.sheet === "โพลีตัน" ? lTotB(o) : 0) },
+    { name: "ฝาครอบ A (ไวนิล/โพลี)", code: "-", len: lRaftA, qty: (o) => (isVinyl(o) ? ceil((o.LA ?? 0) / sW(o)) : o.sheet === "โพลีตัน" ? lTotA(o) : 0) },
+    { name: "ฝาครอบ B", code: "-", len: (o) => (lIsL(o) ? lRaftB(o) : 0), qty: (o) => (!lIsL(o) ? 0 : isVinyl(o) ? ceil((o.LB ?? 0) / sW(o)) : o.sheet === "โพลีตัน" ? lTotB(o) : 0) },
   ],
 };
 
@@ -1770,7 +1775,7 @@ export const GABLE_STRAIGHT: CutSpec = {
     { name: 'คาน 4"×4" T (เสารับสัน)', code: boxCode("4×4"), len: (o) => o.W + (o.ridgeH ?? 0), qty: (o) => ceil(gN(o) / 2), note: "ยาว = กว้าง + สูงสัน · เว้นจันทัน (เดิมเว็บแยกคานนอน/เสาตั้ง 2 แถว)" },
     { name: "รางน้ำอลู (2 ชายคา)", code: "-", len: (o) => o.D ?? 0, qty: (o) => (o.roofEnd === "รางน้ำ" ? 2 * ceil((o.D ?? 0) / 600) : 0) },
     { name: "แผ่นหลังคา (2 ด้าน)", code: "-", len: (o) => r1(gSlope(o) + 7), qty: (o) => 2 * ceil((o.D ?? 0) / sW(o)), note: "จันทันเต็ม + 7" },
-    { name: "ฝาครอบ (2 ด้าน)", code: "-", len: (o) => r1(gSlope(o) + 7), qty: (o) => (o.sheet === "ไวนิล" || o.sheet === "โพลีตัน" ? 2 * ceil((o.D ?? 0) / sW(o)) : 0), note: "ยาวเท่าแผ่นหลังคา · เฉพาะไวนิล/โพลีตัน" },
+    { name: "ฝาครอบ (2 ด้าน)", code: "-", len: (o) => r1(gSlope(o) + 7), qty: (o) => (isVinyl(o) || o.sheet === "โพลีตัน" ? 2 * ceil((o.D ?? 0) / sW(o)) : 0), note: "ยาวเท่าแผ่นหลังคา · เฉพาะไวนิล/โพลีตัน" },
     { name: 'กล่องเหล็ก 1"×1" (ยัดจันทันเฉียง)', code: "-", len: gSlope, qty: (o) => 2 * gN(o), note: "ไม่สต็อค · ฝั่งคิดราคานับเป็นเส้น (เศษส่วน×1.3) คนละหน่วยกับท่อน" },
     { name: "เพลทเหล็ก", code: "-", len: () => 0, qty: (o) => 4 * gN(o), note: "4 แผ่น × จันทัน/ด้าน · ไม่สต็อค" },
   ],
@@ -1825,7 +1830,7 @@ export const GLASSHOUSE: CutSpec = {
 const MH_SIDES = 6;
 const MH_POS = 16; // ตำแหน่งจันทันสูงสุดต่อด้าน (ไฟล์ใช้คอลัมน์ M..AB = 16 ตำแหน่ง)
 const MH_SHEET: Record<string, { max: number; w: number }> = {
-  "ไวนิล": { max: 100, w: 25 }, "ดีไลท์": { max: 100, w: 100 }, "เมทัลชีท": { max: 100, w: 34 },
+  "ไวนิล": { max: 100, w: 25 }, "ไวนิล เทา/น้ำตาล": { max: 100, w: 34.2 }, "ดีไลท์": { max: 100, w: 100 }, "เมทัลชีท": { max: 100, w: 34 },
   "โพลีตัน": { max: 122, w: 122 }, "ชินโคร์ HC": { max: 138, w: 138 }, "ชินโคร์ Sup": { max: 138, w: 138 },
 };
 const mhSMax = (o: CutInput) => MH_SHEET[o.sheet ?? "ไวนิล"]?.max ?? 100;
@@ -2090,7 +2095,7 @@ export const AWNING_MULTI: CutSpec = {
     ...MH_SIDE_NUMS.map((i) => ({
       name: `ฝาครอบ ด้าน ${i}`, code: "-",
       len: (o: CutInput) => mhE(o, i),
-      qty: (o: CutInput) => (o.sheet === "ไวนิล" ? mhK(o, i) : o.sheet === "โพลีตัน" ? amRafterCount(o, i) : 0),
+      qty: (o: CutInput) => (isVinyl(o) ? mhK(o, i) : o.sheet === "โพลีตัน" ? amRafterCount(o, i) : 0),
       note: "⏳ ไฟล์ไม่มีคอลัมน์ยาว (มีแค่จำนวน) — สมมติยาว=จันทัน(E) ต่อด้าน เทียบ AWNING_L",
     })),
     {

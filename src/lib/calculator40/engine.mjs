@@ -1280,6 +1280,19 @@ export function computeCost(PB, prod, opt) {
     sellPct = { mat: mPct, prod: r41Edit.prod ? pctProd : eff(labP, laborProd), inst: r41Edit.inst ? pctInst : eff(labI, laborInstall) };
     const ref = (n, c, sk) => (n ? { w: n.w, h: n.h, p: n.p, vk: n.vk, cost: n[c], sell: n[sk] } : null);
     r41Info = { vk, small: small && !r41NetLock, matPct: mPct, net: netT, parts: r41Parts(PB, r41Id, vk), colourExtra: colourExtraInfo, edit: r41Edit,refProd: r41Edit.prod ? null : ref(nP, 'cP', 'sP'), refInst: r41Edit.inst ? null : ref(nI, 'cI', 'sI') };
+  } else if (SELLM && SELLM.shape === 'two') {
+    // ── ระบบกำไรของไฟล์ แบบ 2 ก้อน (คิดทุน อลูทึบ · 14 พ.ย.69): ก้อนไส้ (รวมค่าแรงผลิต) + ก้อนเส้นคาด/ค่าแปะ (บรรทัด it.alt) ──
+    //   ตัวปรับ B50 = ((ไส้+คาด) ÷ (100/130 − เป้า%)) ÷ ((ไส้×สัดส่วน1 + คาด×สัดส่วน2) × 1.3) · กำไรก้อน % = ROUND((สัดส่วน × ตัวปรับ − 1) × 100)
+    //   ขายก้อน = ปัดร้อย( ปัดร้อย(ทุนก้อน × (1+กำไร%)) × 1.3 ) · ขายรวม B31 = สองก้อนบวกกัน · ไม่มีค่าแรงติดตั้ง
+    const oh2 = Number(SELLM.overheadPct) || 0, r1 = Number(SELLM.ratios[0]) || 1, r2 = Number(SELLM.ratios[1]) || 1;
+    const c1 = costTotal - altCost, c2 = altCost;
+    const div2 = 100 / (100 + oh2) - (Number(SELLM.target) || 0) / 100, den2 = (c1 * r1 + c2 * r2) * (1 + oh2 / 100);
+    const adj2 = (div2 > 0 && den2 > 0) ? ((c1 + c2) / div2) / den2 : 1;
+    const p1 = FILE_CALC.xround((r1 * adj2 - 1) * 100, 0), p2 = FILE_CALC.xround((r2 * adj2 - 1) * 100, 0);
+    const s1 = c1 > 0 ? ceil100(ceil100(c1 * (1 + p1 / 100)) * (1 + oh2 / 100)) : 0;
+    const s2 = c2 > 0 ? ceil100(ceil100(c2 * (1 + p2 / 100)) * (1 + oh2 / 100)) : 0;
+    sellBeforeLabor = sellMfgOnly = sellWithInstall = s1 + s2;
+    sellPct = { mat: p1, prod: 0, inst: 0, alt: p2 }; sellAdj = adj2; sellTarget = Number(SELLM.target) || 0;
   } else if (SELLM) {
     // ── สูตรราคาขายตามไฟล์ถอดทุน v20.1 (เป้ากำไรสุทธิ + ค่าดำเนินการ 30%) ──
     //   เจ้าของสั่ง 3 ก.ย.69 "เอาตามไฟล์ ทำทั้งหมด" · ยันด้วยชุด ส่งต่อ-เว็บ (tests.json)

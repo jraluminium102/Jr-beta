@@ -190,8 +190,11 @@ console.log("\n═══ ④ มอเตอร์ขึ้นตามประ
     // ขายขั้นต่ำแยกตามขนาดยก (ชีตราคาออโต้: 80 = 30,000 · 300 = 40,000 · 1500 = 45,000)
     for (const [kw, want] of [["80", 30000], ["300", 40000], ["1500", 50000]])
       ok(`หลังคาเลื่อน ยก ${kw} กก. → ขาย ${want.toLocaleString()}`, amt(at(100, kw), /มอเตอร์/) === want, String(amt(at(100, kw), /มอเตอร์/)));
-    ok("หลังคาเลื่อน 2 ตัว → 40,000 + 25,000", amt(at(100, "300", 2), /มอเตอร์/) === 65000, String(amt(at(100, "300", 2), /มอเตอร์/)));
-    ok("หลังคาเลื่อน 3 ตัว → 40,000 + 25,000×2", amt(at(100, "300", 3), /มอเตอร์/) === 90000);
+    // 26 พ.ย.69 (ไฟล์ #40): มอเตอร์ 1 ตัวเสมอ — ยกเลิก "ตัวถัดไป 25,000" · ใบเก่าที่กรอกหลายตัวคิด 1 ตัว
+    ok("หลังคาเลื่อน กรอก 2 ตัว (ใบเก่า) → คิด 1 ตัว 40,000", amt(at(100, "300", 2), /มอเตอร์/) === 40000, String(amt(at(100, "300", 2), /มอเตอร์/)));
+    ok("หลังคาเลื่อน กรอก 3 ตัว (ใบเก่า) → คิด 1 ตัว 40,000", amt(at(100, "300", 3), /มอเตอร์/) === 40000);
+    ok("ไม่มีราคา \"ตัวถัดไป\" ในตารางแล้ว", PB.MOTORSELL["หลังคาเลื่อน ตัวถัดไป"] === undefined);
+    ok("หลังคาเลื่อน 1,500 กก. เลือกไม่เอาเซนเซอร์ → ไม่มีทั้งราคาและทุนเซนเซอร์", (() => { const rr = mo({ profitPct: 100, addons: { slide_motor: { kw: "1500", sensor: false } } }); return !rr.some((l) => /เซนเซอร์/.test(l.name)) && (rr.find((l) => /มอเตอร์/.test(l.name)) || {}).cost === 13325 + 1700; })());
     ok("เซนเซอร์กันฝน (หลังคา) ขาย 2,000 ตายตัว", amt(at(100, "1500"), /เซนเซอร์/) === 2000);
     // ทุนต้องเข้าทุนรวมตามปกติ และต้องนิ่งเมื่อเปลี่ยนกำไร
     const cost = (pp) => computeCost(PB, PRODUCTS.roof_slide, { w: 400, h: 250, p: 1, glassType: "เขียว 6มม.", profitPct: pp, addons: { slide_motor: { kw: "1500" } } }).cost.total;
@@ -351,19 +354,20 @@ console.log("\n═══ ⑬ มอเตอร์ Velora (Kuangdi) ═══");
   // ── ช่องแก้ราคามอเตอร์ + โชว์ทุน/กำไรมอเตอร์ (เจ้าของ 12 ก.ย.69) ──
   //   "ยังไม่แสดงต้นทุนราคามอเตอร์ · ไม่มีช่องแก้ราคามอเตอร์แยก แบบเพิ่มกำไรมอเตอร์ · กดคูณกำไรทุนแล้วเหมือนคูณมอเตอร์ไปด้วย"
   const mo = (r) => r.motor || {};
-  ok("ส่งก้อนมอเตอร์ให้หน้าจอ (ทุน/ขาย/กำไร)", mo(m2).cost === 15300 && mo(m2).sell === 28000 && mo(m2).profit === 12700, JSON.stringify(mo(m2)));
+  // 26 พ.ย.69 (ไฟล์ #38): ระบบสั่งงาน Velora ขายฟิกด้วย (Touch 300 · สแกนหน้า 6,900) → อยู่ในก้อนชุดออโต้ · ทุน 15,300 + Touch 100 · ขาย 28,000 + 300
+  ok("ส่งก้อนมอเตอร์ให้หน้าจอ (ทุน/ขาย/กำไร)", mo(m2).cost === 15400 && mo(m2).sell === 28300 && mo(m2).profit === 12900, JSON.stringify(mo(m2)));
   ok("ยังไม่แก้ = ไม่ติดธงแก้มือ", mo(m2).edited === false);
   const mFix = V({ p: 2, addons: { velora_motor: {} }, motorSell: 35000 });
   ok("กรอกราคาขายมอเตอร์ 35,000 → ใช้ตามนั้น", mo(mFix).sell === 35000 && mo(mFix).edited === true, JSON.stringify(mo(mFix)));
-  ok("กรอกราคาแล้วยอดรวมขยับเท่าส่วนต่างมอเตอร์", mFix.sell.withInstall - m2.sell.withInstall === 7000,
+  ok("กรอกราคาแล้วยอดรวมขยับเท่าส่วนต่างมอเตอร์", mFix.sell.withInstall - m2.sell.withInstall === 6700,
     mFix.sell.withInstall + " vs " + m2.sell.withInstall);
-  ok("บรรทัดมอเตอร์ในใบก็เปลี่ยนตาม (ไม่ใช่แค่ยอดรวม)", ln(mFix, /ชุดออโต้ Velora/).amount === 35000, String(ln(mFix, /ชุดออโต้ Velora/).amount));
+  ok("บรรทัดชุดออโต้ในใบก็เปลี่ยนตาม (มอเตอร์ + ระบบสั่งงาน รวม 35,000)", Math.abs(ln(mFix, /ชุดออโต้ Velora/).amount + ln(mFix, /Touch Switch/).amount - 35000) < 0.01, ln(mFix, /ชุดออโต้ Velora/).amount + " + " + ln(mFix, /Touch Switch/).amount);
   const mPct = V({ p: 2, addons: { velora_motor: {} }, motorPct: 150 });
-  ok("กรอก % กำไรมอเตอร์ 150 → ทุน 15,300 × 2.5 ปัดร้อย = 38,300", mo(mPct).sell === 38300, JSON.stringify(mo(mPct)));
+  ok("กรอก % กำไรมอเตอร์ 150 → ทุน 15,400 × 2.5 ปัดร้อย = 38,500", mo(mPct).sell === 38500, JSON.stringify(mo(mPct)));
   ok("กรอกบาทชนะ %", mo(V({ p: 2, addons: { velora_motor: {} }, motorSell: 30000, motorPct: 999 })).sell === 30000);
   // กฎเดิมต้องไม่พัง: กด +/- กำไรค่าของ ราคามอเตอร์ต้องนิ่ง
   const mP200 = V({ p: 2, addons: { velora_motor: {} }, profitPct: 200, profitManual: true });
-  ok("กำไรค่าของ 200% → ราคามอเตอร์ไม่ขยับ", mo(mP200).sell === 28000, JSON.stringify(mo(mP200)));
+  ok("กำไรค่าของ 200% → ราคามอเตอร์ไม่ขยับ", mo(mP200).sell === 28300, JSON.stringify(mo(mP200)));
   // มอเตอร์ที่ฝังในสูตรบาน (ประตูรั้ว) ก็แก้ราคาได้เหมือนกัน
   const G = (o) => computeCost(PB, PRODUCTS.gate, { w: 400, h: 180, p: 1, ...o });
   const g0 = G({}), gFix = G({ motorSell: 40000 });
@@ -377,7 +381,7 @@ console.log("\n═══ ⑬ มอเตอร์ Velora (Kuangdi) ═══");
   ok("หน้าคิดราคา: โชว์ทุน/กำไรมอเตอร์", cli.includes("motor.cost") && cli.includes("motor.profit") && cli.includes("ราคาขายมอเตอร์"));
   // QA 12 ก.ย.69: % ติดลบจนราคาต่ำกว่า 0 = ไม่รับ และห้ามติดธง "แก้ราคาเอง" (จอเคยขึ้นว่าแก้แล้วทั้งที่ราคาเท่าไฟล์)
   const mNeg = V({ p: 2, addons: { velora_motor: {} }, motorPct: -150 });
-  ok("% ติดลบเกิน −100 → ราคาเท่าไฟล์ + ไม่ติดธงแก้มือ", mo(mNeg).sell === 28000 && mo(mNeg).edited === false, JSON.stringify(mo(mNeg)));
+  ok("% ติดลบเกิน −100 → ราคาเท่าไฟล์ + ไม่ติดธงแก้มือ", mo(mNeg).sell === 28300 && mo(mNeg).edited === false, JSON.stringify(mo(mNeg)));
   ok("% −50 (ลดราคาได้จริง) ยังใช้ได้", mo(V({ p: 2, addons: { velora_motor: {} }, motorPct: -50 })).sell === 7700,
     JSON.stringify(mo(V({ p: 2, addons: { velora_motor: {} }, motorPct: -50 }))));
   // เศษสตางค์: ผลรวมรายบรรทัดต้องเท่ายอดที่กรอกเป๊ะ (ประตูรั้ว = มอเตอร์ 2 บรรทัด)
@@ -660,7 +664,9 @@ console.log("\n═══ ⑩ % กำไรค่าของตั้งต้�
 
   // ⑥ ทุกรุ่นที่มีสูตรราคาขายตามไฟล์ (PB.SELL) ต้องย้ายมาใช้โมเดล R4.1 หมด — ห้ามมีรุ่นตกค้างสูตรเก่า
   {
-    const left = Object.keys(PB.SELL.products).filter((id) => PRODUCTS[id] && !(R(id, {}).sellModel || {}).r41);
+    // floor_wpc / alu_solid (14–16 พ.ย.69) = สินค้าใหม่ที่ไม่มีในตาราง R4.1 → ใช้ระบบกำไรของไฟล์ตรง ๆ (เป้ากำไรสุทธิ 30%) เทียบ Excel ใน verify-file-calc
+    const FILE_SELL = new Set(["floor_wpc", "alu_solid"]);
+    const left = Object.keys(PB.SELL.products).filter((id) => PRODUCTS[id] && !FILE_SELL.has(id) && !(R(id, {}).sellModel || {}).r41);
     ok("รุ่นใน PB.SELL ใช้โมเดล R4.1 ครบ", left.length === 0, left.join(", "));
   }
 }
@@ -767,7 +773,8 @@ console.log("\n═══ ⑰ บานโซลิด 1 ชั้น / 2 ชั�
     ok(w + "×" + h + ": เส้นคาดตารางเท่ากัน 2 ฝั่ง", line(one, /เส้นคาด/).qty === line(two, /เส้นคาด/).qty);
     // 14 พ.ย.69 ไฟล์ถอดทุน ข้อ 24 (11 พ.ย.69): โซลิด 1 ชั้น ค่าแรงผลิต+ติดตั้ง −25% (เดิมเท่ากันทั้ง 2 แบบ) · ข้อ 29: ผลิต = 34 ชม. + 1.1666 ชม./ตร.ม. × 87.5
     ok(w + "×" + h + ": ค่าแรงทุน 1 ชั้น = 75% ของ 2 ชั้น", Math.abs(one.labor.prod - two.labor.prod * 0.75) < 0.01 && Math.abs(one.labor.install - two.labor.install * 0.75) < 0.01, one.labor.prod + " / " + two.labor.prod);
-    ok(w + "×" + h + ": ค่าแรงผลิต 2 ชั้น = (34 + 1.1666 × ตร.ม.) × 87.5 ตามไฟล์", Math.abs(two.labor.prod - (34 + 1.1666 * w * h / 10000) * 87.5) < 0.01, String(two.labor.prod));
+    // 16 พ.ย.69 ไฟล์ล่าสุด (บันทึก #27): ผลิต = (16 ชม. + 0.832 ชม./ตร.ม.) × 1.5 คน × 87.5 (เดิม 34 + 1.1666 × 1 คน ของไฟล์ 12 พ.ย.)
+    ok(w + "×" + h + ": ค่าแรงผลิต 2 ชั้น = (16 + 0.832 × ตร.ม.) × 1.5 คน × 87.5 ตามไฟล์", Math.abs(two.labor.prod - (16 + 0.832 * w * h / 10000) * 1.5 * 87.5) < 0.01, String(two.labor.prod));
     ok(w + "×" + h + ": 1 ชั้น ใช้แถวอ้างอิง/% ของ 1 ชั้น", one.sellModel.vk === "โซลิด 1 ชั้น" && one.sellModel.refInst && one.sellModel.refInst.vk === "โซลิด 1 ชั้น");
   }
   ok("ไม่เลือก = 2 ชั้น (ใบเก่า)", S({ w: 90, h: 240 }).cost.total === S({ w: 90, h: 240, spec: { solidLayer: "โซลิด 2 ชั้น" } }).cost.total);
@@ -1062,10 +1069,11 @@ console.log("\n═══ ⑦ มอเตอร์ในสูตรบาน �
   ok("ประตูรั้ว มอเตอร์ในชุด ขาย 25,000 ฟิก", fx(g, /^มอเตอร์$/).sellFixed === 25000, String(fx(g, /^มอเตอร์$/).sellFixed));
   ok("ประตูรั้ว มอเตอร์ในชุด ยังโชว์ทุน 10,000", fx(g, /^มอเตอร์$/).cost === 10000, String(fx(g, /^มอเตอร์$/).cost));
   const gManual = R("gate", { spec: { drive: "มือผลัก (ไม่มีมอเตอร์)" } });
-  ok("ประตูรั้วมือผลัก: ทุนรวมต่างกัน = ทุนมอเตอร์ 10,000", Math.round(g.cost.total - gManual.cost.total) === 10000, String(Math.round(g.cost.total - gManual.cost.total)));
+  ok("ประตูรั้วมือผลัก: ทุนรวมต่างกัน = ทุนมอเตอร์ 10,000 + รีโมทแถม 500", Math.round(g.cost.total - gManual.cost.total) === 10500, String(Math.round(g.cost.total - gManual.cost.total)));
   // 13 ต.ค.69 กำไรสุทธิตาราง R4.1 เป็นตัวตัดสิน — ตารางคิดมอเตอร์ผ่านกำไรสุทธิ 35% → ถอดมอเตอร์ ราคาลด ≈ ทุน 10,000 ÷ (1 − 30/130 − 35%) ไม่ใช่ 25,000 ฟิก
   const gDiv = 1 - 30 / 130 - PB.R41.net.gate.ระแนง / 100;
-  ok("ประตูรั้วมือผลัก: ขายต่างกัน ≈ ทุนมอเตอร์ ÷ (1 − 30/130 − กำไรสุทธิ)", Math.abs(g.sell.withInstall - gManual.sell.withInstall - 10000 / gDiv) <= 200, String(Math.round(g.sell.withInstall - gManual.sell.withInstall)) + " vs " + Math.round(10000 / gDiv));
+  // 26 พ.ย.69 (ไฟล์ #39): มอเตอร์ขายฟิก 25,000 "นอกฐานกำไร" → ถอดมอเตอร์ ราคาลด 25,000 พอดี (เดิม 13 ต.ค.69 ผ่านกำไรสุทธิ ≈ ทุน ÷ ตัวหาร)
+  ok("ประตูรั้วมือผลัก: ขายต่างกัน = ราคามอเตอร์ฟิก 25,000", g.sell.withInstall - gManual.sell.withInstall === 25000 && gDiv > 0, String(Math.round(g.sell.withInstall - gManual.sell.withInstall)));
   const gNet = (r) => { const sT = r.sell.withInstall, cT = r.cost.total + r.labor.prod + r.labor.install; return ((sT - sT * 30 / 130 - cT) / sT) * 100; };
   ok("ประตูรั้ว มี/ไม่มีมอเตอร์ กำไรสุทธิเท่าตาราง 35%", [g, gManual].every((r) => gNet(r) >= 34.99 && gNet(r) < 36), gNet(g).toFixed(2) + " / " + gNet(gManual).toFixed(2));
   const gp = (pp) => R("gate", { profitPct: pp, profitManual: true });
@@ -1078,7 +1086,7 @@ console.log("\n═══ ⑦ มอเตอร์ในสูตรบาน �
   ok("ระแนงหมุน ไม่เอามอเตอร์: ทุนหาย 1,800", Math.round(lv.cost.total - lvNo.cost.total) === 1800, String(Math.round(lv.cost.total - lvNo.cost.total)));
   // 13 ต.ค.69 ตาราง R4.1 ระแนงหมุน กำไรสุทธิ 26% รวมมอเตอร์ผ่านกำไร → ไม่เอามอเตอร์ = ราคาลด ≈ 1,800 ÷ (1 − 30/130 − 26%) · ไม่ขาดทุนเหมือนเดิม (เดิมหัก 12,000 จนกำไรติดลบ)
   const lDiv = 1 - 30 / 130 - PB.R41.net.louver_rotate / 100;
-  ok("ระแนงหมุน ไม่เอามอเตอร์: ขายลด ≈ ทุนมอเตอร์ ÷ (1 − 30/130 − กำไรสุทธิ)", Math.abs(lv.sell.withInstall - lvNo.sell.withInstall - 1800 / lDiv) <= 200, String(Math.round(lv.sell.withInstall - lvNo.sell.withInstall)) + " vs " + Math.round(1800 / lDiv));
+  ok("ระแนงหมุน ไม่เอามอเตอร์: ขายลด = ราคามอเตอร์ฟิก 12,000", lv.sell.withInstall - lvNo.sell.withInstall === 12000 && lDiv > 0, String(Math.round(lv.sell.withInstall - lvNo.sell.withInstall)));
   ok("ระแนงหมุน ไม่เอามอเตอร์: กำไรสุทธิยังเท่าตาราง 26%", gNet(lvNo) >= 25.99 && gNet(lvNo) < 27, gNet(lvNo).toFixed(2));
 }
 
@@ -1499,7 +1507,8 @@ console.log(NL + "═══ 🏠 ห้องกระจก G6 — ราคา
   {
     // ราคาพื้นไม้เทียมในห้องกระจก = การ์ด G3 ค่าตั้งต้น (3×4 ม. Entrée สูง 30 ปิดขอบ 2/2 = 99,900 ตามไฟล์) — อินพุตแบบเดียวกับที่ห้องกระจกส่ง (ไม่ส่ง profitPct ของห้อง)
     const fw = computeCost(PB, PRODUCTS.floor_wpc, { w: 300, h: 400, p: 1, form: PRODUCTS.floor_wpc.defForm, material: "Entrée", addons: {}, spec: { wpcH: "30", wpcEdgeW: "2", wpcEdgeL: "2" } });
-    ok("พื้นไม้เทียม 3×4 ม. (อินพุตแบบห้องกระจก) = 99,900 ตามไฟล์ · ผลิตอย่างเดียว 89,100", fw.sell.withInstall === 99900 && fw.sell.mfgOnly === 89100, fw.sell.withInstall + "/" + fw.sell.mfgOnly);
+    // 16 พ.ย.69 ไฟล์ล่าสุด: ค่าแรงตามแถวพื้นสมาร์ทบอร์ด (ติดตั้ง = ผลิต) + เป้ากำไรสุทธิ 30% → 105,500 / 97,300 (Excel จริง B32/B31 · verify-file-calc)
+    ok("พื้นไม้เทียม 3×4 ม. (อินพุตแบบห้องกระจก) = 105,500 ตามไฟล์ · ผลิตอย่างเดียว 97,300", fw.sell.withInstall === 105500 && fw.sell.mfgOnly === 97300, fw.sell.withInstall + "/" + fw.sell.mfgOnly);
   }
   ok("อลูลูกฟูกทึบตัวเก่า (aluwave) ซ่อนจากการ์ด/ตัวเลือกบานแล้ว แต่ยังคิดราคาใบเก่าได้", PRODUCTS.aluwave.pickerHide === true && computeCost(PB, PRODUCTS.aluwave, { w: 200, h: 240, p: 1 }).sell.withInstall > 0);
   ok("การ์ดล่าง 2 ใบ กดสลับโหมดได้ (onLaborMode mfg/all)",

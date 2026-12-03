@@ -64,17 +64,19 @@ export function flatBakeRate(colName, BAKE) {
   if (String(colName).includes("ลายไม้")) return Number(B.woodSpecial) || 0;
   return Number(B.sahara) || 0;
 }
-/** ราคาเส้นคาดตาราง/เส้น 6 ม. (I13:I22) — อบสีพิเศษ/อบลายไม้พิเศษ = ราคาอบขาว + เรตอบ × 0.6 กก. */
+/** ราคาเส้นคาดตาราง/เส้น 6 ม. (I13:I22) — 14 พ.ย.69 ลิงก์ ราคาสี แถว 188 (ขาว/ดำ 140 · แอทแทค 155 · สักทอง 170 · มะฮอก 180 · ไวท์โอ๊ค 175)
+ *   ซาฮาร่า (เทา/ดำ) = ราคาอบขาว + เรตเทา × กก./เส้น · อบสีพิเศษ/อบลายไม้พิเศษ = ราคาอบขาว + เรตอบ × กก./เส้น (0.462 กก. · น้ำหนักโปรไฟล์!C340) */
 export function gridPrice(tbl, name, BAKE) {
   if (!tbl) return 0;
+  if ((tbl.grey || []).includes(name)) return xround(tbl.p["อบขาว"] + (Number(BAKE && BAKE.sahara) || 0) * tbl.kg, 0);
   if (name === "อบสีพิเศษ") return xround(tbl.p["อบขาว"] + (Number(BAKE && BAKE.special) || 0) * tbl.kg, 0);
   if (name === "อบลายไม้พิเศษ") return xround(tbl.p["อบขาว"] + (Number(BAKE && BAKE.woodSpecial) || 0) * tbl.kg, 0);
   return Number(tbl.p[name]) || 0;
 }
-/** ค่าเปิดตู้อบ 1 ครั้ง/งาน (B21) — อลูเรียบ แอทแทค/ลายไม้/อบพิเศษ · ลูกฟูก อบพิเศษ/ลายไม้อบพิเศษ · เส้นคาด อบพิเศษ */
+/** ค่าเปิดตู้อบ 1 ครั้ง/งาน (B21) — โซลิดชีท ทุกสีรวมอบขาว (16 พ.ย.69 "สีขาวก็มีค่าเปิดตู้") · ลูกฟูก อบพิเศษ/ลายไม้อบพิเศษ · เส้นคาด อบพิเศษ */
 export function solidOven(kind, colName, gridM, gridCol) {
   const cn = String(colName || "");
-  const flat = kind === "flat" && (cn === "แอทแทคเกรย์" || cn.includes("ลายไม้") || cn === "สีอบพิเศษ");
+  const flat = kind === "flat";
   const corr = kind === "corr" && (cn === "สีอบพิเศษ" || cn === "สีลายไม้อบพิเศษ");
   const grid = gridM > 0 && (gridCol === "อบสีพิเศษ" || gridCol === "อบลายไม้พิเศษ");
   return (flat || corr || grid) ? 1 : 0;
@@ -85,7 +87,7 @@ export function solidOven(kind, colName, gridM, gridCol) {
  *   แถบกว้าง 10 ซม. วางทำมุม deg (90 = แนวตั้ง · 0 = แนวนอน) · ตัดไม่ต่อ · จัดลงเส้นแบบสลับ ยาว-สั้น (next-fit)
  *   เส้นที่ใช้ = MAX(ตัดจริง, ยาวรวม × (1 + เผื่อเสีย%) ÷ 600) · เผื่อเสีย: เฉียง 50% (L15) · 0°/90° 30% (M15)
  */
-export function corrBars(wCm, hCm, pieces, deg, skewPct = 50, straightPct = 30) {
+export function corrBars(wCm, hCm, pieces, deg, skewPct = 50, straightPct = 30, sides = 2) {
   const w = Number(wCm) || 0, h = Number(hCm) || 0, n0 = Math.max(0, Math.round(Number(pieces) || 0));
   if (!(w > 0) || !(h > 0) || !(n0 > 0)) return { bars: 0, strips: 0, pieces: 0, totalCm: 0, cutBars: 0, wasteBars: 0, longest: 0 };
   const dg = Math.min(Math.max(Number(deg) || 0, 0), 90);
@@ -95,7 +97,7 @@ export function corrBars(wCm, hCm, pieces, deg, skewPct = 50, straightPct = 30) 
   const D = w * s + h * c;                                                  // L7 ความกว้างรวมตั้งฉากเส้น
   const Lmax = c < 0.000001 ? h : s < 0.000001 ? w : Math.min(w / c, h / s);   // L8 เส้นยาวสุด
   const strips = xceil(xround(D, 6) / 10);                              // L9 จำนวนเส้น/ด้าน/ชิ้น
-  const sets = 2 * n0;                                                      // L10 ชุด (2 ฝั่ง × ชิ้น)
+  const sets = sides * n0;                                                  // L10 ชุด (ฝั่ง × ชิ้น) — 16 พ.ย.69 อลูทึบปิดฝั่งเดียว (L10 = B7)
   const total = strips * sets;                                              // L11 ท่อนทั้งหมด
   const lens = [];                                                          // L20… ยาวแต่ละเส้น (ใช้ขอบยาวของแถบ)
   for (let k = 1; k <= strips; k++) lens.push(xround(a < 0.001 ? Lmax : Math.min(Lmax, Lmax * Math.min(k * 10, D - (k - 1) * 10) / a), 1));
@@ -128,4 +130,25 @@ export function sheetCount(wCm, hCm, n, wastePct = 30) {
   return Math.max(cut, xceil(q * w * h / 10000 * (1 + wastePct / 100) / 2.88));
 }
 
-export const FILE_CALC = { xround, ceil: xceil, int: xint, cutFromStock, solidColor, corrPrice, flatBakeRate, gridPrice, solidOven, corrBars, sheetCount };
+/**
+ * ลูกฟูก 1 ฝั่ง — "ใช้เท่าไหร่คิดเท่านั้น" (คิดทุน อลูทึบ B17 · 16 พ.ย.69)
+ *   เส้น 6 ม. = ROUND(ยาวรวมทุกท่อน L16 × (1 + เผื่อเสีย%) ÷ 600, 3) — ไม่ปัดเต็มเส้น · เผื่อเสีย เฉียง (L15) / 0°,90° (M15) = 30% ทั้งคู่
+ */
+export function corrBarsLen(wCm, hCm, pieces, deg, skewPct = 30, straightPct = 30) {
+  const r = corrBars(wCm, hCm, pieces, deg, skewPct, straightPct, 1);
+  if (!(r.totalCm > 0)) return 0;
+  const dg = Math.min(Math.max(Number(deg) || 0, 0), 90);
+  const pct = (dg === 0 || dg === 90) ? straightPct : skewPct;
+  return xround(r.totalCm * (1 + pct / 100) / 600, 3);
+}
+/**
+ * แผ่น 120×240 แบบ "ใช้เท่าไหร่คิดเท่านั้น" (คอมโพสิต I34 · โซลิดชีท I35 · 16 พ.ย.69)
+ *   = ROUND(จำนวนชิ้น × กว้าง × สูง ÷ 10000 × (1 + เผื่อเสีย%) ÷ 2.88, 3) — ไม่ปัดเต็มแผ่น
+ */
+export function sheetArea(wCm, hCm, n, wastePct) {
+  const w = Number(wCm) || 0, h = Number(hCm) || 0, q = Number(n) || 0;
+  if (!(w > 0) || !(h > 0) || !(q > 0)) return 0;
+  return xround(q * w * h / 10000 * (1 + (Number(wastePct) || 0) / 100) / 2.88, 3);
+}
+
+export const FILE_CALC = { xround, ceil: xceil, int: xint, cutFromStock, solidColor, corrPrice, flatBakeRate, gridPrice, solidOven, corrBars, sheetCount, corrBarsLen, sheetArea };

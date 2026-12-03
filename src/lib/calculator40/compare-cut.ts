@@ -31,6 +31,7 @@ export type CompareInput = {
   form?: string;
   color?: string;                       // คีย์สีในคิดราคา (white/black/sahara/...)
   material?: string;                    // วัสดุมุง (หลังคา/กันสาด) — รุ่นที่มี prod.materials
+  sheetColor?: string;                  // สีวัสดุมุง — ไวนิล สีเทา/สีน้ำตาล ใช้แผ่นคนละขนาด/ราคา (26 พ.ย.69)
   glassType?: string;
   spec?: Record<string, unknown>;
   cut?: Record<string, unknown>;        // ตัวเลือกฝั่งใบตัด (มือจับ/ราง/มุ้ง)
@@ -146,6 +147,7 @@ export function compareCut(PB: any, inp: CompareInput) {
     color: rc.bake, colorName: rc.label, stockColor: stockColorOfCalc(inp.color || "white"), colorKey: inp.color || "white",
     glassType: inp.glassType || prod.defGlass || undefined,
     material: inp.material ?? prod.defMaterial ?? undefined,   // วัสดุมุง (หลังคา/กันสาด)
+    ...(inp.sheetColor ? { sheetColor: inp.sheetColor } : {}),
     spec: inp.spec ?? {}, addons: {},
     profitPct: inp.profitPct ?? 100, installProfitPct: inp.profitPct ?? 100,
   };
@@ -158,6 +160,7 @@ export function compareCut(PB: any, inp: CompareInput) {
     kind: "std", prodId: inp.prodId, w: inp.w, h: inp.h, p: inp.p,
     form: opt.form, spec: inp.spec ?? {}, glassType: opt.glassType,
     material: inp.material ?? prod.defMaterial,   // วัสดุมุง → ชนิดแผ่นใบตัด (กันสาด)
+    sheetColor: inp.sheetColor,
     color: inp.color || "white",   // ⚠ ต้องส่งสีด้วย — เส้นที่เลือกรหัสตามสี (X-J) จะเพี้ยนถ้าไม่ส่ง
   }, { rawCompare: true });   // หน้าเทียบ read-only → อนุญาตรุ่นดิบ (กันสาด)
   if (ALU_FROM_CUTLIST[inp.prodId] && map) {
