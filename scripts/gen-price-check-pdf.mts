@@ -193,9 +193,12 @@ const CASES: CaseDef[] = [
       { g: "spec", name: "ปลายหลังคา ปิดปลาย", detail: "แทนยื่นปลาย", patch: { spec: { roofend: "ปิดปลาย" } } },
       { g: "spec", name: "แปคู่", detail: "แทนแปเดี่ยว", patch: { spec: { batten: "แปคู่" } } },
       { g: "spec", name: "โครงเหล็กชุบซิงค์", detail: "แทนโครงอลู", patch: { spec: { roofframe: "โครงเหล็กชุบซิงค์" } } },
+      // 26 พ.ย.69: ไวนิล เทา/น้ำตาล (แผ่นคนละขนาด/ราคา) เลือกที่ช่อง สีวัสดุมุง · ชินโคร์ Grand 10 มม. ใส = วัสดุมุงใหม่
+      { g: "mat", name: "ไวนิล สีเทา / สีน้ำตาล", detail: "ช่อง สีวัสดุมุง = สีเทา หรือ สีน้ำตาล", patch: { sheetColor: "สีเทา" } },
       { g: "mat", name: "โพลีตัน", patch: { material: "โพลีตัน" } },
       { g: "mat", name: "เมทัลชีท EPS 1 นิ้ว PVC", patch: { material: "เมทัลชีท EPS 1 นิ้ว PVC" } },
       { g: "mat", name: "ชินโคร์ HC", patch: { material: "ชินโคร์ HC" } },
+      { g: "mat", name: "ชินโคร์ Grand 10 มม. ใส", patch: { material: "ชินโคร์ Grand 10มม" } },
       C_SAHARA,
     ],
   },
