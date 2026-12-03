@@ -33,7 +33,7 @@ export const GLASS_KG_PER_M2_MM = 2.5;
 
 export const STOCK_LEN = 6.4; // ความยาวเส้นอลู stock มาตรฐาน (ม.) — บางรุ่นใช้ 6.0 (ตั้ง prod.stockLen)
 // ชื่อโชว์กระจก (ลิสต์เจ้าของ 4 พ.ย.69) → คีย์ราคาใน PB.GLASS
-import { glassPriceKey, glassDisplayName, roofGlassChoice, roofGlassMaterialFor, GLASS_EXTRA } from './glass-catalog.mjs';
+import { glassPriceKey, glassDisplayName, roofGlassChoice, roofGlassMaterialFor, GLASS_EXTRA, isRoofSheetGlass, roofSheetCostPerSqm, roofSheetKgPerSqm } from './glass-catalog.mjs';
 import { FILE_CALC } from './file-calc.mjs';
 
 export function ceil100(x) { return Math.ceil(x / 100) * 100; }
@@ -492,7 +492,7 @@ export function computeCost(PB, prod, opt) {
   //   prod.litGlass = สูตรพื้นที่ช่องแสง · prod.litGlassKey = คีย์ spec ที่เก็บชนิดกระจก ('' = ตามบาน)
   //   เลือกแล้ว → หักพื้นที่ช่องแสงออกจากกระจก/ลูกฟูกของบาน + คิดกระจกช่องแสงเป็นบรรทัดแยก · รับเฉพาะกระจกจริง (แผ่นแทนกระจกไม่รับ)
   const _litSel = prod.litGlass && prod.litGlassKey ? String((opt.spec || {})[prod.litGlassKey] || '') : '';
-  const litGlassType = _litSel && _litSel !== glassType && !GLASS_EXTRA.includes(_litSel) ? _litSel : '';
+  const litGlassType = _litSel && _litSel !== glassType && !GLASS_EXTRA.includes(_litSel) && !isRoofSheetGlass(_litSel) ? _litSel : '';
   const litArea = litGlassType && prod.glass ? Math.max(0, Math.min(Number(val(prod.litGlass)) || 0, Number(val(prod.glass)) || 0)) : 0;
   const lookGlass = lookReal && glassType === 'แผ่นลูกฟูก' && prod.glass ? Math.max(0, (Number(val(prod.glass)) || 0) - litArea) : 0;
   const lookLines = [];
@@ -703,6 +703,8 @@ export function computeCost(PB, prod, opt) {
   //   เกล็ด Z แทนกระจก (21ก.ค.69): ราคาตามขนาด+สีอลูหลัก (zRate) · sell-based เหมือนแผ่นคอมโพสิต · ไม่คิดกระจก
   const zGlassSize = glassType === 'เกล็ด Z 1"' ? '1' : glassType === 'เกล็ด Z 1.6"' ? '1.6' : null;
   const isPanelGlass = glassType === 'แผ่นคอมโพสิต' || glassType === 'แผ่นลูกฟูก' || !!zGlassSize;
+  // แผ่นหลังคาแทนกระจก (เจ้าของ 3 ธ.ค.69) — คิดเป็น "ทุน" แทนค่ากระจก: พื้นที่ × ราคาแผ่น/ตร.ม. จากตารางแผ่นหลังคา (รวมเผื่อเศษ 20%) แล้วเข้าสูตรกำไรตามปกติ
+  const isRoofSheet = isRoofSheetGlass(glassType);
   if (prod.glass) {
     glassArea = Math.max(0, val(prod.glass) - litArea);   // ช่องแสงที่เลือกกระจกแยก คิดข้างล่าง (13 พ.ย.69)
     // ทึบล่างลูกฟูก (ของจริง) แทนกระจกช่วงล่าง → หักพื้นที่กระจกส่วนนั้นออก (29 ต.ค.69)
@@ -715,13 +717,13 @@ export function computeCost(PB, prod, opt) {
       // ไม่ push บรรทัดกระจก — คำอธิบายไปอยู่ที่ "รายละเอียดงาน" (glassLine) · ราคาแฝงในราคาสินค้า (เหมือนกระจก)
     } else {
       // glassType อาจเป็น "ชื่อโชว์" ตามลิสต์เจ้าของ (4 พ.ย.69) → แปลงเป็นคีย์ราคาก่อน (คีย์เดิมผ่านตรง)
-      const gp = PB.GLASS[glassPriceKey(glassType)] ?? 0;
+      const gp = isRoofSheet ? roofSheetCostPerSqm(PB, glassType) : (PB.GLASS[glassPriceKey(glassType)] ?? 0);
       // กระจกที่ไฟล์ถอดทุนล่าสุดไม่มีแล้ว (ใบเสนอเก่าเลือกไว้) → เตือน ไม่ใช่คิดเป็น 0 เงียบ ๆ
-      if (!(gp > 0) && glassArea > 0) hwMissing.push({ sku: '', name: `กระจก "${glassType}" ไม่มีในไฟล์ถอดทุนล่าสุดแล้ว — เลือกกระจกใหม่` });
+      if (!(gp > 0) && glassArea > 0) hwMissing.push({ sku: '', name: isRoofSheet ? `${glassDisplayName(glassType)} ยังไม่มีราคาในตารางแผ่นหลังคา — เลือกแผ่น/กระจกใหม่` : `กระจก "${glassType}" ไม่มีในไฟล์ถอดทุนล่าสุดแล้ว — เลือกกระจกใหม่` });
       glassCost = glassArea * gp;
       // prod.glassRound = ชีตคิดทุนปัดค่ากระจกเป็นบาทเต็ม ROUND(พื้นที่×ราคา,0) (เช่น เปิดดัดโค้ง D15) — 18 ก.ย.69 ตามไฟล์
       if (prod.glassRound) glassCost = Math.round(glassCost);
-      lines.push({ cat: 'glass', name: 'กระจก ' + glassType, qty: round2(glassArea), unit: 'ตร.ม.', unitPrice: gp, amount: round2(glassCost) });
+      lines.push({ cat: 'glass', name: isRoofSheet ? glassDisplayName(glassType) + ' แทนกระจก (รวมเผื่อเศษแผ่น 20%)' : 'กระจก ' + glassType, ...(isRoofSheet ? { roofSheet: true } : {}), qty: round2(glassArea), unit: 'ตร.ม.', unitPrice: gp, amount: round2(glassCost) });
     }
     if (litArea > 0) {
       const lgp = PB.GLASS[glassPriceKey(litGlassType)] ?? 0;
@@ -1365,8 +1367,10 @@ export function computeCost(PB, prod, opt) {
   //   อลู = ความยาวตัดจริง × กก./ม. (จากคอลัมน์ กก./เส้น ในไฟล์ถอดทุน)
   //   กระจก = พื้นที่ × ความหนา × 2.5 กก./ตร.ม./มม.
   //   ⚠ แผ่นมุงหลังคา (ชินโคร์/ไวนิล/โพลี/เมทัลชีท) ไฟล์ยังไม่มีน้ำหนัก → ยังไม่นับ ต้องเตือน
-  const gMM = isPanelGlass ? 0 : glassMM(glassType);
-  const glassKg = (gMM > 0 ? glassArea * gMM * GLASS_KG_PER_M2_MM : 0) + (litArea > 0 ? litArea * glassMM(litGlassType) * GLASS_KG_PER_M2_MM : 0);
+  const gMM = isPanelGlass || isRoofSheet ? 0 : glassMM(glassType);
+  //   แผ่นหลังคาแทนกระจก: น้ำหนัก = พื้นที่ × กก./ตร.ม. ของแผ่น (ตารางเดียวกับหลังคา) · แผ่นที่ยังไม่มีเลข = เตือน
+  const rsKgM2 = isRoofSheet ? roofSheetKgPerSqm(PB, glassType) : 0;
+  const glassKg = (gMM > 0 ? glassArea * gMM * GLASS_KG_PER_M2_MM : 0) + (rsKgM2 > 0 ? glassArea * rsKgM2 : 0) + (litArea > 0 ? litArea * glassMM(litGlassType) * GLASS_KG_PER_M2_MM : 0);
   // แผ่นมุงหลังคา — พื้นที่ที่ปูจริง × กก./ตร.ม. (เจ้าของให้เลข 8 ก.ย.69 · เมทัลชีทยังไม่ให้ = ไม่คิด เตือนแทน)
   const WS = prod.weightSpec || null;
   let sheetKg = 0, sheetKgMoving = 0;
@@ -1390,7 +1394,8 @@ export function computeCost(PB, prod, opt) {
     loadPct: Number(PB.MOTOR_LOAD_PCT) > 0 ? Number(PB.MOTOR_LOAD_PCT) : 80,
     // สิ่งที่ยังไม่ได้นับ — หน้าจอต้องบอกให้เห็น ไม่ใช่เงียบ
     missing: [
-      ...(gMM === 0 && glassArea > 0 && !isPanelGlass ? ['กระจก "' + glassType + '" อ่านความหนาไม่ออก'] : []),
+      ...(gMM === 0 && glassArea > 0 && !isPanelGlass && !isRoofSheet ? ['กระจก "' + glassType + '" อ่านความหนาไม่ออก'] : []),
+      ...(isRoofSheet && glassArea > 0 && !(rsKgM2 > 0) ? [glassDisplayName(glassType) + ' ยังไม่มีน้ำหนัก/ตร.ม. ในไฟล์'] : []),
       // แผ่นแทนกระจก (คอมโพสิต/ลูกฟูก/เกล็ด Z) — ไฟล์ถอดทุนมีแต่ราคา ไม่มีน้ำหนัก/ตร.ม. เหมือนแผ่นมุงหลังคา
       //   29 ต.ค.69: แผ่นลูกฟูก = เส้น JR01994 ในกองอลู มีน้ำหนักแล้ว → ไม่ต้องเตือน
       ...(isPanelGlass && glassArea > 0 && glassType !== 'แผ่นลูกฟูก' ? ['แผ่น "' + glassType + '" ยังไม่มีน้ำหนัก/ตร.ม. ในไฟล์'] : []),

@@ -13,7 +13,7 @@ import { MULTI_SIDE_DEF } from "../calculator40/products.mjs";
 // @ts-expect-error — ESM JS ล้วน
 import { glassMM } from "../calculator40/engine.mjs";
 // @ts-expect-error — ESM JS ล้วน
-import { glassPriceKey } from "../calculator40/glass-catalog.mjs";
+import { glassPriceKey, isRoofSheetGlass } from "../calculator40/glass-catalog.mjs";
 
 // multiplier = ตัวคูณจำนวนชุด (เช่น Velora: ใบตัด 1 บาน/ชุด แต่ใบเสนอสั่ง N บาน → sets ×N) — ผู้เรียกต้องคูณเข้า sets
 export type RecipeCutMap = { spec_id: string; input: Partial<CutInput> & Record<string, unknown>; multiplier?: number };
@@ -285,7 +285,7 @@ export function cutInputFromRecipe(recipe: any, opts?: { rawCompare?: boolean })
     //   คิดราคา W=กว้าง H=สูง (ซม.) → ใบตัด W/H ตรง ๆ · 1 ชุด = 2 บานเสมอ (N=1 ชุด)
     case "banyok": {
       if (!opts?.rawCompare) { m = null; break; }   // งานจริงให้ช่างกรอกเอง
-      const gmm = Number(String(recipe.glassType ?? "").replace(/[^0-9.]/g, "")) || 6;
+      const gmm = isRoofSheetGlass(recipe.glassType) ? glassMm(recipe.glassType) : Number(String(recipe.glassType ?? "").replace(/[^0-9.]/g, "")) || 6;   // แผ่นหลังคาแทนกระจก: ชื่อมีเลขอื่น (EPS 2 นิ้ว) ห้ามอ่านเป็นความหนา
       m = { spec_id: "fuji_hung", input: {
         W, H, N: 1, rail: "", honk: false,
         hungHandleColor: String(recipe.color ?? "").includes("ดำ") ? "ดำ" : "ขาว",

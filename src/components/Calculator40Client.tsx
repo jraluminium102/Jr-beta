@@ -56,7 +56,7 @@ import { stockColorOfCalc } from "@/lib/calculator40/stock-link";
 import { cutHardwareLines, HANDLE_FIELDS, HW_FROM_CUTLIST } from "@/lib/calculator40/hardware-from-cutlist";
 // ชื่อโชว์/ลำดับกระจกตามลิสต์เจ้าของ (4 พ.ย.69) — แหล่งเดียวทั้งดรอปดาวน์ ใบเสนอ และ engine
 // @ts-expect-error — ESM JS ล้วน
-import { glassOptionGroups, glassDisplayName, glassCanonical, glassGroupsOnly, roofGlassChoice, roofMaterialLabel, isRoofGlassMaterial, roofMaterialOptions, roofMaterialSelectValue, ROOF_GLASS_MATERIAL_LABELS, ROOF_GLASS_STD } from "@/lib/calculator40/glass-catalog.mjs";
+import { glassOptionGroups, glassDisplayName, glassCanonical, glassGroupsOnly, glassGroupsRealOnly, isRoofSheetGlass, roofGlassChoice, roofMaterialLabel, isRoofGlassMaterial, roofMaterialOptions, roofMaterialSelectValue, ROOF_GLASS_MATERIAL_LABELS, ROOF_GLASS_STD } from "@/lib/calculator40/glass-catalog.mjs";
 import GlassPicker from "@/components/calculator40/GlassPicker";
 import CmInput, { mToCm } from "@/components/calculator40/CmInput";
 import { computeServices, EMPTY_SERVICES, type ServiceInput } from "@/lib/calculator40/services";
@@ -107,6 +107,7 @@ const glassLine = (glassType: string): string => {
   if (s === "แผ่นคอมโพสิต") return "- แผ่นคอมโพสิต แทนกระจก";
   if (s === "แผ่นลูกฟูก") return "- แผ่นอลูลูกฟูก แทนกระจก";
   if (s === 'เกล็ด Z 1"' || s === 'เกล็ด Z 1.6"') return "- " + s + " แทนกระจก";  // 21ก.ค.69: เกล็ด Z แทนกระจก (ราคาตามสีอลูหลัก)
+  if (isRoofSheetGlass(s)) return "- " + glassDisplayName(s) + " แทนกระจก";   // 3 ธ.ค.69: แผ่นหลังคาแทนกระจก → "- แผ่นหลังคา โพลีตัน แทนกระจก"
   // 4 พ.ย.69: ชื่อบนใบ = ชื่อโชว์ตามลิสต์เจ้าของ (glass-catalog) — ค่าที่เก็บอาจเป็นชื่อโชว์หรือคีย์ราคาเดิม (ใบเก่า)
   const nm = glassDisplayName(s);
   return /^[A-Za-z]/.test(nm) ? `- กระจก ${nm}` : `- กระจก${nm}`;
@@ -1747,7 +1748,7 @@ export default function Calculator40Client({ customers = [], priceOverride, line
                       <div key={o.key} className="block">
                         <span className="text-xs font-medium text-ink-3">{o.label}</span>
                         <GlassPicker value={spec[o.key] ?? ""} onChange={(v) => setSpec((s) => ({ ...s, [o.key]: v }))}
-                          groups={o.glassOnly ? glassGroupsOnly(glassGroups, o.glassOnly) : glassGroups.filter((g) => g.cat !== "แทนกระจก")} className="mt-1.5" ariaLabel={o.label}
+                          groups={o.glassOnly ? glassGroupsOnly(glassGroups, o.glassOnly) : glassGroupsRealOnly(glassGroups)} className="mt-1.5" ariaLabel={o.label}
                           emptyLabel={o.forMaterial
                             ? `${stdName ?? matNow} (มาตรฐาน)`
                             : `ตามบาน (${glassDisplayName(glassType || prod.defGlass || "")})`} />

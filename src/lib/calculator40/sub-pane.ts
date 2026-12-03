@@ -18,7 +18,7 @@ import { PRODUCTS } from "./products.mjs";
 import { panePrice, PANE_BY_KEY, type PaneProfit } from "./pane-calc.ts";
 import { addonSummary } from "./room-desc.ts";
 // @ts-expect-error — glass-catalog เป็น ESM JS ล้วน
-import { glassDisplayName } from "./glass-catalog.mjs";
+import { glassDisplayName, isRoofSheetGlass } from "./glass-catalog.mjs";
 
 export type SubPane = {
   key: number;
@@ -121,7 +121,7 @@ export function subDesc(s: SubPane): string {
   const formTxt = s.form && sp && (sp.forms ?? []).includes(s.form) && s.form !== sp.defForm ? ` แบบ${s.form}` : "";
   let d = `${s.label}${formTxt} ${s.w || 1}×${s.h || 1}ม.${(s.n || 1) > 1 ? ` ${s.n}บาน` : ""}`;
   if ((s.openCt || 0) + (s.fixCt || 0) > 0) d += ` (เปิด ${s.openCt || 0}/ติดตาย ${s.fixCt || 0})`;
-  if (s.glass) d += ` กระจก${glassDisplayName(s.glass)}`;   // เลือกกระจกต่างจากบานหลัก → บอกในใบด้วย
+  if (s.glass) d += isRoofSheetGlass(s.glass) ? ` ${glassDisplayName(s.glass)} แทนกระจก` : ` กระจก${glassDisplayName(s.glass)}`;   // เลือกกระจกต่างจากบานหลัก → บอกในใบด้วย
   if (subIsLegacy(s)) {
     if (s.mat === "frame") d += " +มุ้งเฟรม";
     else if (s.mat === "pleat") d += " +มุ้งจีบ";

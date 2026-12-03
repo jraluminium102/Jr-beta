@@ -4,7 +4,7 @@
 //   ค้นหา: แยกคำด้วยช่องว่าง ทุกคำต้องเจอในชื่อโชว์หรือค่าที่เก็บ (ไม่สนช่องว่าง/จุด) เช่น "ใส6" · "เทมเปอร์ 10" · "ชา"
 //   Enter = เลือกตัวแรกที่เจอ · ↑↓ = เลื่อน · Esc = ปิด
 import { useEffect, useMemo, useRef, useState } from "react";
-import { glassCanonical, glassDisplayName, filterGlassGroups } from "@/lib/calculator40/glass-catalog.mjs";
+import { glassCanonical, glassDisplayName, filterGlassGroups, isRoofSheetGlass } from "@/lib/calculator40/glass-catalog.mjs";
 
 export type GlassGroup = { cat: string; items: { value: string; label: string }[] };
 
@@ -29,7 +29,8 @@ export default function GlassPicker({ value, onChange, groups, emptyLabel, size 
   const canon = value ? glassCanonical(value) : "";
   const all = useMemo(() => groups.flatMap((g) => g.items), [groups]);
   const cur = value ? all.find((it) => it.value === canon || it.value === value) : null;
-  const shown = value ? (cur?.label ?? glassDisplayName(value)) : (emptyLabel ?? "—");
+  // แผ่นหลังคาแทนกระจก (3 ธ.ค.69): ในรายการชื่อสั้น ("โพลีตัน") เพราะอยู่ใต้หัวหมวด · ช่องที่ปิดอยู่ไม่มีหัวหมวด → โชว์ชื่อเต็ม "แผ่นหลังคา โพลีตัน"
+  const shown = value ? (isRoofSheetGlass(value) ? glassDisplayName(value) : (cur?.label ?? glassDisplayName(value))) : (emptyLabel ?? "—");
 
   const filtered = useMemo(() => filterGlassGroups(groups, q) as GlassGroup[], [groups, q]);
   // ตัวเลือกแบบแบน (รวม "ว่าง" ถ้ามี และไม่ได้พิมพ์ค้นหา) — ใช้กับปุ่มลูกศร/Enter
@@ -87,7 +88,7 @@ export default function GlassPicker({ value, onChange, groups, emptyLabel, size 
       {open && (
         <div className="absolute z-50 mt-1 left-0 min-w-full w-max max-w-[min(92vw,420px)] rounded-xl border border-line bg-white shadow-lg p-2">
           <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey}
-            placeholder="พิมพ์ค้นหา เช่น ใส 6 · เทมเปอร์ · ชา · ลามิเนต"
+            placeholder="พิมพ์ค้นหา เช่น ใส 6 · เทมเปอร์ · ลามิเนต · แผ่นหลังคา"
             className="w-full rounded-lg border border-line px-3 py-2 text-sm outline-none focus:border-brand" />
           <div ref={list} role="listbox" className="mt-2 max-h-72 overflow-y-auto">
             {emptyLabel != null && !q.trim() && row({ value: "", label: emptyLabel })}

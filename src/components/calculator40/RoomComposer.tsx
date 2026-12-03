@@ -31,7 +31,7 @@ import AddonsSection from "@/components/calculator40/AddonsSection";
 import { ALU_COLOR_LABEL, resolveAluColor, aluColorKeysFor } from "@/lib/calculator40/alu-colors";
 // ชื่อโชว์/ลำดับกระจกตามลิสต์เจ้าของ (4 พ.ย.69) — ชุดเดียวกับหน้า G1
 // @ts-expect-error — ESM JS ล้วน
-import { glassOptionGroups, glassDisplayName, glassCanonical, glassGroupsOnly, isRoofGlassMaterial, roofMaterialLabel, roofMaterialOptions, roofMaterialSelectValue, ROOF_GLASS_MATERIAL_LABELS, ROOF_GLASS_STD } from "@/lib/calculator40/glass-catalog.mjs";
+import { glassOptionGroups, glassDisplayName, glassCanonical, glassGroupsOnly, glassGroupsRealOnly, isRoofGlassMaterial, roofMaterialLabel, roofMaterialOptions, roofMaterialSelectValue, ROOF_GLASS_MATERIAL_LABELS, ROOF_GLASS_STD } from "@/lib/calculator40/glass-catalog.mjs";
 import GlassPicker from "@/components/calculator40/GlassPicker";
 import CmInput from "@/components/calculator40/CmInput";
 // @ts-expect-error — engine เป็น ESM JS ล้วน
@@ -535,7 +535,7 @@ function ColsEditor({
                       <span className="text-ink-3">{o.label}</span>
                       <GlassPicker value={paneSpec(prod, sel)[o.key] ?? ""} size="sm" className="min-w-[160px]" ariaLabel={o.label}
                         onChange={(v) => onPatchPane(sel.key, { spec: { ...paneSpec(prod, sel), [o.key]: v } })}
-                        groups={glassGroups.filter((g) => g.cat !== "แทนกระจก")} emptyLabel="ตามบาน" />
+                        groups={glassGroupsRealOnly(glassGroups)} emptyLabel="ตามบาน" />
                     </span>
                   );
                 }

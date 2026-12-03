@@ -114,6 +114,59 @@ export const GLASS_NO_PRICE = [];
 /** ตัวเลือก "แทนกระจก" (ไม่อยู่ในตารางราคากระจก — engine คิดเป็นแผ่น/เกล็ด ดู isPanelGlass) */
 export const GLASS_EXTRA = ['แผ่นคอมโพสิต', 'แผ่นลูกฟูก', 'เกล็ด Z 1"', 'เกล็ด Z 1.6"'];
 
+// ── แผ่นหลังคา ใช้แทนกระจก (เจ้าของ 3 ธ.ค.69: "เพิ่มแผ่นหลังคาเข้าไปในดรอปดาวกระจกของทุก ๆ บาน คือใช้แผ่นหลังคาแทนกระจก ทำหมวดให้อยู่ด้วยกัน") ──
+//   · ราคา = ราคาแผ่นจากตารางแผ่นหลังคาเดียวกับงานหลังคา/ผนังแผ่นหลังคา (PB.ROOFMAT) — ไม่มีตารางราคาแยก แก้ราคาแผ่นที่เดียวขยับทุกจุด
+//   · แผ่นที่ตารางคิดเป็น "แผ่น" หรือ "เมตร" แปลงเป็น ตร.ม. ด้วยพื้นที่ที่ 1 หน่วยปูได้ (ตัวเลขเดียวกับผนังแผ่นหลังคา wall_roofsheet):
+//       ไวนิลขาว 0.25×7 = 1.75 · ไวนิล เทา/น้ำตาล 0.342×6 = 2.052 · ดีไลท์ 1.0×2.4 = 2.4 · โพลีตัน กว้าง 1.22 (ราคา/ม.ยาว)
+//   · คูณเผื่อเศษแผ่น 20% เหมือนหลังคา/ผนัง (buf_roof ในไฟล์ถอดทุน "ใช้กับแผ่นหลังคาทุกชนิด")
+//   · คิดเป็น "ทุน" แทนค่ากระจกของบานนั้น แล้วเข้าสูตรกำไรของรุ่นตามปกติ (ไม่ใช่ราคาเหมา) — โครง/อุปกรณ์/ค่าแรงของบานเหมือนเดิม
+//   · ค่าที่เก็บ = "แผ่นหลังคา " + คีย์ในตารางแผ่นหลังคา (ไม่ชนกับคีย์กระจก)
+export const ROOF_SHEET_CAT = 'แผ่นหลังคา';
+export const ROOF_SHEET_PREFIX = 'แผ่นหลังคา ';
+export const ROOF_SHEET_BUF = 1.2;   // ต้องเท่า ROOF_BUF ใน products.mjs (verify-glass-catalog เทียบให้)
+/** [ชื่อในดรอปดาวน์, คีย์ราคา PB.ROOFMAT, ตร.ม. ที่ 1 หน่วยราคาปูได้ (1 = ราคาเป็น /ตร.ม. อยู่แล้ว), คีย์น้ำหนัก PB.ROOFMAT_KG] */
+export const ROOF_SHEETS = [
+  ['โพลีตัน', 'โพลีตัน', 1.22, 'โพลีตัน'],
+  ['ดีไลท์', 'ดีไลท์', 2.4, 'ดีไลท์'],
+  ['ไวนิล สีขาว', 'ไวนิล', 1.75, 'ไวนิล'],
+  ['ไวนิล สีเทา / สีน้ำตาล', 'ไวนิล สี', 2.052, 'ไวนิล'],
+  ['ชินโคร์ Shade 4 มม.', 'ชินโคร์ Shade 4มม', 1, 'ชินโคร์ Shade 4มม'],
+  ['ชินโคร์ Sup', 'ชินโคร์ Sup', 1, 'ชินโคร์ Sup'],
+  ['ชินโคร์ HC', 'ชินโคร์ HC', 1, 'ชินโคร์ HC'],
+  ['ชินโคร์ Prime 10 มม.', 'ชินโคร์ Prime 10มม', 1, 'ชินโคร์ Prime 10มม'],
+  ['ชินโคร์ Grand 10 มม.', 'ชินโคร์ Grand 10มม', 1, 'ชินโคร์ Grand 10มม'],
+  ['เมทัลชีท EPS 1 นิ้ว PVC', 'เมทัลชีท EPS 1 นิ้ว PVC', 1, 'เมทัลชีท EPS 1 นิ้ว PVC'],
+  ['เมทัลชีท EPS 2 นิ้ว PVC', 'เมทัลชีท EPS 2 นิ้ว PVC', 1, 'เมทัลชีท EPS 2 นิ้ว PVC'],
+  ['เมทัลชีท EPS 2 นิ้ว เหล็ก', 'เมทัลชีท EPS 2 นิ้ว เหล็ก', 1, 'เมทัลชีท EPS 2 นิ้ว เหล็ก'],
+];
+const ROOF_SHEET_BY_VALUE = new Map(ROOF_SHEETS.map(([label, key, cover, kgKey]) => [ROOF_SHEET_PREFIX + key, { value: ROOF_SHEET_PREFIX + key, label, key, cover, kgKey }]));
+/** ข้อมูลแผ่นหลังคาจากค่าที่เก็บในช่องกระจก · ไม่ใช่แผ่นหลังคา = null */
+export function roofSheetOf(v) { return ROOF_SHEET_BY_VALUE.get(String(v ?? '')) || null; }
+export const isRoofSheetGlass = (v) => ROOF_SHEET_BY_VALUE.has(String(v ?? ''));
+/** ราคาแผ่นจากตาราง แปลงเป็น บาท/ตร.ม. (ยังไม่เผื่อเศษ) — "ราคาแผ่นหลังคาต่อ ตร.ม. เอาแค่แผ่น" */
+export function roofSheetSheetPerSqm(PB, v) {
+  const e = roofSheetOf(v);
+  const p = e ? Number(((PB && PB.ROOFMAT) || {})[e.key]) || 0 : 0;
+  return p > 0 ? Math.round((p / e.cover) * 100) / 100 : 0;
+}
+/** ทุนต่อ ตร.ม. ที่เข้าบาน = ราคาแผ่น/ตร.ม. × เผื่อเศษ 20% · ไม่มีราคา = 0 (เอนจินเตือน) */
+export function roofSheetCostPerSqm(PB, v) {
+  const e = roofSheetOf(v);
+  const p = e ? Number(((PB && PB.ROOFMAT) || {})[e.key]) || 0 : 0;
+  return p > 0 ? Math.round((p / e.cover) * ROOF_SHEET_BUF * 100) / 100 : 0;
+}
+/** น้ำหนัก กก./ตร.ม. ของแผ่น (ตารางเดียวกับหลังคา) · ไม่มี = 0 */
+export function roofSheetKgPerSqm(PB, v) {
+  const e = roofSheetOf(v);
+  return e ? Number(((PB && PB.ROOFMAT_KG) || {})[e.kgKey]) || 0 : 0;
+}
+/** ชื่อที่พิมพ์/โชว์: "แผ่นหลังคา โพลีตัน" */
+const roofSheetName = (e) => ROOF_SHEET_PREFIX + e.label;
+/** ช่องที่ต้องเป็น "กระจกจริง" เท่านั้น (ช่องแสง · กระจกแยกของรุ่น) — ตัดกลุ่ม แทนกระจก + แผ่นหลังคา ออก */
+export function glassGroupsRealOnly(groups) {
+  return (groups || []).filter((g) => g.cat !== 'แทนกระจก' && g.cat !== ROOF_SHEET_CAT);
+}
+
 const NAME_TO_KEY = new Map(GLASS_NAMED);
 const KEY_TO_NAME = new Map();   // คีย์ราคา → ชื่อโชว์ตัวแรกที่ชี้มา (ใบเก่า)
 for (const [name, key] of GLASS_NAMED) if (!KEY_TO_NAME.has(key)) KEY_TO_NAME.set(key, name);
@@ -138,6 +191,8 @@ export function glassDisplayName(v) {
   if (NAME_TO_KEY.has(s)) return s;            // เป็นชื่อโชว์อยู่แล้ว
   if (KEY_TO_NAME.has(s)) return KEY_TO_NAME.get(s);   // ใบเก่าเก็บคีย์ราคา
   if (GLASS_EXTRA.includes(s)) return s;
+  const rs = roofSheetOf(s);
+  if (rs) return roofSheetName(rs);            // แผ่นหลังคาแทนกระจก → "แผ่นหลังคา โพลีตัน"
   return autoName(s);
 }
 
@@ -162,9 +217,13 @@ export function glassOptionGroups(PB) {
   }
   const rest = Object.keys(G).filter((k) => !used.has(k)).map((k) => ({ value: k, label: autoName(k) }));
   const extra = GLASS_EXTRA.map((k) => ({ value: k, label: k }));
+  // แผ่นหลังคาแทนกระจก (3 ธ.ค.69) — เฉพาะแผ่นที่มีราคาในตารางแผ่นหลังคา (ไม่งั้นคิดเป็น 0)
+  const R = (PB && PB.ROOFMAT) || {};
+  const sheets = [...ROOF_SHEET_BY_VALUE.values()].filter((e) => R[e.key] > 0).map((e) => ({ value: e.value, label: e.label }));
   return [
     { cat: 'รายการหลัก', items: named },
     ...(rest.length ? [{ cat: 'อื่น ๆ (ยังไม่จัดชื่อ)', items: rest }] : []),
+    ...(sheets.length ? [{ cat: ROOF_SHEET_CAT, items: sheets }] : []),
     { cat: 'แทนกระจก', items: extra },
   ];
 }
@@ -173,7 +232,7 @@ export function glassOptionGroups(PB) {
 export function glassGroupsOnly(groups, word) {
   const w = String(word ?? '');
   return (groups || [])
-    .filter((g) => g.cat !== 'แทนกระจก')
+    .filter((g) => g.cat !== 'แทนกระจก' && g.cat !== ROOF_SHEET_CAT)
     .map((g) => ({ ...g, items: g.items.filter((it) => String(it.label).includes(w) || String(it.value).includes(w)) }))
     .filter((g) => g.items.length > 0);
 }
