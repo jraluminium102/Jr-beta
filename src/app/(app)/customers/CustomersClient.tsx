@@ -16,8 +16,14 @@ type CustJob = {
 
 const EMPTY = { name: "", job: "", address: "", tax_id: "", line_id: "", line_id_prev: "", phone: "", contact_person: "" };
 // นามออกบิลเริ่มต้น (นามหลัก) — กรอกได้ตั้งแต่ตอนสร้างลูกค้าใหม่ (นิติบุคคล/สาขา/ที่อยู่จัดส่ง)
-type BillingDraft = { kind: "INDIVIDUAL" | "COMPANY"; bill_name: string; branch: string; ship_address: string };
-const EMPTY_BILLING: BillingDraft = { kind: "INDIVIDUAL", bill_name: "", branch: "สำนักงานใหญ่", ship_address: "" };
+//   3 ธ.ค.69 (เจ้าของ: "นิติบุคคล / บุคคลธรรมดา ต้องแยกข้อมูลกันได้ ไม่รวมกัน") — ชื่อแยกช่องตามประเภท สลับแท็บแล้วชื่อไม่ตามไปทับกัน
+type BillingDraft = { kind: "INDIVIDUAL" | "COMPANY"; names: { INDIVIDUAL: string; COMPANY: string }; branch: string; ship_address: string };
+const EMPTY_BILLING: BillingDraft = { kind: "INDIVIDUAL", names: { INDIVIDUAL: "", COMPANY: "" }, branch: "สำนักงานใหญ่", ship_address: "" };
+// นามหลักของลูกค้าใหม่เป็นประเภทไหน: กรอกชื่อแท็บเดียว = แท็บที่มีชื่อ (ไม่ขึ้นกับว่าตอนกดบันทึกเปิดแท็บไหนค้างอยู่) · กรอก 2 แท็บ หรือไม่กรอกเลย = แท็บที่เปิดอยู่
+function billingMainKind(b: BillingDraft): "INDIVIDUAL" | "COMPANY" {
+  const other = b.kind === "COMPANY" ? "INDIVIDUAL" : "COMPANY";
+  return !b.names[b.kind].trim() && b.names[other].trim() ? other : b.kind;
+}
 
 export default function CustomersClient({ initial, canWrite }: { initial: Customer[]; canWrite: boolean }) {
   const [list, setList] = useState<Customer[]>(initial);
@@ -166,22 +172,25 @@ export default function CustomersClient({ initial, canWrite }: { initial: Custom
     } else {
       // ลูกค้าใหม่ — trigger สร้าง "นามหลัก" ให้แล้ว · อัปเดตด้วยข้อมูลนิติบุคคล/สาขา/ที่อยู่จัดส่งที่กรอก
       const newC = json.data;
-      await syncDefaultBilling(newC?.id);
+      const billOk = await syncDefaultBilling(newC?.id);
       setList([newC, ...list]);
       setSel(newC);
+      // ลูกค้าบันทึกแล้ว แต่นามออกบิลลงไม่ครบ → บอกให้รู้ (เดิมเงียบ) · แก้ต่อได้ที่ "นามออกบิล" ด้านล่างของลูกค้าคนนี้
+      if (!billOk) window.alert("บันทึกลูกค้าแล้ว แต่นามออกบิลบันทึกไม่ครบ\nเลื่อนลงดูหัวข้อ \"นามออกบิล\" ของลูกค้าคนนี้ แล้วกรอกส่วนที่ขาดอีกครั้ง");
     }
     setAdding(false); setEditId(null); setForm(EMPTY); setBilling(EMPTY_BILLING);
   }
 
   // อัปเดต "นามหลัก" ที่ trigger สร้างให้ตอนสร้างลูกค้าใหม่ ด้วยข้อมูลนิติบุคคล/สาขา/ที่อยู่จัดส่ง
   // เลขภาษี/ที่อยู่บิล/ผู้ติดต่อ/เบอร์ ใช้จากฟอร์มลูกค้าด้านบน
-  async function syncDefaultBilling(customerId?: number) {
-    if (!customerId) return;
+  async function syncDefaultBilling(customerId?: number): Promise<boolean> {
+    if (!customerId) return true;
+    const mainKind = billingMainKind(billing);
     const bbody = {
-      kind: billing.kind,
-      bill_name: billing.bill_name.trim() || form.name.trim(),
+      kind: mainKind,
+      bill_name: billing.names[mainKind].trim() || form.name.trim(),
       tax_id: form.tax_id,
-      branch: billing.kind === "COMPANY" ? (billing.branch.trim() || "สำนักงานใหญ่") : "สำนักงานใหญ่",
+      branch: mainKind === "COMPANY" ? (billing.branch.trim() || "สำนักงานใหญ่") : "สำนักงานใหญ่",
       address: form.address,
       ship_address: billing.ship_address,
       contact_person: form.contact_person,
@@ -192,18 +201,32 @@ export default function CustomersClient({ initial, canWrite }: { initial: Custom
       const j = await r.json().catch(() => null);
       const rows = (j?.data ?? []) as { id: number; is_default: boolean }[];
       const def = rows.find((p) => p.is_default) ?? rows[0];
+      let allOk = r.ok;
       if (def) {
-        await fetch(`/api/billing-profiles/${def.id}`, {
+        const r1 = await fetch(`/api/billing-profiles/${def.id}`, {
           method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(bbody),
         });
+        if (!r1.ok) allOk = false;
       } else {
         // เผื่อ trigger ยังไม่ถูกติดตั้ง — สร้างนามหลักเอง
-        await fetch(`/api/billing-profiles`, {
+        const r1 = await fetch(`/api/billing-profiles`, {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ ...bbody, customer_id: customerId, is_default: true }),
         });
+        if (!r1.ok) allOk = false;
       }
-    } catch { /* นามออกบิลแก้ทีหลังในรายละเอียดลูกค้าได้ */ }
+      // กรอกชื่อไว้ทั้ง 2 แท็บ → อีกประเภทเก็บเป็นนามแยกอีก 1 นาม (ไม่ใช่นามหลัก · ที่อยู่/เลขภาษีของนามนั้นเติมทีหลังได้)
+      const otherKind = mainKind === "COMPANY" ? "INDIVIDUAL" : "COMPANY";
+      const otherName = billing.names[otherKind].trim();
+      if (otherName && otherName !== bbody.bill_name) {
+        const r2 = await fetch(`/api/billing-profiles`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ customer_id: customerId, kind: otherKind, bill_name: otherName, contact_person: form.contact_person, phone: form.phone }),
+        });
+        if (!r2.ok) allOk = false;
+      }
+      return allOk;
+    } catch { return false; }
   }
 
   return (
@@ -279,8 +302,8 @@ export default function CustomersClient({ initial, canWrite }: { initial: Custom
                     ))}
                   </div>
                   <label className="block">
-                    <span className="text-xs font-medium text-ink-3">ชื่อที่ออกบิล {billing.bill_name.trim() ? "" : "(เว้นว่าง = ใช้ชื่อลูกค้า)"}</span>
-                    <input value={billing.bill_name} onChange={(e) => setBilling({ ...billing, bill_name: e.target.value })}
+                    <span className="text-xs font-medium text-ink-3">{billing.kind === "COMPANY" ? "ชื่อบริษัท" : "ชื่อที่ออกบิล"} {billing.names[billing.kind].trim() ? "" : "(เว้นว่าง = ใช้ชื่อลูกค้า)"}</span>
+                    <input value={billing.names[billing.kind]} onChange={(e) => setBilling({ ...billing, names: { ...billing.names, [billing.kind]: e.target.value } })}
                       placeholder={billing.kind === "COMPANY" ? "ชื่อบริษัท" : "ชื่อ-สกุล"}
                       className="w-full glass-soft rounded-lg px-3 py-2 mt-1 outline-none text-sm" />
                   </label>
@@ -299,6 +322,22 @@ export default function CustomersClient({ initial, canWrite }: { initial: Custom
                     <textarea value={billing.ship_address} onChange={(e) => setBilling({ ...billing, ship_address: e.target.value })} rows={2}
                       className="w-full glass-soft rounded-lg px-3 py-2 mt-1 outline-none text-sm resize-none" />
                   </label>
+                  {(() => {
+                    const mk = billingMainKind(billing);
+                    const ok = mk === "COMPANY" ? "INDIVIDUAL" : "COMPANY";
+                    const on = billing.names[ok].trim();
+                    const lb = (k: string) => (k === "COMPANY" ? "นิติบุคคล" : "บุคคลธรรมดา");
+                    if (mk !== billing.kind) return (
+                      <p className="text-[11px] text-amber-800 bg-amber-50 rounded-lg px-2.5 py-1.5">
+                        แท็บนี้ยังไม่ได้ใส่ชื่อ — จะบันทึกนามหลักเป็น{lb(mk)} &ldquo;{billing.names[mk].trim()}&rdquo; ที่กรอกไว้ในอีกแท็บ (ไม่สร้างนาม{lb(billing.kind)})
+                      </p>
+                    );
+                    return on ? (
+                      <p className="text-[11px] text-amber-800 bg-amber-50 rounded-lg px-2.5 py-1.5">
+                        จะบันทึกเป็น 2 นามแยกกัน: {lb(mk)} = นามหลัก เพราะเป็นแท็บที่เปิดอยู่ (ใช้เลขภาษี/ที่อยู่จากช่องด้านบน) + {lb(ok)} &ldquo;{on}&rdquo; (ที่อยู่/เลขภาษีของนามนี้เติมทีหลังได้) · อยากให้อีกนามเป็นนามหลัก ให้กดเปิดแท็บนั้นก่อนบันทึก · ไม่ต้องการนาม{lb(ok)} ให้ลบชื่อในแท็บนั้นออก
+                      </p>
+                    ) : null;
+                  })()}
                   <p className="text-[11px] text-ink-3">เลขภาษี/ที่อยู่บิล/ผู้ติดต่อ ใช้จากช่องด้านบน · เพิ่มนามออกบิลอื่นได้ภายหลังในรายละเอียดลูกค้า</p>
                 </div>
               )}
@@ -377,7 +416,7 @@ export default function CustomersClient({ initial, canWrite }: { initial: Custom
               </div>
 
               {/* นามออกบิล — ออกเอกสารได้หลายนาม (บุคคล/บริษัท) */}
-              <BillingProfiles customerId={sel.id} canWrite={canWrite} />
+              <BillingProfiles key={sel.id} customerId={sel.id} canWrite={canWrite} />
 
               {/* หน้างานของลูกค้า — เห็นว่ามีหลายหน้างานใต้ชื่อเดียว (ลูกค้าเก่า หน้างานใหม่) */}
               <div className="mt-5">

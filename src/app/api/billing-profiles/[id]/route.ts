@@ -16,6 +16,10 @@ export async function PATCH(req: Request, { params }: Params) {
 
   const { data: cur } = await sb.from("billing_profiles").select("customer_id").eq("id", id).maybeSingle();
   if (!cur) return fail("ไม่พบนามออกบิล", 404);
+  // ฟอร์มทะเบียนแนบ customer_id มาด้วย → ไม่ตรง = หน้าจอค้างข้อมูลของลูกค้าคนอื่น ห้ามแก้ (กันข้อมูลข้ามลูกค้า)
+  if (body.customer_id != null && Number(body.customer_id) !== Number((cur as { customer_id: number }).customer_id)) {
+    return fail("นามนี้ไม่ใช่ของลูกค้าที่เปิดอยู่ — รีเฟรชหน้าแล้วลองใหม่", 409);
+  }
 
   const upd: Record<string, unknown> = {};
   if (typeof body.kind === "string") upd.kind = body.kind === "COMPANY" ? "COMPANY" : "INDIVIDUAL";
@@ -35,7 +39,15 @@ export async function PATCH(req: Request, { params }: Params) {
     upd.is_default = true;
   }
 
-  const { data, error } = await sb.from("billing_profiles").update(upd).eq("id", id).select("*").single();
+  if (Object.keys(upd).length === 0) return fail("ไม่มีข้อมูลให้แก้ไข");
+  let { data, error } = await sb.from("billing_profiles").update(upd).eq("id", id).select("*").single();
+  // กันพัง (เหมือน POST): ฟอร์มส่ง postal_code ทุกครั้ง — ถ้า migration 0077 ยังไม่รัน → ลองใหม่แบบตัดช่องนี้ออก
+  if (error && /postal_code/i.test(error.message ?? "") && "postal_code" in upd) {
+    const { postal_code: _drop, ...rest } = upd;
+    void _drop;
+    if (Object.keys(rest).length === 0) return fail(error.message, 500);
+    ({ data, error } = await sb.from("billing_profiles").update(rest).eq("id", id).select("*").single());
+  }
   if (error) return fail(error.message, 500);
   return ok(data);
 }
