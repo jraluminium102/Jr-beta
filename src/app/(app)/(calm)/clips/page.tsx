@@ -35,7 +35,7 @@ const DUE_CLS: Record<DueTone, string> = {
   none: "",
 };
 
-type ListData = { clips: Clip[]; today: string; needsMigration: boolean };
+type ListData = { clips: Clip[]; today: string; needsMigration: boolean; dbMsg?: string };
 
 // คอลัมน์กระดาน (ผ่าน + ตั้งเวลาแล้ว รวมคอลัมน์เดียว)
 const COLUMNS: { key: string; title: string; hint: string; statuses: ClipStatus[] }[] = [
@@ -141,6 +141,7 @@ export default function ClipsPage() {
         <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-900">
           <div className="font-bold">ยังใช้ไม่ได้ — ต้องรันไฟล์ <span className="font-mono">0177_clip_jobs.sql</span> ก่อน</div>
           <div className="text-sm mt-1">รันแล้วรีเฟรชหน้านี้ ระบบจะพร้อมใช้ทันที (ส่วนอื่นของเว็บไม่กระทบ)</div>
+          {q.data?.dbMsg && <div className="text-xs mt-2 font-mono text-amber-800/80 break-all">ฐานข้อมูลตอบ: {q.data.dbMsg}</div>}
         </div>
       )}
 

@@ -12,8 +12,8 @@ type Sb = { from: (t: string) => any };
 // GET /api/clips — กระดานคลิป (ยังไม่โพสต์ทั้งหมด + โพสต์แล้ว 45 วันล่าสุด)
 export const GET = withRoute(async () => {
   const ctx = await requirePermission("clips", "read");
-  const { clips, needsMigration } = await loadClips(ctx.supabase as unknown as Sb);
-  return ok({ clips, today: thaiToday(), needsMigration });
+  const { clips, needsMigration, dbMsg } = await loadClips(ctx.supabase as unknown as Sb);
+  return ok({ clips, today: thaiToday(), needsMigration, dbMsg });
 });
 
 const linkOrEmpty = z.string().trim().max(2000).optional().nullable();

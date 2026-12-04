@@ -56,14 +56,16 @@ export function normClip(r: Record<string, unknown>): Clip {
  * รายการคลิป: ทุกตัวที่ยังไม่โพสต์ + โพสต์แล้วไม่เกิน postedDays วัน
  *   คืน { clips, needsMigration } — ยังไม่รัน 0177 ไม่ throw (หน้าเว็บขึ้นกล่องบอกให้รัน)
  */
-export async function loadClips(sb: Sb, postedDays = 45): Promise<{ clips: Clip[]; needsMigration: boolean }> {
-  const since = addDays(thaiToday(), -postedDays) + "T00:00:00+07:00";
+export async function loadClips(sb: Sb, postedDays = 45): Promise<{ clips: Clip[]; needsMigration: boolean; dbMsg?: string }> {
+  // 00:00 เวลาไทย = 17:00Z ของวันก่อน · ใส่ "..." ครอบ (ค่ามี : ในตัวกรอง or ของ PostgREST)
+  const since = addDays(thaiToday(), -postedDays - 1) + "T17:00:00Z";
   const { data, error } = await sb.from("clip_jobs").select("*")
-    .or(`status.neq.posted,posted_at.gte.${since}`)
+    .or(`status.neq.posted,posted_at.gte."${since}"`)
     .order("clip_no", { ascending: false })   // ใหม่ก่อน — ถ้าเกิน 1,000 ตัว ตัวเก่าสุดหลุดแทนตัวใหม่
     .limit(1000);
   if (error) {
-    if (isMissingTable(error)) return { clips: [], needsMigration: true };
+    // แนบข้อความจริงจากฐานข้อมูลไว้ด้วย (รันแล้วยังขึ้นกล่องนี้ = ดูสาเหตุจริงได้)
+    if (isMissingTable(error)) return { clips: [], needsMigration: true, dbMsg: `${(error as DbErr)?.code ?? ""} ${(error as DbErr)?.message ?? ""}`.trim() };
     throw dbError(error as { code?: string; message: string });
   }
   return { clips: ((data ?? []) as Record<string, unknown>[]).map(normClip), needsMigration: false };
