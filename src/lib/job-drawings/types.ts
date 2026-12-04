@@ -75,6 +75,7 @@ export type JobDrawingsGetResponse = {
   quotations?: JobQuotationOption[];
   picked?: { id: number; code: string; revision_no: number } | null;
   rev_stale?: boolean;
+  name_options?: { name: string; label: string }[]; // ตัวเลือกชื่อหัวแบบ: ชื่อลูกค้า + นามออกบิล
 };
 
 export const DEFAULT_ANNOT_SIZE = 0.02;

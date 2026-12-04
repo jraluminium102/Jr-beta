@@ -7,6 +7,7 @@ import { can } from "@/lib/rbac";
 // generator ตัวจริง (pure JS ไม่มี type · เหมือน cover-sheets/generate) — ห้ามแก้ logic
 import { buildGroups } from "@/lib/cover-sheet/generate.mjs";
 import { pickJobQuotation, listJobQuotations } from "@/lib/cover-sheet/pick-quotation";
+import { jobNameOptions } from "@/lib/cover-sheet/name-options";
 import type { PrefillGroup } from "@/lib/job-drawings/types";
 
 export const dynamic = "force-dynamic";
@@ -113,6 +114,8 @@ export const GET = withRoute(async (req: Request) => {
   const rev_stale = !!(activeDrawing && activeDrawing.quotation_id != null && picked && picked.revision_no > (activeDrawing.quotation_rev_no ?? 0));
 
   const job = jobR.data as { job_code: string | null; customer_name: string; status: string; deposit_date: string | null };
+  // ตัวเลือกชื่อหัวแบบ (ชื่อลูกค้า / นามออกบิลบริษัท) — เจ้าของ 4 ธ.ค.69
+  const name_options = await jobNameOptions(sb, jobId, String(job.customer_name ?? ""));
   return ok({
     drawings: drawingsR.data ?? [],
     prefill,
@@ -122,6 +125,7 @@ export const GET = withRoute(async (req: Request) => {
     quotations,
     picked: picked ? { id: picked.id, code: picked.code, revision_no: picked.revision_no } : null,
     rev_stale,
+    name_options,
   });
 });
 

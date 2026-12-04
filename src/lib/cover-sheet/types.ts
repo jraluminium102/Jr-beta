@@ -20,6 +20,7 @@ export function effectiveHl(line: Pick<CoverLine, "hl" | "hlc">): HighlightColor
 }
 
 export type CoverContent = {
+  headerName?: string; // ชื่อหัวใบ (ว่าง = ชื่อลูกค้าในงาน) — เลือกนามบริษัท/พิมพ์เอง (เจ้าของ 4 ธ.ค.69)
   floorNote?: string;
   warnings?: string[]; // คำเตือนมุมซ้ายบน (เลือกจากดรอปดาวน์/พิมพ์เอง) เช่น "ระวังอลูมิเนียมคนละสี"
   left: CoverLine[];   // คอลัมน์ "สั่งของเตรียมผลิต" (แบน)
@@ -59,6 +60,7 @@ export type CoverSheetGetResponse = {
   quotations?: JobQuotationOption[];
   picked?: { id: number; code: string; revision_no: number } | null;
   rev_stale?: boolean;
+  name_options?: { name: string; label: string }[]; // ตัวเลือกชื่อหัวใบ: ชื่อลูกค้า + นามออกบิลจากใบเสนอ/ใบวางบิล
 };
 
 export type GenerateResponse = {

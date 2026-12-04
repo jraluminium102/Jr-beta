@@ -20,7 +20,7 @@ type Kind = "NEW" | "OLD" | "ADDON" | "SPECIAL";
 type Row = {
   id: string; job_code: string | null; customer_name: string; date: string | null; net: Money; net_vat: Money; sales: string; area: string; src: "bill" | "quote" | "none" | "manual"; stage: string; days?: number | null; note?: string;
   // แก้สมุดบัญชีด้วยมือ (24 พ.ย.69): manual = รายการที่เพิ่มเอง · adj = ช่องที่ตั้งทับ · *_auto = ค่าที่ระบบคิดเอง
-  manual: boolean; adj: { net: boolean; deposit: boolean; onsite: boolean }; net_auto: Money; deposit_auto: Money; onsite_auto: boolean;
+  manual: boolean; adj: { net: boolean; deposit: boolean; onsite: boolean; sales?: boolean; fee?: boolean }; net_auto: Money; deposit_auto: Money; onsite_auto: boolean; sales_auto?: string; fee_auto?: Money;
   line: string; assess_date: string | null; deposit: Money; deposit_gross: Money; fee: Money; vat: boolean; kind: Kind; kind_auto: boolean; kind_guess: Kind; onsite: boolean; ledger_note: string; cancelled: boolean;
 };
 type LeadRow = { assessed: number; won_cohort: number; close_rate: number; deposited: number; revenue: Money; deposit_sum: Money };
@@ -982,7 +982,8 @@ function LedgerTable({ rows, canFin, onChanged, title, period, canEdit, salesNam
                       <td className={`${td} text-center tabular-nums font-medium`}>{fmtDate(r.date)}</td>
                       {canFin && <td className={`${td} text-right tabular-nums`} title={r.vat ? `รับจริงรวม VAT ${baht(r.deposit_gross ?? 0)} บาท` : undefined}>{baht(r.deposit ?? 0)}
                         {r.adj.deposit && <div className="text-[11px] text-sky-800" title={`ระบบคิดได้ ${baht(r.deposit_auto ?? 0)} บาท`}><span className="rounded bg-sky-100 px-1">แก้เอง</span> เดิม {baht(r.deposit_auto ?? 0)}</div>}</td>}
-                      {canFin && <td className={`${td} text-right tabular-nums text-ink-3`}>{(r.fee ?? 0) ? baht(r.fee ?? 0) : "–"}</td>}
+                      {canFin && <td className={`${td} text-right tabular-nums text-ink-3`}>{(r.fee ?? 0) ? baht(r.fee ?? 0) : "–"}
+                        {r.adj.fee && <div className="text-[11px] text-sky-800" title={`ระบบคิดได้ ${baht(r.fee_auto ?? 0)} บาท`}><span className="rounded bg-sky-100 px-1">แก้เอง</span> เดิม {baht(r.fee_auto ?? 0)}</div>}</td>}
                       {canFin && <td className={`${td} text-right tabular-nums font-bold text-[15px]`}>{baht(r.net ?? 0)}
                         {r.src === "quote" && <div className="text-[11px] font-normal text-amber-700">จากใบเสนอ ยังไม่วางบิล</div>}
                         {r.src === "none" && <div className="text-[11px] font-normal text-red-700">ไม่มียอด</div>}
@@ -997,7 +998,8 @@ function LedgerTable({ rows, canFin, onChanged, title, period, canEdit, salesNam
                           </select>
                         )}
                       </td>
-                      <td className={`${td} whitespace-nowrap`}>{r.sales}</td>
+                      <td className={`${td} whitespace-nowrap`}>{r.sales}
+                        {r.adj.sales && <div className="text-[11px] text-sky-800" title={`ระบบดูว่าเป็น ${r.sales_auto ?? "-"}`}><span className="rounded bg-sky-100 px-1">แก้เอง</span> เดิม {r.sales_auto ?? "-"}</div>}</td>
                       <td className={`${td} text-center`}>
                         {canEdit && !r.cancelled ? (
                           <button onClick={() => toggleOnsite(r)} disabled={locked}
@@ -1016,7 +1018,7 @@ function LedgerTable({ rows, canFin, onChanged, title, period, canEdit, salesNam
                       {canEdit && (
                         <td className={td + " text-center"}>
                           {!r.cancelled && (
-                            <button onClick={() => setEditing(r)} disabled={locked} title={r.manual ? "แก้ / ลบ รายการที่เพิ่มเอง" : "แก้ยอดงาน ยอดมัดจำ หรือเอารายการนี้ออก"}
+                            <button onClick={() => setEditing(r)} disabled={locked} title={r.manual ? "แก้ / ลบ รายการที่เพิ่มเอง" : "แก้ยอดงาน ยอดมัดจำ ค่าประเมิน ชื่อคนประเมิน หรือเอารายการนี้ออก"}
                               className="press inline-flex items-center gap-1 rounded-lg border border-black/10 bg-white px-2 py-1 text-[12.5px] font-semibold text-ink-2 hover:border-brand hover:text-brand">
                               <Icon name="pencil" size={13} /> แก้
                             </button>

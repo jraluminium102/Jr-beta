@@ -100,7 +100,7 @@ export default async function CoverSheetPrintPage({ params }: { params: { jobId:
             {/* กลาง: ชื่อลูกค้า (ตามด้วยชื่อเซลล์ในวงเล็บ ถ้ามี) */}
             <div style={{ fontSize: 20, textAlign: "center", whiteSpace: "nowrap", paddingTop: 4 }}>
               <span style={{ fontWeight: 700 }}>ชื่อลูกค้า</span>{" "}
-              <span style={{ fontWeight: 700 }}>{job.customer_name || "—"}</span>
+              <span style={{ fontWeight: 700 }}>{String((content as { headerName?: string } | null)?.headerName ?? "").trim() || job.customer_name || "—"}</span>
               {salesName && <span style={{ fontWeight: 400, fontSize: 16 }}>{" "}({salesName})</span>}
             </div>
             {/* ขวา: งานพื้น (โชว์เมื่อกรอกไว้) */}

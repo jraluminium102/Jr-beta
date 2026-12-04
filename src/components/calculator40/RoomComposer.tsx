@@ -512,6 +512,22 @@ function ColsEditor({
                 const altLocked = (isAltField && paneSpec(prod, sel).gslat !== "ระแนงสลับ") || (o.showIf && paneSpec(prod, sel)[o.showIf.key] !== o.showIf.val);
                 // specOpts ตัวเลข (ขนาดประตู/ช่องปูนของ Shower) — ต้องกรอกได้เหมือน G1 ไม่งั้นคิดจากค่าตั้งต้นเสมอ
                 if (o.type === "number") {
+                  // ช่อง "ราคาขาย (กรอกเอง)" — เด่นแบบเดียวกับหน้าคิดราคา (เจ้าของ 4 ธ.ค.69 มองไม่เห็นช่อง)
+                  const mustFill = !o.unitM && (o.must || (typeof o.label === "string" && /กรอกเอง/.test(o.label)));
+                  if (mustFill) {
+                    const v = paneSpec(prod, sel)[o.key];
+                    const empty = !(Number(v) > 0);
+                    return (
+                      <span key={o.key} className="inline-flex items-center gap-1.5">
+                        <span className="rounded bg-amber-400 text-gray-900 px-1.5 py-0.5 font-bold">✎ {o.label}</span>
+                        <input type="number" step={o.step ?? 1} min={0} value={v ?? ""} placeholder="ราคา/ตร.ม."
+                          onChange={(e) => onPatchPane(sel.key, { spec: { ...paneSpec(prod, sel), [o.key]: e.target.value } })}
+                          disabled={altLocked}
+                          className={`min-h-[34px] w-28 rounded-lg px-2 py-1 outline-none tabular-nums text-[13px] font-semibold bg-white text-gray-900 placeholder:text-gray-400 border-2 ${empty ? "border-rose-500" : "border-amber-400"} disabled:opacity-40`} />
+                        {empty && <span className="font-semibold text-rose-400">ยังไม่กรอก = ราคา 0</span>}
+                      </span>
+                    );
+                  }
                   return (
                     <span key={o.key} className="inline-flex items-center gap-1">
                       <span className={altLocked ? "text-ink-3/40" : "text-ink-3"}>{o.label}</span>

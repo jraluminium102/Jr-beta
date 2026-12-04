@@ -11,7 +11,8 @@ import { MANUAL_PREFIX, type LedgerKind } from "@/lib/stats-ledger";
  * หน้าต่างแก้สมุดบัญชี (ยอดมัดจำ) ในหน้าสถิติ — เจ้าของสั่ง 24 พ.ย.69
  *   row = null            → เพิ่มรายการที่ไม่มีในระบบ
  *   row.manual            → แก้/ลบ รายการที่เพิ่มเอง
- *   row เป็นงานในระบบ      → แก้ยอดงาน / ยอดมัดจำ / มัดจำหน้างาน ทับค่าที่ระบบคิด · เอาออกจากยอดมัดจำ
+ *   row เป็นงานในระบบ      → แก้ยอดงาน / ยอดมัดจำ / ค่าประเมิน / ชื่อคนประเมิน / มัดจำหน้างาน ทับค่าที่ระบบคิด · เอาออกจากยอดมัดจำ
+ *                            (ค่าประเมิน + ชื่อคนประเมิน เพิ่ม 4 ธ.ค.69 ตามที่เจ้าของขอ)
  *   ทุกอย่างมีผลเฉพาะตัวเลขหน้าสถิติ ไม่แตะงาน ใบวางบิล หรือการเงินจริง
  */
 export type LedgerEditRow = {
@@ -19,8 +20,9 @@ export type LedgerEditRow = {
   date: string | null; assess_date: string | null;
   deposit: number | null; net: number | null; fee: number | null;
   vat: boolean; kind: LedgerKind; sales: string; onsite: boolean; ledger_note: string;
-  manual: boolean; adj: { net: boolean; deposit: boolean; onsite: boolean };
+  manual: boolean; adj: { net: boolean; deposit: boolean; onsite: boolean; sales?: boolean; fee?: boolean };
   net_auto: number | null; deposit_auto: number | null; onsite_auto: boolean;
+  sales_auto?: string; fee_auto?: number | null;
   src: "bill" | "quote" | "none" | "manual";
 };
 
@@ -43,7 +45,7 @@ async function call(method: string, url: string, body?: unknown) {
 }
 /** ใช้ร่วมกับตาราง (สลับมัดจำหน้างาน · เอากลับ · แก้ใหม่/เก่า ของรายการที่เพิ่มเอง) */
 export const ledgerApi = {
-  patchJob: (job_id: string, body: { net?: number | null; deposit?: number | null; onsite?: boolean | null; excluded?: boolean }) => call("PATCH", "/api/stats/ledger", { job_id, ...body }),
+  patchJob: (job_id: string, body: { net?: number | null; deposit?: number | null; onsite?: boolean | null; excluded?: boolean; sales?: string | null; fee?: number | null }) => call("PATCH", "/api/stats/ledger", { job_id, ...body }),
   addManual: (body: Record<string, unknown>) => call("POST", "/api/stats/ledger", body),
   putManual: (rowId: string, body: Record<string, unknown>) => call("PUT", "/api/stats/ledger", { id: rowId.slice(MANUAL_PREFIX.length), ...body }),
   delManual: (rowId: string) => call("DELETE", `/api/stats/ledger?id=${encodeURIComponent(rowId.slice(MANUAL_PREFIX.length))}`),
@@ -62,7 +64,8 @@ export function LedgerEditModal({ row, salesNames, onClose, onSaved }: {
   // ช่องเงิน — เก็บเป็นข้อความ (พิมพ์ลูกน้ำได้)
   const [net, setNet] = useState(numStr(row?.net));
   const [deposit, setDeposit] = useState(numStr(row?.deposit));
-  const [fee, setFee] = useState(numStr(row?.fee) === "0" ? "" : numStr(row?.fee));
+  //   ค่าประเมินที่ตั้งทับเป็น 0 เอง → โชว์ "0" (ไม่งั้นลบช่องจนว่างแล้วระบบไม่รู้ว่าแตะ ค่าทับ 0 ค้าง)
+  const [fee, setFee] = useState(row && !row.manual && row.adj.fee ? numStr(row.fee) : numStr(row?.fee) === "0" ? "" : numStr(row?.fee));
   // มัดจำหน้างาน: งานในระบบ = ตามระบบ/ใช่/ไม่ใช่ · รายการเพิ่มเอง = ใช่/ไม่ใช่
   const [onsite, setOnsite] = useState<"auto" | "yes" | "no">(isManual ? (row?.onsite ? "yes" : "no") : row.adj.onsite ? (row.onsite ? "yes" : "no") : "auto");
   // เฉพาะรายการเพิ่มเอง
@@ -107,10 +110,13 @@ export function LedgerEditModal({ row, salesNames, onClose, onSaved }: {
       return run(() => ledgerApi.putManual(row.id, body));
     }
     // งานในระบบ: ส่งเฉพาะช่องที่แตะจริง · กรอกเท่ากับค่าที่ระบบคิด = ไม่ตั้งทับ (กลับไปตามระบบ)
-    const body: { net?: number | null; deposit?: number | null; onsite?: boolean | null } = {};
+    const body: { net?: number | null; deposit?: number | null; onsite?: boolean | null; sales?: string | null; fee?: number | null } = {};
     //   ลบตัวเลขจนช่องว่าง = ใช้ค่าตามระบบ (ไม่ใช่ตั้งเป็น 0 — อยากได้ 0 ต้องพิมพ์ 0)
     if (net !== init.net) body.net = !net.trim() || same(n, row.net_auto ?? 0) ? null : n;
     if (deposit !== init.deposit) body.deposit = !deposit.trim() || same(d, row.deposit_auto ?? 0) ? null : d;
+    if (fee !== init.fee) body.fee = !fee.trim() || same(f, row.fee_auto ?? 0) ? null : f;
+    //   ชื่อคนประเมิน: ลบจนว่าง หรือพิมพ์ตรงกับที่ระบบหาเอง = กลับไปใช้ชื่อตามระบบ
+    if (sales.trim() !== init.sales.trim()) body.sales = !sales.trim() || sales.trim() === (row.sales_auto ?? "") ? null : sales.trim();
     //   เลือก ใช่/ไม่ใช่ ที่ตรงกับที่ระบบดูอยู่แล้ว = ไม่ตั้งทับ (เหมือนปุ่มสลับในตาราง)
     if (onsite !== init.onsite) body.onsite = onsite === "auto" || (onsite === "yes") === row.onsite_auto ? null : onsite === "yes";
     if (!Object.keys(body).length) return onClose();
@@ -172,6 +178,22 @@ export function LedgerEditModal({ row, salesNames, onClose, onSaved }: {
             {!isManual && autoHint(row.deposit_auto, !same(depNum, row.deposit_auto ?? 0), () => setDeposit(numStr(row.deposit_auto ?? 0)), "")}
           </div>
 
+          {!isManual && (
+            <>
+              <div><label className={lbl}>ค่าประเมิน/3D</label>
+                <input value={fee} onChange={(e) => setFee(e.target.value)} inputMode="decimal" className={`${inp} tabular-nums text-right`} placeholder="0" />
+                {autoHint(row.fee_auto ?? 0, !same(toNum(fee) ?? 0, row.fee_auto ?? 0), () => setFee(numStr(row.fee_auto ?? 0) === "0" ? "" : numStr(row.fee_auto ?? 0)), "จากคิวประเมิน")}
+              </div>
+              <div><label className={lbl}>คนประเมิน (เซลล์)</label>
+                <input value={sales} onChange={(e) => setSales(e.target.value)} list="ledger-sales-names" placeholder="เลือกหรือพิมพ์ชื่อ" className={inp} />
+                <datalist id="ledger-sales-names">{salesNames.map((n) => <option key={n} value={n} />)}</datalist>
+                <div className="text-[12px] text-ink-3 mt-1">
+                  ระบบดูว่าเป็น <b className="text-ink-2">{row.sales_auto || "ไม่ระบุ"}</b>
+                  {sales.trim() && sales.trim() !== (row.sales_auto ?? "") && <> · <button type="button" onClick={() => setSales(row.sales_auto && row.sales_auto !== "ไม่ระบุ" ? row.sales_auto : "")} className="press text-brand underline">ใช้ชื่อตามระบบ</button></>}
+                </div>
+              </div>
+            </>
+          )}
           {isManual && (
             <>
               <div><label className={lbl}>ค่าประเมิน/3D</label>

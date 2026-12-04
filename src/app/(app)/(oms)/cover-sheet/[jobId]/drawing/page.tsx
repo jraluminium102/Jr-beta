@@ -101,6 +101,7 @@ function DrawingEditorInner({ params }: { params: { jobId: string } }) {
   const [uploading, setUploading] = useState(false);
   const [uploadMsg, setUploadMsg] = useState<string | null>(null);
   const [uploadErr, setUploadErr] = useState<string | null>(null);
+  const [nameDraft, setNameDraft] = useState("");   // ช่องพิมพ์ชื่อหัวแบบเอง
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
   // คลิปบอร์ดก๊อปกล่องข้อความ — เก็บสไตล์ทั้งก้อน (ข้อความ/สี/ไฮไลต์/ขนาด/จัดแนว) ไว้ "วาง" ข้ามหน้าได้
@@ -186,6 +187,21 @@ function DrawingEditorInner({ params }: { params: { jobId: string } }) {
       size: DEFAULT_ANNOT_SIZE, text: b.text, color: b.color || "", align: "left",
       ...(b.hl ? { hl: b.hl } : {}),
     }]);
+    setDirty(true);
+  };
+  // เปลี่ยนชื่อหัวแบบทุกหน้า (กล่อง hdr-name-{p}) — หน้าที่ถูกลบกล่องชื่อไปแล้วเติมกลับที่ตำแหน่งเดิมของหัวแบบ
+  const setHeaderName = (name: string) => {
+    const nm = name.trim();
+    if (!nm || !selected) return;
+    setAnnotations((cur) => {
+      const out = cur.map((a) => (/^hdr-name-\d+$/.test(a.id ?? "") ? { ...a, text: nm } : a));
+      for (let p = 0; p < selected.pages.length; p++) {
+        if (!out.some((a) => a.page === p && a.id === `hdr-name-${p}`)) {
+          out.push({ id: `hdr-name-${p}`, page: p, xf: 0.05, yf: 0.006, size: 0.018, text: nm, color: "", align: "center" });
+        }
+      }
+      return out;
+    });
     setDirty(true);
   };
   const patchAnnotation = (id: string, patch: Partial<DrawingAnnotation>) => {
@@ -344,6 +360,30 @@ function DrawingEditorInner({ params }: { params: { jobId: string } }) {
         <span className="text-white text-2xl font-bold">{job.customer_name || "—"}</span>
         {job.job_code && <span className="text-white/50 text-[13px] ml-2 tnum">({job.job_code})</span>}
       </div>
+
+      {/* เลือกชื่อหัวแบบ (เจ้าของ 4 ธ.ค.69 "ให้เราเลือกได้ว่าจะเอาชื่อไหน นิติบุคคล/บุคคลธรรมดา")
+          เปลี่ยนข้อความกล่องชื่อหัวแบบ (hdr-name-*) ทุกหน้าของแบบนี้ · กดบันทึกเหมือนแก้กล่องข้อความอื่น */}
+      {selected && canWrite && (
+        <div className="rounded-2xl bg-white border border-black/10 shadow-sm px-4 py-3 mb-3 flex items-center gap-2 flex-wrap">
+          <span className="text-[13px] font-semibold text-gray-700 shrink-0">ชื่อบนหัวแบบ:</span>
+          {(data?.data?.name_options ?? []).filter((o) => o.name).map((o) => {
+            const cur = annotations.find((a) => a.page === activePage && a.id === `hdr-name-${activePage}`)?.text?.trim() ?? "";
+            const on = cur === o.name;
+            return (
+              <button key={o.name} type="button" onClick={() => setHeaderName(o.name)} title={o.label}
+                className={`rounded-lg border px-3 py-1.5 text-[13px] text-left ${on ? "bg-sky-50 border-sky-500 text-sky-900 font-semibold" : "bg-white border-gray-300 text-gray-700 hover:border-gray-400"}`}>
+                {on ? "● " : ""}{o.name} <span className="text-[11px] font-normal text-gray-500">· {o.label}</span>
+              </button>
+            );
+          })}
+          <form className="flex items-center gap-1.5 flex-1 min-w-[240px]" onSubmit={(e) => { e.preventDefault(); const v = nameDraft.trim(); if (v) { setHeaderName(v); setNameDraft(""); } }}>
+            <input value={nameDraft} onChange={(e) => setNameDraft(e.target.value)} maxLength={200} placeholder="หรือพิมพ์ชื่อเอง แล้วกดใช้" aria-label="พิมพ์ชื่อหัวแบบเอง"
+              className="flex-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-[14px] text-gray-900 outline-none focus:border-sky-500" />
+            <button type="submit" disabled={!nameDraft.trim()} className="rounded-lg border border-sky-600 bg-sky-600 text-white px-3 py-1.5 text-[13px] font-semibold disabled:opacity-40">ใช้</button>
+          </form>
+          <span className="w-full text-[11.5px] text-gray-500">เปลี่ยนชื่อหัวแบบทุกหน้าของแบบนี้ — ชื่อลูกค้าในงานและเอกสารบิลไม่เปลี่ยน · อย่าลืมกดบันทึก</span>
+        </div>
+      )}
 
       {drawings.length === 0 ? (
         <EmptyState title="งานนี้ยังไม่มีแบบที่อัปโหลด" sub="กด “อัปโหลดแบบ (PDF)” ด้านบนเพื่อเริ่ม" />

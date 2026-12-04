@@ -4,6 +4,7 @@ import { withRoute } from "@/lib/bff/handler";
 import { ok, err } from "@/lib/bff/response";
 import { dbError } from "@/lib/bff/db-error";
 import { pickJobQuotation, listJobQuotations } from "@/lib/cover-sheet/pick-quotation";
+import { jobNameOptions } from "@/lib/cover-sheet/name-options";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,7 @@ const lineSchema = z.object({
 });
 // โมเดลแบน (flat): left/mid/right เป็น list บรรทัดตรง ๆ — สิ่งที่เห็น=สิ่งที่พิมพ์
 const contentSchema = z.object({
+  headerName: z.string().trim().max(200).optional().default(""),   // ชื่อหัวใบ (ว่าง = ชื่อลูกค้าในงาน)
   floorNote: z.string().max(500).optional().default(""),
   warnings: z.array(z.string().max(200)).max(20).optional().default([]),
   left: z.array(lineSchema).default([]),
@@ -78,6 +80,7 @@ export const GET = withRoute(async (_req: Request, { params }: Params) => {
 
   // ดรอปดาวน์เลือกใบเสนอ/rev เอง (default = picked ด้านบน)
   const quotations = await listJobQuotations(sb, jobId);
+  const name_options = await jobNameOptions(sb, jobId, String((jobR.data as { customer_name?: string }).customer_name ?? ""));
   // เตือน "มี Rev" เฉพาะตอนมีใบปะหน้าอยู่แล้ว + เคย pin ใบไว้จริง + ใบนั้นถูก Rev ทีหลัง (revision_no ปัจจุบัน > ตอนสร้าง/บันทึกล่าสุด)
   const rev_stale = !!(coverRow && storedQuotationId != null && picked && picked.revision_no > (coverRow.quotation_rev_no ?? 0));
 
@@ -88,6 +91,7 @@ export const GET = withRoute(async (_req: Request, { params }: Params) => {
     quotations,
     picked: picked ? { id: picked.id, code: picked.code, revision_no: picked.revision_no } : null,
     rev_stale,
+    name_options,
   });
 });
 
