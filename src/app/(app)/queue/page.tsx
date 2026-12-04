@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Card, Badge } from "@/components/ui";
 import Icon from "@/components/Icon";
 import { api } from "@/lib/api";
@@ -10,7 +10,7 @@ import { OfficeCalendarModal } from "@/components/queue/OfficeCalendarModal";
 import { SalesMonthCard, type QueueSettingsLite } from "@/components/queue/SalesMonthCard";
 import { FeeCheckButton } from "@/components/queue/FeeCheck";
 import PhotoQueueModal from "@/components/queue/PhotoQueueModal";
-import { isPhotoQueue, photoCrew, buildPhotoCopy } from "@/lib/photo-queue";
+import { isPhotoQueue, photoCrew, buildPhotoCopy, photoConfirmOf, PHOTO_CONFIRMS, PHOTO_CONFIRM_LABEL, PHOTO_CONFIRM_STATUS, type PhotoConfirm } from "@/lib/photo-queue";
 import { LeaveSummaryModal } from "@/components/queue/LeaveSummaryModal";
 import {
   QueueCalendarView, toIsoWeek,
@@ -23,6 +23,9 @@ import {
 } from "@/lib/queue";
 
 // ---- helpers ----------------------------------------------------------------
+
+// เปลี่ยนสถานะคิวถ่ายผลงาน (รอคอนเฟิม/คอนเฟิม) จากแถวได้เลย — ส่งผ่าน context ไม่ต้องร้อย prop ผ่านตารางทุกชั้น
+const PhotoConfirmCtx = createContext<((e: QueueEntry, c: PhotoConfirm) => void) | null>(null);
 
 const OVERDUE_OPEN_KEY = "queue.overdueOpen";   // พับ/กางกล่องค้าง-เลยกำหนด
 const isMapUrl = (v: string) => /(maps\.app\.goo\.gl|google\.[^/]+\/maps|\/maps\/)/i.test(v);
@@ -629,6 +632,21 @@ export default function QueuePage() {
     }
   }
 
+  // ---- สถานะคิวถ่ายผลงาน รอคอนเฟิม / คอนเฟิม เลือกจากแถวได้เลย (เจ้าของ 4 ธ.ค.69) ----
+  //   เปลี่ยนได้เฉพาะคิวที่ยังเปิดอยู่ (คิวที่ปิด/ยกเลิกแล้วไม่มีดรอปดาวน์) · พลาด = คืนค่าเดิม
+  const setPhotoConfirm = useCallback(async (e: QueueEntry, c: PhotoConfirm) => {
+    const prev = e.status;
+    const next = PHOTO_CONFIRM_STATUS[c];
+    if (!isPhotoQueue(e) || photoConfirmOf(prev) == null || prev === next) return;
+    setRows((rs) => rs.map((r) => (r.id === e.id ? { ...r, status: next } : r)));
+    try {
+      await api.patch(`/queue/${e.id}`, { status: next });
+    } catch (err) {
+      setRows((rs) => rs.map((r) => (r.id === e.id && r.status === next ? { ...r, status: prev } : r)));
+      alert(err instanceof Error ? err.message : "เปลี่ยนสถานะไม่สำเร็จ");
+    }
+  }, []);
+
   // ---- toggle fee_paid (ชำระค่าประเมิน) ----
   async function toggleFeePaid(e: QueueEntry, checked: boolean) {
     setRows((rs) => rs.map((r) => (r.id === e.id ? { ...r, fee_paid: checked } : r)));
@@ -694,6 +712,7 @@ export default function QueuePage() {
 
   // ---- render ----
   return (
+    <PhotoConfirmCtx.Provider value={canWrite && role !== "SALES" ? setPhotoConfirm : null}>
     <div className="space-y-5">
       <div id="queue-top" />
       {/* Header — sticky top เพื่อให้ปุ่มและ title ลอยอยู่ด้านบนเมื่อ scroll */}
@@ -1251,6 +1270,7 @@ export default function QueuePage() {
         <Icon name="arrowLeft" size={20} className="rotate-90" />
       </button>
     </div>
+    </PhotoConfirmCtx.Provider>
   );
 }
 
@@ -1346,6 +1366,21 @@ function ConfirmCopyButton({ e, compact }: { e: QueueEntry; compact?: boolean })
 // ช่อง "ชำระ" — ดรอปดาวเลือกได้จากตาราง/การ์ดเลย (เจ้าของ 18 พ.ย.69)
 //   ไม่มีค่าประเมิน (ไม่ได้ลง/0) → ขีด ไม่ต้องกรอก · มีค่าเดิมค้างอยู่ (เช่น มัดจำหน้างาน) ยังโชว์เป็นตัวหนังสือ กันข้อมูลหาย
 // ก๊อปข้อความคิวถ่ายผลงาน ไว้ส่งไลน์ให้คนไปถ่าย (วัน เวลา คนไปถ่าย ลูกค้า ที่อยู่ ลิงก์แผนที่)
+// สถานะคิวถ่ายผลงาน: รอคอนเฟิม / คอนเฟิม — ดรอปดาวน์ในแถว (แบบเดียวกับช่อง "ชำระ") · คิวที่ปิดแล้ว/ไม่มีสิทธิ์แก้ = ป้ายเฉย ๆ
+function PhotoStatus({ e }: { e: QueueEntry }) {
+  const change = useContext(PhotoConfirmCtx);
+  const cur = photoConfirmOf(e.status);
+  if (cur == null) return <Badge tone={STATUS_META[e.status].tone} dot>{STATUS_META[e.status].th}</Badge>;
+  if (!change) return <Badge tone={cur === "WAIT" ? "amber" : "emerald"} dot>{PHOTO_CONFIRM_LABEL[cur]}</Badge>;
+  return (
+    <select value={cur} aria-label="สถานะคิวถ่ายผลงาน" title="เปลี่ยนสถานะ รอคอนเฟิม / คอนเฟิม"
+      onClick={(ev) => ev.stopPropagation()} onChange={(ev) => change(e, ev.target.value as PhotoConfirm)}
+      className={`rounded-md border px-1 py-1 text-xs font-semibold ${cur === "WAIT" ? "bg-amber-50 text-amber-900 border-amber-400" : "bg-emerald-50 text-emerald-800 border-emerald-400"}`}>
+      {PHOTO_CONFIRMS.map((c) => <option key={c} value={c}>{PHOTO_CONFIRM_LABEL[c]}</option>)}
+    </select>
+  );
+}
+
 function PhotoCopyButton({ e }: { e: QueueEntry }) {
   const [done, setDone] = useState(false);
   const label = e.queue_date ? `${dayLabel(e.queue_date)} ${thaiDate(e.queue_date)}` : "(ยังไม่ลงวัน)";
@@ -1401,8 +1436,8 @@ function QueueRow({ e, onOpen, onToggleFeePaid, onPayment, onNote, canWrite, slo
     return (
       <tr onClick={() => onOpen({ entry: e })}
         className={`border-b border-gray-200/50 ${c?.row ?? ""} cursor-pointer hover:brightness-95 align-top`}>
-        <td className="px-1.5 py-2.5">
-          <Badge tone={STATUS_META[e.status].tone} dot>{STATUS_META[e.status].th}</Badge>
+        <td className="px-1.5 py-2" onClick={(ev) => ev.stopPropagation()}>
+          <PhotoStatus e={e} />
         </td>
         <td className="px-1.5 py-2.5 whitespace-nowrap tabular-nums text-ink-2 font-medium">{slotLabel(e.queue_time)}</td>
         <td className="px-1.5 py-2.5">
@@ -1608,6 +1643,7 @@ function MobileCard({ e, onOpen, onToggleFeePaid, onPayment, onNote, canWrite }:
           <InlineNote e={e} canWrite={canWrite} onNote={onNote} />
         </div>
         <div className="flex items-center justify-between mt-2 gap-2">
+          <div onClick={(ev) => ev.stopPropagation()}><PhotoStatus e={e} /></div>
           {e.location_url && /^https?:\/\//i.test(e.location_url) ? (
             <a href={e.location_url} target="_blank" rel="noopener noreferrer" onClick={(ev) => ev.stopPropagation()}
               className="inline-flex items-center gap-1 text-brand font-medium hover:underline text-sm">

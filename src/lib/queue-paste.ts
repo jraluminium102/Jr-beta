@@ -6,6 +6,11 @@ import { parseLeadCode, stripLeadCode } from "./queue";
 export type ParsedContact = { customer_name?: string; tel?: string; address?: string; location_url?: string; contact_channel?: string; line_contact?: string; lead_source?: string; lead_source_code?: string };
 // บรรทัดที่เป็น "ข้อความทักจากแอด" (ไม่ใช่ชื่อลูกค้า) เช่น "สนใจหน้าต่างบานยกครับ" — ใช้ตอนตัดรหัสแอดออกแล้วเหลือข้อความ
 const AD_GREETING_RE = /สนใจ|สอบถาม|ขอราคา|ขอทราบ|รายละเอียด|ครับ|ค่ะ|คะ\s*$|คับ\s*$|จ้า\s*$|hello|interested/i;
+// ป้ายที่คนชอบพิมพ์นำ/ตามชื่อ ไม่ใช่ส่วนของชื่อ (4 ธ.ค.69): "คุณสมชาย โทร 081…" → "คุณสมชาย" · "ชื่อ สมชาย" → "สมชาย" · "โทร: 081…" → ว่าง (ไปหาชื่อบรรทัดอื่น)
+const TEL_LABEL_RE = /(^|[\s,·|])(เบอร์โทรศัพท์|เบอร์โทร|เบอร์ติดต่อ|เบอร์มือถือ|โทรศัพท์|มือถือ|เบอร์|โทร|tel|phone|mobile)[\s.:：]*$/i;
+const NAME_LABEL_RE = /^(ชื่อลูกค้า|ชื่อ-สกุล|ชื่อ - สกุล|ชื่อ|name)(\s*[:：]\s*|\s+)/i;
+const TRIM_RE = /^[·|,\-–\s]+|[·|,\-–\s]+$/g;
+const cleanName = (raw: string) => raw.replace(TRIM_RE, "").replace(TEL_LABEL_RE, "").replace(TRIM_RE, "").replace(NAME_LABEL_RE, "").replace(TRIM_RE, "").trim();
 const ADDR_RE = /(เลขที่|หมู่ ?\d|หมู่บ้าน|ซอย|ถ\.|ถนน|ตำบล|ต\.|อำเภอ|อ\.|จังหวัด|จ\.|แขวง|เขต|กรุงเทพ|\d{5})/;
 export function parseContactBlob(text: string): ParsedContact {
   const out: ParsedContact = {};
@@ -58,9 +63,9 @@ export function parseContactBlob(text: string): ParsedContact {
 
   // ชื่อลูกค้า — บรรทัดที่มีเบอร์ (ตัดเบอร์ออก) หรือบรรทัดแรกที่ไม่ใช่ที่อยู่/ลิงก์/ช่องทาง
   let name = "";
-  if (phone) { const pl = lines.find((l) => l.includes(phone)); if (pl) name = pl.replace(phone, "").replace(/[·|,]/g, " ").trim(); }
-  if (!name) name = lines.find((l) => !urlRe.test(l) && !chanRe.test(l) && !addrRe.test(l)) ?? "";
-  name = name.replace(/^[·|,\-–\s]+|[·|,\-–\s]+$/g, "").trim();
+  if (phone) { const pl = lines.find((l) => l.includes(phone)); if (pl) name = cleanName(pl.replace(phone, "").replace(/[·|,]/g, " ")); }
+  //   บรรทัดเบอร์เหลือแค่ป้าย ("โทร: 081…") → ชื่ออยู่บรรทัดอื่น
+  if (!name) name = cleanName(lines.find((l) => !urlRe.test(l) && !chanRe.test(l) && !addrRe.test(l) && !(phone && l.includes(phone))) ?? "");
   if (name) out.customer_name = name;
 
   return out;

@@ -7,8 +7,9 @@ import { api } from "@/lib/api";
 import DateField from "@/components/ui/DateField";
 import type { QueueEntry } from "@/lib/queue";
 import {
-  PHOTO_CREW_MAX, PHOTO_JOB_TYPE, photoCrew, photoCrewField, photoHistoryLabel, photoIsDone, photoDateShort,
-  type PhotoHistoryItem,
+  PHOTO_CREW_MAX, PHOTO_JOB_TYPE, photoCrew, photoCrewField, photoHistoryLabel, photoIsDone, photoIsWaiting, photoDateShort,
+  PHOTO_CONFIRMS, PHOTO_CONFIRM_LABEL, photoConfirmOf, photoStatusToSave, photoPaste, photoPickValue,
+  type PhotoHistoryItem, type PhotoConfirm,
 } from "@/lib/photo-queue";
 
 /**
@@ -20,6 +21,11 @@ import {
  *   ลูกค้าไม่มีในระบบก็ให้กรอกแยกไปเลย ไม่ต้องสร้างในทะเบียน"
  *   · ลูกค้าในระบบ: ค้นงานเดิม → จิ้ม → เติมชื่อ/เบอร์/ที่อยู่/ลิงก์แผนที่ให้ + ผูกคิวกับงานนั้น (ประวัติ)
  *   · ลูกค้านอกระบบ: กรอกเองทั้งหมด ไม่ผูกอะไร ไม่สร้างลูกค้าในทะเบียน
+ *
+ * รอบ 3 (4 ธ.ค.69): "ก๊อปวางข้อมูลลูกค้าในช่องเดียว แล้วไป autofill เอง แพทเทิ้นเดิม · อยากได้สถานะด้วย รอคอนเฟิม / คอนเฟิม"
+ *   · กล่อง "วางข้อความลูกค้า" บนสุด (ตัวแกะข้อความเดียวกับคิวประเมิน) → เติม ชื่อ/เบอร์/ที่อยู่/ลิงก์แผนที่ · วันเวลากรอกเอง
+ *     เติมแล้วเช็คให้ว่าลูกค้านี้มีในระบบไหม: เจอ = โชว์งานให้จิ้มผูก (ข้อมูลที่วางไม่ถูกทับ) · ไม่เจอ = สลับเป็น "ลูกค้านอกระบบ" ให้เอง
+ *   · สถานะ รอคอนเฟิม / คอนเฟิม เก็บที่ช่อง status เดิม (PROPOSED / CONFIRMED) ไม่มี migration — ดู src/lib/photo-queue.ts
  */
 
 type JobHit = {
@@ -32,6 +38,7 @@ type Link = { job_id: string; customer_id: number | null; job_code: string | nul
 type Form = {
   queue_date: string; queue_time: string; crew: string[];
   customer_name: string; tel: string; address: string; location_url: string; note_admin: string;
+  confirm: PhotoConfirm;
 };
 
 const toTimeInput = (t: string | null | undefined) => {
@@ -54,6 +61,8 @@ function initForm(e: QueueEntry | null, presetDate?: string): Form {
     address: e?.address ?? "",
     location_url: e?.location_url ?? "",
     note_admin: e?.note_admin ?? "",
+    // คิวใหม่ตั้งต้น = รอคอนเฟิม (นัดไว้ก่อน ลูกค้าตอบแล้วค่อยกดคอนเฟิม) · คิวที่ระบบปิดไปแล้ว ถ้าเลื่อนวันเปิดกลับ = คอนเฟิม เหมือนเดิม
+    confirm: e ? photoConfirmOf(e.status) ?? "OK" : "WAIT",
   };
 }
 
@@ -126,26 +135,106 @@ export default function PhotoQueueModal({ entry, presetDate, knownCrew, readOnly
     return () => { dead = true; clearTimeout(t); };
   }, [jq, mode, readOnly]);
 
+  // ── วางข้อความลูกค้าทั้งก้อน → เติมช่องให้ (4 ธ.ค.69) ──
+  const [pasteText, setPasteText] = useState("");
+  const [pasteMsg, setPasteMsg] = useState<{ tone: "ok" | "warn"; text: string } | null>(null);
+  const [checking, setChecking] = useState(false);   // กำลังเช็คว่าลูกค้าที่วางมามีในระบบไหม
+  const [pasted, setPasted] = useState(false);        // วางเติมแล้ว → จิ้มผูกงานทีหลังไม่ทับข้อมูลที่วาง (มีปุ่ม "ใช้ข้อมูลในระบบแทน")
+  // ค่าล่าสุดของโหมด/การผูก — ผลเช็คในระบบกลับมาช้า ระหว่างนั้นผู้ใช้อาจจิ้มผูกงาน/สลับโหมดเองไปแล้ว ห้ามทับ
+  const modeRef = useRef(mode); modeRef.current = mode;
+  const linkRef = useRef(link); linkRef.current = link;
+  const pasteSeq = useRef(0);                         // กดเติมซ้ำ/ปิดฟอร์มระหว่างเช็ค → ทิ้งผลรอบเก่า
+  useEffect(() => () => { pasteSeq.current = -1; }, []);
+  async function applyPaste() {
+    if (readOnly || checking || filling) return;
+    const p = photoPaste(pasteText);
+    if (!p.got.length) { setPasteMsg({ tone: "warn", text: "อ่านไม่ออก — ลองวางใหม่ หรือกรอกเองด้านล่าง" }); return; }
+    setErr("");
+    setPasted(true);
+    setF((s) => ({ ...s, ...p.fields }));
+    const filled = `เติมให้แล้ว: ${p.got.join(" · ")}`;
+    const tail = "ตรวจ/แก้ได้ก่อนบันทึก (วัน เวลา คนไปถ่าย กรอกเอง)";
+    // ผูกงานไว้แล้ว หรือเลือก "ลูกค้านอกระบบ" อยู่ → เติมอย่างเดียว ไม่แตะการผูก
+    if (mode !== "system" || link) { setPasteMsg({ tone: "ok", text: `${filled} — ${tail}` }); return; }
+    // ยังไม่ได้ผูกงาน → เช็คให้ว่าลูกค้านี้มีในระบบไหม (เบอร์ก่อน แล้วค่อยชื่อ)
+    const seq = ++pasteSeq.current;
+    setChecking(true);
+    setPasteMsg({ tone: "ok", text: `${filled} · กำลังเช็คว่าลูกค้านี้มีในระบบไหม…` });
+    try {
+      let found: JobHit[] = [];
+      let key: { q: string; by: "tel" | "name" } | null = null;
+      for (const k of p.searchKeys) {
+        const r = await api.get<JobHit[]>(`/jobs/search?q=${encodeURIComponent(k.q)}`);
+        if (pasteSeq.current !== seq) return;
+        if ((r.data ?? []).length) { found = r.data ?? []; key = k; break; }
+      }
+      if (pasteSeq.current !== seq) return;
+      // ระหว่างรอ ผู้ใช้จิ้มผูกงานเอง/สลับเป็นนอกระบบเองไปแล้ว → ไม่แตะ
+      if (modeRef.current !== "system" || linkRef.current) { setPasteMsg({ tone: "ok", text: `${filled} — ${tail}` }); return; }
+      if (found.length && key) {
+        setJq(key.q); setHits(found); setSearched(key.q);   // ช่องค้นโชว์คำที่ใช้เช็ค (ตั้ง jq = คำเดียวกัน ไม่งั้นตัวค้นอัตโนมัติจะล้างผลทิ้ง)
+        setPasteMsg(key.by === "tel"
+          ? { tone: "ok", text: `${filled} · เบอร์นี้มีในระบบ ${found.length} งาน — จิ้มเลือกงานด้านล่างเพื่อเก็บเป็นประวัติ (ข้อมูลที่วางไว้ไม่ถูกทับ)` }
+          : { tone: "warn", text: `${filled} · ไม่เจอเบอร์นี้ในระบบ แต่มีชื่อคล้ายกัน ${found.length} งาน — ดูให้ชัวร์ว่าคนเดียวกันก่อนจิ้ม · ถ้าไม่ใช่ กด “ลูกค้านอกระบบ”` });
+      } else {
+        setMode("outside"); setLink(null); setJq(""); setHits([]); setSearched("");
+        setPasteMsg({ tone: "ok", text: `${filled} · ไม่เจอลูกค้านี้ในระบบ → ตั้งเป็น “ลูกค้านอกระบบ” ให้แล้ว — ${tail}` });
+      }
+    } catch {
+      if (pasteSeq.current !== seq) return;
+      setPasteMsg({ tone: "warn", text: `${filled} · เช็คในระบบไม่สำเร็จ — ค้นงานเองด้านล่าง หรือกด “ลูกค้านอกระบบ”` });
+    } finally {
+      if (pasteSeq.current === seq) setChecking(false);
+    }
+  }
+
   const [filling, setFilling] = useState(false);
   async function pickJob(j: JobHit) {
     setErr("");
     setLink({ job_id: j.id, customer_id: j.customer_id ?? null, job_code: j.job_code, customer_name: j.customer_name });
     setJq(""); setHits([]);
+    // วางข้อความเติมไว้ก่อนแล้ว → ยึดที่วาง (ข้อมูลใหม่จากลูกค้า) ไม่ทับด้วยข้อมูลเดิมในระบบ — งานในระบบเติมให้เฉพาะช่องที่ยังว่าง
+    const keep = pasted
+      ? { customer_name: f.customer_name, tel: f.tel, address: f.address, location_url: f.location_url }
+      : { customer_name: "", tel: "", address: "", location_url: "" };
     // เติมจากงานก่อน (ชื่อ/เบอร์/พื้นที่) แล้วค่อยทับด้วยข้อมูลหน้างานเต็ม (ที่อยู่ + ลิงก์แผนที่จากคิวประเมินเดิม)
-    setF((s) => ({ ...s, customer_name: j.customer_name, tel: j.customer_tel || "", address: j.customer_area || "", location_url: "" }));
+    setF((s) => ({
+      ...s,
+      customer_name: photoPickValue(keep.customer_name, j.customer_name),
+      tel: photoPickValue(keep.tel, j.customer_tel),
+      address: photoPickValue(keep.address, j.customer_area),
+      location_url: photoPickValue(keep.location_url, ""),
+    }));
     setFilling(true);
     try {
       const r = await api.get<SiteInfo>(`/jobs/${j.id}/site-info`);
       const si = r.data;
       setF((s) => ({
         ...s,
-        customer_name: si.customer_name || s.customer_name,
+        customer_name: photoPickValue(keep.customer_name, si.customer_name, s.customer_name),
+        tel: photoPickValue(keep.tel, si.tel, s.tel),
+        address: photoPickValue(keep.address, si.address, s.address),
+        location_url: photoPickValue(keep.location_url, si.location_url, s.location_url),
+      }));
+    } catch {
+      setErr("ดึงข้อมูลหน้างานไม่ครบ — ตรวจที่อยู่/ลิงก์แผนที่แล้วเติมเองได้");
+    } finally { setFilling(false); }
+  }
+  async function fillFromSystem() {
+    if (!link || filling || checking || readOnly) return;
+    setErr(""); setPasted(false); setFilling(true);
+    try {
+      const r = await api.get<SiteInfo>(`/jobs/${link.job_id}/site-info`);
+      const si = r.data;
+      setF((s) => ({
+        ...s,
+        customer_name: si.customer_name || link.customer_name || s.customer_name,
         tel: si.tel || s.tel,
         address: si.address || s.address,
         location_url: si.location_url || s.location_url,
       }));
     } catch {
-      setErr("ดึงข้อมูลหน้างานไม่ครบ — ตรวจที่อยู่/ลิงก์แผนที่แล้วเติมเองได้");
+      setErr("ดึงข้อมูลหน้างานไม่สำเร็จ — ข้อมูลในช่องยังเป็นของเดิม ตรวจแล้วแก้เองได้");
     } finally { setFilling(false); }
   }
   function switchMode(m: "system" | "outside") {
@@ -153,6 +242,11 @@ export default function PhotoQueueModal({ entry, presetDate, knownCrew, readOnly
     setMode(m); setErr("");
     if (m === "outside") { setLink(null); setJq(""); setHits([]); }   // นอกระบบ = ไม่ผูกงาน (ข้อมูลที่กรอกไว้ยังอยู่)
   }
+
+  // คิวที่ระบบปิดเป็น "เสร็จ" ไปแล้ว: เลื่อนวันไปข้างหน้า = เปิดคิวกลับ (เลือกสถานะได้อีกครั้ง) · ไม่เลื่อน = ปิดอยู่เหมือนเดิม ไม่มีสถานะให้เลือก
+  const closed = !!entry && photoConfirmOf(entry.status) == null;
+  const reopening = !!entry && entry.status === "DONE" && !!f.queue_date && f.queue_date >= today && f.queue_date !== (entry.queue_date ?? "");
+  const canPickConfirm = !closed || reopening;
 
   const crewPicked = f.crew.map((c) => c.trim()).filter(Boolean);
   const crewChoices = knownCrew.filter((n) => !crewPicked.includes(n));
@@ -162,7 +256,7 @@ export default function PhotoQueueModal({ entry, presetDate, knownCrew, readOnly
   }
 
   async function save() {
-    if (lock.current || readOnly || filling) return;
+    if (lock.current || readOnly || filling || checking) return;
     setErr("");
     const crew = photoCrewField(f.crew);
     if (!f.queue_date) { setErr("เลือกวันที่ไปถ่ายก่อน"); return; }
@@ -187,9 +281,10 @@ export default function PhotoQueueModal({ entry, presetDate, knownCrew, readOnly
     let done = false;
     try {
       // แก้คิวที่ระบบปิดเป็น "เสร็จ" ไปแล้ว (เลยวัน) แล้วเลื่อนไปวันข้างหน้า → เปิดคิวกลับ ไม่งั้นค้างเป็นเสร็จทั้งที่ยังไม่ได้ไป
-      const reopen = entry && entry.status === "DONE" && f.queue_date >= today && f.queue_date !== (entry.queue_date ?? "");
-      if (entry) await api.patch(`/queue/${entry.id}`, reopen ? { ...payload, status: "CONFIRMED" } : payload);
-      else await api.post("/queue", { ...payload, status: "CONFIRMED", sales_id: null, assess_fee: null });
+      //   สถานะ รอคอนเฟิม/คอนเฟิม: ส่งเฉพาะตอนสร้างใหม่ · ตอนเปลี่ยน · ตอนเปิดคิวกลับ (ไม่งั้นไม่แตะสถานะเดิม)
+      const status = photoStatusToSave(entry ? entry.status : null, f.confirm, reopening);
+      if (entry) await api.patch(`/queue/${entry.id}`, status ? { ...payload, status } : payload);
+      else await api.post("/queue", { ...payload, status, sales_id: null, assess_fee: null });
       done = true;
       onSaved(f.queue_date || null);
     } catch (e) {
@@ -249,6 +344,7 @@ export default function PhotoQueueModal({ entry, presetDate, knownCrew, readOnly
               <div className="rounded-xl border border-gray-200/80 bg-white divide-y divide-gray-100">
                 {histShown.map((h) => {
                   const done = photoIsDone(h, today);
+                  const waiting = photoIsWaiting(h, today);
                   return (
                     <div key={h.id} className="px-3 py-2.5">
                       <div className="flex items-center gap-2 flex-wrap">
@@ -256,7 +352,7 @@ export default function PhotoQueueModal({ entry, presetDate, knownCrew, readOnly
                         {h.job_code
                           ? <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold text-ink-2 tabular-nums">{h.job_code}</span>
                           : <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold text-ink-3">นอกระบบ</span>}
-                        <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${done ? "bg-emerald-100 text-emerald-800" : "bg-sky-100 text-sky-800"}`}>{done ? "ถ่ายแล้ว" : "นัดไว้"}</span>
+                        <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${done ? "bg-emerald-100 text-emerald-800" : waiting ? "bg-amber-100 text-amber-900" : "bg-sky-100 text-sky-800"}`}>{done ? "ถ่ายแล้ว" : waiting ? "รอคอนเฟิม" : "คอนเฟิม"}</span>
                       </div>
                       <div className="text-xs text-ink-2 mt-0.5 tabular-nums">
                         {photoDateShort(h.queue_date)}{toTimeInput(h.queue_time) ? ` · ${toTimeInput(h.queue_time).replace(":", ".")} น.` : ""} · คนไปถ่าย {h.crew.length ? h.crew.join(", ") : "—"}
@@ -275,6 +371,47 @@ export default function PhotoQueueModal({ entry, presetDate, knownCrew, readOnly
         ) : (
           <>
             <fieldset disabled={readOnly || busy} className="space-y-3.5">
+              {/* วางข้อความลูกค้าทั้งก้อน → เติมช่องให้ (แพทเทิร์นเดียวกับคิวประเมิน) */}
+              {!readOnly && (
+                <details open={!editing} className="rounded-xl border border-brand/20 bg-brand/5">
+                  <summary className="cursor-pointer select-none px-3 py-2 text-sm font-semibold text-brand-dark flex items-center gap-1.5">
+                    <Icon name="clipboard" size={15} /> วางข้อความลูกค้า → เติมข้อมูลให้อัตโนมัติ
+                  </summary>
+                  <div className="px-3 pb-3 space-y-2">
+                    <textarea value={pasteText} onChange={(e) => setPasteText(e.target.value)} rows={4} aria-label="วางข้อความลูกค้า"
+                      placeholder={"วางทั้งก้อนได้เลย เช่น\nคุณสมชาย ใจดี 081-234-5678\nร้าน... เลขที่ 111 ตำบล... อำเภอ... ปทุมธานี 12000\nhttps://maps.app.goo.gl/..."}
+                      className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-ink outline-none focus:ring-2 focus:ring-brand/40" />
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <button type="button" onClick={applyPaste} disabled={!pasteText.trim() || checking || filling}
+                        className="press inline-flex items-center gap-1.5 rounded-lg bg-brand text-white px-3.5 py-2 text-sm font-semibold disabled:opacity-40">
+                        <Icon name="check" size={15} /> {checking ? "กำลังเช็ค…" : "เติมข้อมูลให้อัตโนมัติ"}
+                      </button>
+                      {pasteText && !checking && <button type="button" onClick={() => { setPasteText(""); setPasteMsg(null); }} className="press text-xs text-ink-3 hover:text-ink">ล้าง</button>}
+                    </div>
+                    {pasteMsg && <p className={`text-xs ${pasteMsg.tone === "ok" ? "text-emerald-700" : "text-amber-700"}`}>{pasteMsg.text}</p>}
+                  </div>
+                </details>
+              )}
+
+              <div>
+                <span className="text-xs font-medium text-ink-3">สถานะ</span>
+                {canPickConfirm ? (
+                  <div className="flex items-center gap-2 flex-wrap mt-1">
+                    <div className="inline-flex rounded-lg overflow-hidden border border-gray-300 bg-white">
+                      {PHOTO_CONFIRMS.map((c) => (
+                        <button key={c} type="button" onClick={() => set("confirm", c)} aria-pressed={f.confirm === c}
+                          className={`px-4 py-2 text-sm font-semibold ${f.confirm === c ? (c === "WAIT" ? "bg-amber-500 text-white" : "bg-emerald-600 text-white") : "text-ink-2"}`}>
+                          {PHOTO_CONFIRM_LABEL[c]}
+                        </button>
+                      ))}
+                    </div>
+                    <span className="text-[11px] text-ink-3">{reopening ? "เลื่อนวันไปข้างหน้า = เปิดคิวนี้กลับมา" : f.confirm === "WAIT" ? "ลูกค้ายังไม่ยืนยันวัน" : "ลูกค้ายืนยันวันแล้ว"}</span>
+                  </div>
+                ) : (
+                  <p className="mt-1 text-sm text-ink-2">{entry?.status === "CANCELLED" ? "ยกเลิกแล้ว" : "ถ่ายแล้ว (เลยวัน ระบบปิดคิวให้)"} <span className="text-[11px] text-ink-3">· ถ้ายังไม่ได้ไปถ่าย เลื่อนวันไปข้างหน้าแล้วเลือกสถานะได้</span></p>
+                )}
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <span className="text-xs font-medium text-ink-3">วันที่ไปถ่าย *</span>
@@ -321,6 +458,12 @@ export default function PhotoQueueModal({ entry, presetDate, knownCrew, readOnly
                       <span className="text-emerald-700 font-semibold">ผูกกับงาน </span>
                       <b className="tabular-nums">{linkCode ?? "ในระบบ"}</b> · {link.customer_name}
                       {filling && <span className="text-ink-3"> · กำลังดึงข้อมูลหน้างาน…</span>}
+                      {!filling && pasted && !readOnly && (
+                        <span className="block text-[11px] text-amber-800 mt-0.5">
+                          ชื่อ/เบอร์/ที่อยู่ ใช้ตามข้อความที่วาง ไม่ได้ดึงจากงานนี้ ·{" "}
+                          <button type="button" onClick={fillFromSystem} className="press font-semibold underline">ใช้ข้อมูลในระบบแทน</button>
+                        </span>
+                      )}
                     </span>
                     {!readOnly && (
                       <button type="button" onClick={() => setLink(null)} className="press shrink-0 text-xs font-semibold text-brand underline">เปลี่ยนงาน</button>
@@ -407,7 +550,7 @@ export default function PhotoQueueModal({ entry, presetDate, knownCrew, readOnly
               <div className="flex items-center gap-2">
                 <button type="button" onClick={onClose} disabled={busy} className="press rounded-xl px-4 py-2.5 text-sm font-semibold glass-soft text-ink-2">{readOnly ? "ปิด" : "ยกเลิก"}</button>
                 {!readOnly && (
-                  <button type="button" onClick={save} disabled={busy || filling}
+                  <button type="button" onClick={save} disabled={busy || filling || checking}
                     className="press rounded-xl px-5 py-2.5 text-sm font-semibold text-white bg-brand shadow-brand disabled:opacity-60">
                     {busy ? "กำลังบันทึก…" : "บันทึก"}
                   </button>
