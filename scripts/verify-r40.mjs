@@ -977,8 +977,10 @@ console.log("═══ ⑦ กลาสเฮ้าส์ (เพิงตรง
   // กลาสเฮ้าส์ = ห้องกระจก (G6) ไม่ใช่หลังคา (G3) — เจ้าของทัก 28 ส.ค.69
   okb("กลาสเฮ้าส์เพิงตรง อยู่ G6 ห้องกระจก", p.group === 6, "group=" + p.group);
   okb("กลาสเฮ้าส์หลายด้าน อยู่ G6 ด้วย", PRODUCTS.glasshouse_multi.group === 6, "group=" + PRODUCTS.glasshouse_multi.group);
-  okb("กลาสเฮ้าส์ทั้ง 2 รุ่น โผล่เป็นการ์ดใน G6 (ไม่ซ่อน)",
-    !p.pickerHide && !PRODUCTS.glasshouse_multi.pickerHide, "");
+  // 4 ธ.ค.69 เจ้าของ "สองหมวดนี้คืออะไร งง คิดราคาจริงไม่ได้ · กลาสเฮ้าส์ต้องคิดแยกด้าน" → ซ่อนการ์ด ใช้ ห้องกระจก (ประกอบ) แทน · ใบเก่ายังคิดได้
+  okb("กลาสเฮ้าส์ทั้ง 2 รุ่น ซ่อนการ์ดใน G6 แล้ว (ใช้ห้องกระจกแทน)",
+    !!p.pickerHide && !!PRODUCTS.glasshouse_multi.pickerHide, "");
+  okb("ห้องกระจก (ประกอบ) ยังโผล่ใน G6", !PRODUCTS.room.pickerHide && PRODUCTS.room.group === 6, "");
   okb("ไม่โผล่ในแถบทรงหลังคาแล้ว", !p.roofShape && !PRODUCTS.glasshouse_multi.roofShape, "");
   okb("ผูกใบตัด glasshouse", ALU_FROM_CUTLIST.glasshouse === "glasshouse", String(ALU_FROM_CUTLIST.glasshouse));
   const spec = { hiH: "270", loH: "240" };
