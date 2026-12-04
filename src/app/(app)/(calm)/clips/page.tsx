@@ -14,7 +14,7 @@ import { api, ApiError } from "@/lib/api";
 import DateField from "@/components/ui/DateField";
 import {
   CLIP_STATUS_LABEL, CLIP_STATUS_CLS, CLIP_RULES, ACTION_LABEL, MAX_REVISE_ROUNDS, REVISE_WORKDAYS,
-  clipCode, dueInfo, postRisk, waitingReviewDays, actionsFor, editorLoads, editorNames, postPlan, clipSort,
+  clipCode, dueInfo, postRisk, waitingReviewDays, editorLoads, editorNames, postPlan, clipSort,
   addWorkdays, thaiDay, newClipDefaults, isSunday,
   type Clip, type ClipStatus, type ClipAction, type DueTone, type ClipEvent,
 } from "@/lib/clips";
@@ -60,6 +60,7 @@ export default function ClipsPage() {
   const [tab, setTab] = useState<"board" | "plan" | "rules">("board");
   const [who, setWho] = useState<string>("ทั้งหมด");
   const [openId, setOpenId] = useState<string | null>(null);
+  const [reviseFor, setReviseFor] = useState<string | null>(null);   // เปิดหน้าต่างพร้อมฟอร์มสั่งแก้
   const [creating, setCreating] = useState(false);
   const [toast, setToast] = useState<{ text: string; bad?: boolean } | null>(null);
   const [showPosted, setShowPosted] = useState(false);
@@ -100,6 +101,22 @@ export default function ClipsPage() {
       return false;
     }
   }
+
+  // จิ้มเปลี่ยนสถานะตรง ๆ (ข้ามขั้นได้) — เจ้าของ 4 ธ.ค.69
+  async function doSet(c: Clip, to: ClipStatus, extra: { note?: string; due?: string } = {}): Promise<boolean> {
+    try {
+      const r = await api.patch<Clip>(`/clips/${c.id}`, { set: to, ...extra, updated_at: c.updated_at });
+      replaceLocal(r.data);
+      const warn = (r.meta as { warn?: string } | undefined)?.warn;
+      setToast({ text: `${clipCode(c.clip_no)} → ${CLIP_STATUS_LABEL[to]}${warn ? ` · ${warn}` : ""}`, bad: !!warn });
+      return true;
+    } catch (e) {
+      setToast({ text: errMsg(e), bad: true });
+      if (e instanceof ApiError && (e.status === 409 || e.status === 422 || e.status === 404)) refresh();
+      return false;
+    }
+  }
+  const openRevise = (id: string) => { setReviseFor(id); setOpenId(id); };
 
   async function copyTeamLink() {
     try {
@@ -208,7 +225,7 @@ export default function ClipsPage() {
                   <div className="space-y-2">
                     {items.length === 0 && <div className="text-sm text-slate-500 px-1 py-3 text-center">— ว่าง —</div>}
                     {items.map((c) => (
-                      <ClipCard key={c.id} c={c} today={today} onOpen={() => setOpenId(c.id)} onAction={doAction} />
+                      <ClipCard key={c.id} c={c} today={today} onOpen={() => { setReviseFor(null); setOpenId(c.id); }} onSet={doSet} onRevise={() => openRevise(c.id)} />
                     ))}
                   </div>
                 </section>
@@ -217,11 +234,11 @@ export default function ClipsPage() {
           </div>
 
           <Collapsible title="พักไว้" count={sorted.filter((c) => c.status === "hold").length} open={showHold} setOpen={setShowHold}>
-            {sorted.filter((c) => c.status === "hold").map((c) => <ClipCard key={c.id} c={c} today={today} onOpen={() => setOpenId(c.id)} onAction={doAction} />)}
+            {sorted.filter((c) => c.status === "hold").map((c) => <ClipCard key={c.id} c={c} today={today} onOpen={() => { setReviseFor(null); setOpenId(c.id); }} onSet={doSet} onRevise={() => openRevise(c.id)} />)}
           </Collapsible>
           <Collapsible title="โพสต์แล้ว (45 วันล่าสุด)" count={sorted.filter((c) => c.status === "posted").length} open={showPosted} setOpen={setShowPosted}>
             {sorted.filter((c) => c.status === "posted").sort((a, b) => String(b.posted_at ?? "").localeCompare(String(a.posted_at ?? "")))
-              .map((c) => <ClipCard key={c.id} c={c} today={today} onOpen={() => setOpenId(c.id)} onAction={doAction} />)}
+              .map((c) => <ClipCard key={c.id} c={c} today={today} onOpen={() => { setReviseFor(null); setOpenId(c.id); }} onSet={doSet} onRevise={() => openRevise(c.id)} />)}
           </Collapsible>
         </>
       )}
@@ -249,8 +266,8 @@ export default function ClipsPage() {
           }} />
       )}
       {openClip && (
-        <ClipModal key={openClip.id} c={openClip} today={today} names={names}
-          onClose={() => setOpenId(null)} onAction={doAction}
+        <ClipModal key={openClip.id} c={openClip} today={today} names={names} startRevise={reviseFor === openClip.id}
+          onClose={() => { setOpenId(null); setReviseFor(null); }} onAction={doAction} onSet={doSet}
           onSaved={(c) => { replaceLocal(c); setToast({ text: "บันทึกแล้ว" }); }}
           onDeleted={(id) => {
             qc.setQueryData<ListData>(["clips"], (old) => old ? { ...old, clips: old.clips.filter((x) => x.id !== id) } : old);
@@ -269,28 +286,50 @@ export default function ClipsPage() {
   );
 }
 
+// ── ปุ่มเลือกสถานะ (จิ้มเปลี่ยนได้เลย ข้ามขั้นได้) ──────────────────────────────
+const PICK_ORDER: ClipStatus[] = ["todo", "editing", "review", "revise", "approved", "scheduled", "posted", "hold"];
+function StatusPicker({ cur, onPick, busy }: { cur: ClipStatus; onPick: (to: ClipStatus) => void; busy?: boolean }) {
+  return (
+    <div className="flex flex-wrap gap-1.5" role="group" aria-label="เปลี่ยนสถานะ">
+      {PICK_ORDER.map((s) => {
+        const on = s === cur;
+        return (
+          <button key={s} type="button" disabled={busy || on} onClick={() => onPick(s)} aria-pressed={on}
+            className={`px-3 py-2 rounded-xl text-sm font-semibold border transition-colors disabled:cursor-default ${on
+              ? `${CLIP_STATUS_CLS[s]} ring-2 ring-offset-1 ring-[#1F4E78]`
+              : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"} ${busy && !on ? "opacity-50" : ""}`}>
+            {on ? "● " : ""}{CLIP_STATUS_LABEL[s]}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 // ── การ์ดคลิป ───────────────────────────────────────────────────────────────
-function ClipCard({ c, today, onOpen, onAction }: {
+function ClipCard({ c, today, onOpen, onSet, onRevise }: {
   c: Clip; today: string; onOpen: () => void;
-  onAction: (c: Clip, a: ClipAction, extra?: { note?: string; due?: string; link?: string }) => Promise<boolean>;
+  onSet: (c: Clip, to: ClipStatus) => Promise<boolean>;
+  onRevise: () => void;
 }) {
   const due = dueInfo(c, today);
   const risk = postRisk(c, today);
   const wait = waitingReviewDays(c, today);
   const [busy, setBusy] = useState(false);
-  const quick = async (a: ClipAction) => { setBusy(true); await onAction(c, a); setBusy(false); };
+  const pick = async (to: ClipStatus) => {
+    if (to === c.status) return;
+    if (to === "revise") { onRevise(); return; }   // สั่งแก้ต้องมีโน้ต + วันส่ง → เปิดฟอร์ม
+    setBusy(true); await onSet(c, to); setBusy(false);
+  };
   return (
     <article className={`bg-white rounded-xl border shadow-sm ${due.tone === "late" || risk.risk ? "border-rose-300" : "border-slate-200"}`}>
       <button onClick={onOpen} className="w-full text-left p-3 space-y-1.5 rounded-xl hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-[#1F4E78]/40 outline-none">
         <div className="flex items-start gap-2">
           <span className="font-mono text-xs text-slate-500 pt-0.5">{clipCode(c.clip_no)}</span>
-          <span className="font-semibold text-slate-900 leading-snug flex-1">{c.title}</span>
+          <span className="font-semibold text-slate-900 leading-snug flex-1 break-words">{c.title}</span>
         </div>
         <div className="flex flex-wrap gap-1 text-xs">
           <span className={`px-1.5 py-0.5 rounded border ${c.editor ? "bg-sky-50 text-sky-900 border-sky-200" : "bg-white text-slate-500 border-dashed border-slate-300"}`}>{c.editor || "ยังไม่มีคนตัด"}</span>
-          {(c.status === "approved" || c.status === "scheduled" || c.status === "hold" || c.status === "posted") && (
-            <span className={`px-1.5 py-0.5 rounded border ${CLIP_STATUS_CLS[c.status]}`}>{CLIP_STATUS_LABEL[c.status]}</span>
-          )}
           {due.tone !== "none" && <span className={`px-1.5 py-0.5 rounded border ${DUE_CLS[due.tone]}`}>{due.text}</span>}
           {wait != null && <span className={`px-1.5 py-0.5 rounded border ${wait >= 2 ? "bg-rose-50 text-rose-800 border-rose-200" : "bg-violet-50 text-violet-800 border-violet-200"}`}>{wait === 0 ? "ส่งมาวันนี้" : `รอตรวจ ${wait} วัน`}</span>}
           {c.revise_count > 0 && <span className={`px-1.5 py-0.5 rounded border ${c.revise_count > MAX_REVISE_ROUNDS ? "bg-rose-50 text-rose-800 border-rose-200" : "bg-amber-50 text-amber-900 border-amber-200"}`}>แก้รอบ {c.revise_count}</span>}
@@ -302,16 +341,19 @@ function ClipCard({ c, today, onOpen, onAction }: {
         )}
         {c.status === "revise" && c.revise_note && <div className="text-xs text-amber-900 bg-amber-50 rounded px-2 py-1 line-clamp-2">แก้: {c.revise_note}</div>}
       </button>
-      {c.status === "review" && (
-        <div className="flex gap-1.5 px-3 pb-3">
-          {safeHref(c.draft_link) && <a href={safeHref(c.draft_link)} target="_blank" rel="noopener noreferrer" className={`${btnBase} ${btnPlain} !px-2 !py-1.5 text-xs`}><ExternalLink size={14} />ดูคลิป</a>}
-          <button disabled={busy} onClick={() => quick("approve")} className={`${btnBase} !px-2 !py-1.5 text-xs bg-emerald-700 hover:bg-emerald-800 text-white`}><CheckCircle2 size={14} />ผ่าน</button>
-          <button disabled={busy} onClick={onOpen} className={`${btnBase} !px-2 !py-1.5 text-xs bg-amber-500 hover:bg-amber-600 text-slate-900`}>สั่งแก้…</button>
-        </div>
-      )}
+      <div className="flex flex-wrap items-center gap-1.5 px-3 pb-3">
+        <label className="sr-only" htmlFor={`st-${c.id}`}>เปลี่ยนสถานะ {clipCode(c.clip_no)}</label>
+        <select id={`st-${c.id}`} value={c.status} disabled={busy} onChange={(e) => pick(e.target.value as ClipStatus)}
+          className={`text-xs font-semibold rounded-lg border px-2 py-1.5 cursor-pointer ${CLIP_STATUS_CLS[c.status]}`}>
+          {PICK_ORDER.map((s) => <option key={s} value={s}>{s === c.status ? `สถานะ: ${CLIP_STATUS_LABEL[s]}` : `→ ${CLIP_STATUS_LABEL[s]}`}</option>)}
+        </select>
+        {c.status === "review" && safeHref(c.draft_link) && <a href={safeHref(c.draft_link)} target="_blank" rel="noopener noreferrer" className={`${btnBase} ${btnPlain} !px-2 !py-1 text-xs`}><ExternalLink size={14} />ดูคลิป</a>}
+        {c.status === "review" && <button disabled={busy} onClick={() => pick("approved")} className={`${btnBase} !px-2 !py-1 text-xs bg-emerald-700 hover:bg-emerald-800 text-white`}><CheckCircle2 size={14} />ผ่าน</button>}
+      </div>
     </article>
   );
 }
+
 
 function Collapsible({ title, count, open, setOpen, children }: { title: string; count: number; open: boolean; setOpen: (v: boolean) => void; children: React.ReactNode }) {
   if (count === 0) return null;
@@ -396,18 +438,20 @@ function Modal({ title, onClose, children, wide }: { title: React.ReactNode; onC
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [onClose]);
+  // ชิดบนเสมอ (เดิมจัดกลางจอ → เนื้อหายาวกว่าจอแล้วหัวด้านบนถูกตัด เลื่อนขึ้นไม่ถึง — เจ้าของ 4 ธ.ค.69 "ข้อความหาย")
   return (
-    <div className="fixed inset-0 z-[60] bg-slate-900/40 flex items-start sm:items-center justify-center p-2 sm:p-4 overflow-y-auto" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div role="dialog" aria-modal="true" className={`bg-[#F8FAFC] text-slate-900 rounded-2xl shadow-xl w-full ${wide ? "max-w-3xl" : "max-w-xl"} my-4`}>
-        <div className="flex items-start justify-between gap-3 px-5 pt-4 pb-3 border-b border-slate-200">
-          <div className="font-bold text-lg leading-snug">{title}</div>
-          <button onClick={onClose} className="p-1 rounded-lg hover:bg-slate-200" aria-label="ปิด"><X size={20} /></button>
+    <div className="fixed inset-0 z-[60] bg-slate-900/40 flex items-start justify-center p-2 sm:p-4 overflow-y-auto" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div role="dialog" aria-modal="true" className={`bg-[#F8FAFC] text-slate-900 rounded-2xl shadow-xl w-full ${wide ? "max-w-6xl" : "max-w-xl"} my-2 sm:my-6`}>
+        <div className="sticky top-0 z-10 bg-[#F8FAFC] rounded-t-2xl flex items-start justify-between gap-3 px-5 pt-4 pb-3 border-b border-slate-200">
+          <div className="font-bold text-lg leading-snug min-w-0 break-words">{title}</div>
+          <button onClick={onClose} className="p-1 rounded-lg hover:bg-slate-200 shrink-0" aria-label="ปิด"><X size={20} /></button>
         </div>
         <div className="p-5 space-y-4">{children}</div>
       </div>
     </div>
   );
 }
+
 
 // ── สั่งคลิปใหม่ ────────────────────────────────────────────────────────────
 function NewClipModal({ today, names, onClose, onCreated }: { today: string; names: string[]; onClose: () => void; onCreated: (c: Clip) => void }) {
@@ -480,14 +524,15 @@ const toForm = (c: Clip): EditForm => ({
   post_date: c.post_date ?? "", due_date: c.due_date ?? "", owner_note: c.owner_note ?? "",
 });
 
-function ClipModal({ c, today, names, onClose, onAction, onSaved, onDeleted, onError }: {
-  c: Clip; today: string; names: string[]; onClose: () => void;
+function ClipModal({ c, today, names, startRevise, onClose, onAction, onSet, onSaved, onDeleted, onError }: {
+  c: Clip; today: string; names: string[]; startRevise?: boolean; onClose: () => void;
   onAction: (c: Clip, a: ClipAction, extra?: { note?: string; due?: string; link?: string }) => Promise<boolean>;
+  onSet: (c: Clip, to: ClipStatus, extra?: { note?: string; due?: string }) => Promise<boolean>;
   onSaved: (c: Clip) => void; onDeleted: (id: string) => void; onError: (e: unknown) => void;
 }) {
   const [f, setF] = useState<EditForm>(() => toForm(c));
   const [busy, setBusy] = useState(false);
-  const [reviseOpen, setReviseOpen] = useState(c.status === "review");
+  const [reviseOpen, setReviseOpen] = useState(!!startRevise && c.status !== "revise");
   const [rNote, setRNote] = useState("");
   const [rDue, setRDue] = useState(addWorkdays(today, REVISE_WORKDAYS));
   const [link, setLink] = useState("");
@@ -509,8 +554,6 @@ function ClipModal({ c, today, names, onClose, onAction, onSaved, onDeleted, onE
   const set = (k: keyof EditForm, v: string) => setF((p) => ({ ...p, [k]: v }));
   const due = dueInfo(c, today);
   const risk = postRisk(c, today);
-  // "เริ่มตัด" = ปุ่มของคนตัด (ลิงก์ทีมตัด) · "ส่งตรวจ" ออฟฟิศกดแทนผ่านช่องวางลิงก์ข้างล่าง · "สั่งแก้" มีฟอร์มของมันเอง
-  const acts = actionsFor(c.status, "owner").filter((a) => a !== "revise" && a !== "start" && a !== "submit");
 
   async function saveFields() {
     if (busy || !dirty) return;
@@ -524,16 +567,35 @@ function ClipModal({ c, today, names, onClose, onAction, onSaved, onDeleted, onE
     } catch (e) { onError(e); }
     setBusy(false);
   }
-  async function act(a: ClipAction, extra: { note?: string; due?: string; link?: string } = {}) {
-    if (busy) return;
-    if (dirty) {
-      if (!window.confirm("มีช่องที่แก้ไว้แต่ยังไม่ได้กดบันทึก — กดต่อจะไม่บันทึกช่องพวกนั้น ทำต่อไหม?")) return;
-      setF(base);   // ทิ้งช่องที่แก้ค้าง (ตกลงแล้ว)
-    }
+  // กดเปลี่ยนสถานะตอนมีช่องแก้ค้าง → ถามก่อน (ตกลง = ทิ้งช่องที่แก้)
+  const okToLeaveEdits = () => {
+    if (!dirty) return true;
+    if (!window.confirm("มีช่องข้อมูลคลิปที่แก้ไว้แต่ยังไม่ได้กดบันทึก — เปลี่ยนสถานะต่อจะไม่บันทึกช่องพวกนั้น ทำต่อไหม?")) return false;
+    setF(base);
+    return true;
+  };
+  async function pick(to: ClipStatus) {
+    if (busy || to === c.status) return;
+    if (to === "revise") { setReviseOpen(true); return; }   // สั่งแก้ต้องมีโน้ต + วันส่ง
+    if (!okToLeaveEdits()) return;
+    setReviseOpen(false);
     setBusy(true);
-    const okd = await onAction(c, a, extra);
+    await onSet(c, to);
     setBusy(false);
-    if (okd && (a === "approve" || a === "revise" || a === "post")) onClose();
+  }
+  async function sendRevise() {
+    if (busy || !okToLeaveEdits()) return;
+    setBusy(true);
+    const okd = await onSet(c, "revise", { note: rNote, due: rDue });
+    setBusy(false);
+    if (okd) onClose();
+  }
+  async function submitLink() {
+    if (busy || !okToLeaveEdits()) return;
+    setBusy(true);
+    const okd = await onAction(c, "submit", { link });
+    setBusy(false);
+    if (okd) setLink("");
   }
   async function del() {
     setBusy(true);
@@ -542,130 +604,128 @@ function ClipModal({ c, today, names, onClose, onAction, onSaved, onDeleted, onE
 
   return (
     <Modal wide onClose={() => { if (!dirty || window.confirm("มีช่องที่แก้ไว้แต่ยังไม่ได้บันทึก — ปิดเลยไหม?")) onClose(); }}
-      title={<span><span className="font-mono text-sm text-slate-500 mr-2">{clipCode(c.clip_no)}</span>{c.title}
-        <span className={`ml-2 align-middle text-xs px-1.5 py-0.5 rounded border ${CLIP_STATUS_CLS[c.status]}`}>{CLIP_STATUS_LABEL[c.status]}</span></span>}>
+      title={<span><span className="font-mono text-sm text-slate-500 mr-2">{clipCode(c.clip_no)}</span>{c.title}</span>}>
 
-      {/* สถานะตอนนี้ */}
-      <div className="flex flex-wrap gap-2 text-sm">
-        {due.tone !== "none" && <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border ${DUE_CLS[due.tone]}`}><Clock size={14} />{due.text}</span>}
-        {risk.risk && <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border bg-rose-50 text-rose-800 border-rose-300"><AlertTriangle size={14} />{risk.text}</span>}
-        {c.revise_count > 0 && <span className="px-2 py-1 rounded-lg border bg-amber-50 text-amber-900 border-amber-200">สั่งแก้มาแล้ว {c.revise_count} รอบ (กติกาไม่เกิน {MAX_REVISE_ROUNDS})</span>}
-        <span className="px-2 py-1 rounded-lg border bg-white text-slate-700 border-slate-200">สั่งเมื่อ {thaiDay(c.ordered_at)}</span>
-      </div>
-
-      {/* คลิปที่ส่งมา + ตรวจ */}
-      {c.draft_link && (
-        <div className="rounded-xl border border-violet-200 bg-violet-50 p-3 text-sm">
-          <div className="text-violet-900 font-semibold mb-1">คลิปที่ส่งตรวจล่าสุด</div>
-          <a href={safeHref(c.draft_link)} target="_blank" rel="noopener noreferrer" className="text-[#1F4E78] underline break-all inline-flex items-center gap-1"><ExternalLink size={14} />{c.draft_link}</a>
-        </div>
-      )}
-      {c.status === "revise" && c.revise_note && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950 whitespace-pre-wrap"><b>สั่งแก้ล่าสุด:</b> {c.revise_note}</div>
-      )}
-
-      {/* ปุ่มสถานะ */}
-      <div className="flex flex-wrap gap-2">
-        {acts.map((a) => (
-          <button key={a} disabled={busy} onClick={() => act(a)}
-            className={`${btnBase} ${a === "approve" ? "bg-emerald-700 hover:bg-emerald-800 text-white" : a === "hold" ? btnPlain : a === "reopen" ? btnPlain : btnPrimary}`}>
-            {ACTION_LABEL[a]}
-          </button>
-        ))}
-        {c.status === "review" && !reviseOpen && (
-          <button disabled={busy} onClick={() => setReviseOpen(true)} className={`${btnBase} bg-amber-500 hover:bg-amber-600 text-slate-900`}>สั่งแก้…</button>
-        )}
-      </div>
-
-      {c.status === "review" && reviseOpen && (
-        <div className="rounded-xl border border-amber-300 bg-amber-50/60 p-3 space-y-2">
-          <div className="font-semibold text-amber-950">สั่งแก้ (รอบที่ {c.revise_count + 1}{c.revise_count + 1 > MAX_REVISE_ROUNDS ? " — เกินกติกา" : ""})</div>
-          <textarea className={`${fieldCls} min-h-[90px]`} value={rNote} onChange={(e) => setRNote(e.target.value)}
-            placeholder={"บอกนาทีในคลิป เช่น\n0:05 ตัดช่วงเงียบออก\n0:20 ตัวหนังสือราคาใหญ่ขึ้น"} />
-          <div className="flex flex-wrap items-end gap-2">
-            <div>
-              <label className={labelCls}>ต้องส่งงานแก้ภายใน</label>
-              <DateField value={rDue} onChange={setRDue} className={`${fieldCls} !w-44`} aria-label="ต้องส่งงานแก้ภายใน" />
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] items-start">
+        {/* ซ้าย: สถานะ · ตรวจ · สั่งแก้ · ประวัติ */}
+        <div className="space-y-4 min-w-0">
+          <section className="rounded-xl border border-slate-200 bg-white p-3 space-y-2.5">
+            <div className="text-sm font-semibold text-slate-800">สถานะ — จิ้มเพื่อเปลี่ยน</div>
+            <StatusPicker cur={c.status} onPick={pick} busy={busy} />
+            <div className="flex flex-wrap gap-2 text-sm pt-1">
+              {due.tone !== "none" && <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border ${DUE_CLS[due.tone]}`}><Clock size={14} />{due.text}</span>}
+              {risk.risk && <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border bg-rose-50 text-rose-800 border-rose-300"><AlertTriangle size={14} />{risk.text}</span>}
+              {c.revise_count > 0 && <span className="px-2 py-1 rounded-lg border bg-amber-50 text-amber-900 border-amber-200">สั่งแก้มาแล้ว {c.revise_count} รอบ (กติกาไม่เกิน {MAX_REVISE_ROUNDS})</span>}
+              <span className="px-2 py-1 rounded-lg border bg-white text-slate-700 border-slate-200">สั่งเมื่อ {thaiDay(c.ordered_at)}</span>
+              {c.editor && <span className="px-2 py-1 rounded-lg border bg-sky-50 text-sky-900 border-sky-200">คนตัด {c.editor}</span>}
             </div>
-            <button disabled={busy || !rNote.trim() || !rDue} onClick={() => act("revise", { note: rNote, due: rDue })}
-              className={`${btnBase} bg-amber-500 hover:bg-amber-600 text-slate-900`}>ส่งให้แก้</button>
-          </div>
-        </div>
-      )}
+          </section>
 
-      {/* คนตัดลืมกด: ออฟฟิศส่งตรวจแทนได้ (วางลิงก์) */}
-      {(c.status === "todo" || c.status === "editing" || c.status === "revise") && (
-        <details className="rounded-xl border border-slate-200 bg-white p-3 text-sm">
-          <summary className="cursor-pointer text-slate-700">คนตัดส่งคลิปมาทางไลน์? วางลิงก์ส่งตรวจแทนได้</summary>
-          <div className="flex gap-2 mt-2">
-            <input className={fieldCls} value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://…" inputMode="url" />
-            <button disabled={busy || !link.trim()} onClick={() => act("submit", { link })} className={`${btnBase} ${btnPrimary} shrink-0`}>ส่งตรวจ</button>
-          </div>
-        </details>
-      )}
+          {reviseOpen && c.status !== "revise" && (
+            <section className="rounded-xl border border-amber-300 bg-amber-50/70 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-semibold text-amber-950">สั่งแก้ (รอบที่ {c.revise_count + 1}{c.revise_count + 1 > MAX_REVISE_ROUNDS ? " — เกินกติกา" : ""})</div>
+                <button onClick={() => setReviseOpen(false)} className="text-sm text-slate-600 hover:underline">ยกเลิก</button>
+              </div>
+              <textarea autoFocus className={`${fieldCls} min-h-[100px]`} value={rNote} onChange={(e) => setRNote(e.target.value)}
+                placeholder={"บอกนาทีในคลิป เช่น\n0:05 ตัดช่วงเงียบออก\n0:20 ตัวหนังสือราคาใหญ่ขึ้น"} />
+              <div className="flex flex-wrap items-end gap-2">
+                <div>
+                  <label className={labelCls}>ต้องส่งงานแก้ภายใน</label>
+                  <DateField value={rDue} onChange={setRDue} className={`${fieldCls} !w-44`} aria-label="ต้องส่งงานแก้ภายใน" />
+                </div>
+                <button disabled={busy || !rNote.trim() || !rDue} onClick={sendRevise}
+                  className={`${btnBase} bg-amber-500 hover:bg-amber-600 text-slate-900`}>ส่งให้แก้</button>
+              </div>
+            </section>
+          )}
 
-      {/* แก้ข้อมูลคลิป */}
-      <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-3">
-        <div>
-          <label className={labelCls}>ชื่อคลิป</label>
-          <input className={fieldCls} value={f.title} onChange={(e) => set("title", e.target.value)} />
+          {safeHref(c.draft_link) && (
+            <section className="rounded-xl border border-violet-200 bg-violet-50 p-3 text-sm">
+              <div className="text-violet-900 font-semibold mb-1">คลิปที่ส่งตรวจล่าสุด</div>
+              <a href={safeHref(c.draft_link)} target="_blank" rel="noopener noreferrer" className="text-[#1F4E78] underline break-all inline-flex items-center gap-1"><ExternalLink size={14} className="shrink-0" />{c.draft_link}</a>
+            </section>
+          )}
+          {c.status === "revise" && c.revise_note && (
+            <section className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950 whitespace-pre-wrap break-words"><b>สั่งแก้ล่าสุด:</b> {c.revise_note}</section>
+          )}
+
+          {/* คนตัดส่งมาทางไลน์ → วางลิงก์ให้ (ขึ้นรอตรวจ + เก็บลิงก์) */}
+          {(c.status === "todo" || c.status === "editing" || c.status === "revise") && (
+            <details className="rounded-xl border border-slate-200 bg-white p-3 text-sm">
+              <summary className="cursor-pointer text-slate-700">คนตัดส่งคลิปมาทางไลน์? วางลิงก์ส่งตรวจแทนได้</summary>
+              <div className="flex gap-2 mt-2">
+                <input className={fieldCls} value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://…" inputMode="url" />
+                <button disabled={busy || !link.trim()} onClick={submitLink} className={`${btnBase} ${btnPrimary} shrink-0`}>ส่งตรวจ</button>
+              </div>
+            </details>
+          )}
+
+          <section>
+            <h3 className="font-semibold text-slate-800 mb-2">ประวัติ</h3>
+            <ol className="space-y-1.5 text-sm">
+              {[...c.history].reverse().map((e, i) => <HistoryRow key={i} e={e} />)}
+            </ol>
+          </section>
         </div>
-        <div>
-          <label className={labelCls}>คนตัด</label>
-          <EditorPicker value={f.editor} onChange={(v) => set("editor", v)} names={names} />
-        </div>
-        <div>
-          <label className={labelCls}>บรีฟ</label>
-          <textarea className={`${fieldCls} min-h-[80px]`} value={f.brief} onChange={(e) => set("brief", e.target.value)} />
-        </div>
-        <div>
-          <label className={labelCls}>ลิงก์ไฟล์ดิบ</label>
-          <div className="flex gap-2">
-            <input className={fieldCls} value={f.raw_link} onChange={(e) => set("raw_link", e.target.value)} inputMode="url" />
-            {safeHref(c.raw_link) && <a href={safeHref(c.raw_link)} target="_blank" rel="noopener noreferrer" className={`${btnBase} ${btnPlain} shrink-0`}><ExternalLink size={16} /></a>}
-          </div>
-        </div>
-        <div className="grid sm:grid-cols-2 gap-3">
+
+        {/* ขวา: ข้อมูลคลิป (แก้ได้) */}
+        <section className="rounded-xl border border-slate-200 bg-white p-3 space-y-3 min-w-0">
+          <div className="text-sm font-semibold text-slate-800">ข้อมูลคลิป</div>
           <div>
-            <label className={labelCls}>กำหนดส่ง (รอบนี้)</label>
-            <DateField value={f.due_date} onChange={(v) => set("due_date", v)} className={fieldCls} aria-label="กำหนดส่ง" />
+            <label className={labelCls}>ชื่อคลิป</label>
+            <input className={fieldCls} value={f.title} onChange={(e) => set("title", e.target.value)} />
           </div>
           <div>
-            <label className={labelCls}>วันโพสต์</label>
-            <DateField value={f.post_date} onChange={(v) => set("post_date", v)} className={fieldCls} aria-label="วันโพสต์" />
+            <label className={labelCls}>คนตัด</label>
+            <EditorPicker value={f.editor} onChange={(v) => set("editor", v)} names={names} />
           </div>
-        </div>
-        <div>
-          <label className={labelCls}>โน้ตของคุณ (คนตัดไม่เห็น)</label>
-          <textarea className={`${fieldCls} min-h-[60px]`} value={f.owner_note} onChange={(e) => set("owner_note", e.target.value)} />
-        </div>
-        <div className="flex justify-end">
-          <button disabled={busy || !dirty} onClick={saveFields} className={`${btnBase} ${btnPrimary}`}>{busy ? "กำลังบันทึก…" : "บันทึกข้อมูลคลิป"}</button>
-        </div>
-      </div>
-
-      {/* ประวัติ */}
-      <div>
-        <h3 className="font-semibold text-slate-800 mb-2">ประวัติ</h3>
-        <ol className="space-y-1.5 text-sm">
-          {[...c.history].reverse().map((e, i) => <HistoryRow key={i} e={e} />)}
-        </ol>
-      </div>
-
-      <div className="pt-2 border-t border-slate-200 flex justify-end">
-        {!confirmDel
-          ? <button onClick={() => setConfirmDel(true)} className={`${btnBase} bg-white border border-rose-200 text-rose-700 hover:bg-rose-50`}><Trash2 size={16} />ลบคลิปนี้</button>
-          : <div className="flex items-center gap-2 text-sm">
-              <span className="text-rose-800">ลบแล้วเอากลับไม่ได้ (ประวัติหายด้วย) — แน่ใจไหม?</span>
-              <button onClick={() => setConfirmDel(false)} className={`${btnBase} ${btnPlain}`}>ไม่ลบ</button>
-              <button disabled={busy} onClick={del} className={`${btnBase} bg-rose-700 hover:bg-rose-800 text-white`}>ลบเลย</button>
-            </div>}
+          <div>
+            <label className={labelCls}>บรีฟ</label>
+            <textarea className={`${fieldCls} min-h-[90px]`} value={f.brief} onChange={(e) => set("brief", e.target.value)} />
+          </div>
+          <div>
+            <label className={labelCls}>ลิงก์ไฟล์ดิบ</label>
+            <div className="flex gap-2">
+              <input className={fieldCls} value={f.raw_link} onChange={(e) => set("raw_link", e.target.value)} inputMode="url" />
+              {safeHref(c.raw_link) && <a href={safeHref(c.raw_link)} target="_blank" rel="noopener noreferrer" className={`${btnBase} ${btnPlain} shrink-0`} aria-label="เปิดไฟล์ดิบ"><ExternalLink size={16} /></a>}
+            </div>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <div>
+              <label className={labelCls}>กำหนดส่ง (รอบนี้)</label>
+              <DateField value={f.due_date} onChange={(v) => set("due_date", v)} className={fieldCls} aria-label="กำหนดส่ง" />
+            </div>
+            <div>
+              <label className={labelCls}>วันโพสต์</label>
+              <DateField value={f.post_date} onChange={(v) => set("post_date", v)} className={fieldCls} aria-label="วันโพสต์" />
+            </div>
+          </div>
+          <div>
+            <label className={labelCls}>โน้ตของคุณ (คนตัดไม่เห็น)</label>
+            <textarea className={`${fieldCls} min-h-[70px]`} value={f.owner_note} onChange={(e) => set("owner_note", e.target.value)} />
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            {dirty ? <span className="text-xs text-amber-800">ยังไม่ได้บันทึก</span> : <span />}
+            <button disabled={busy || !dirty} onClick={saveFields} className={`${btnBase} ${btnPrimary}`}>{busy ? "กำลังบันทึก…" : "บันทึกข้อมูลคลิป"}</button>
+          </div>
+          <div className="pt-3 border-t border-slate-200 flex justify-end">
+            {!confirmDel
+              ? <button onClick={() => setConfirmDel(true)} className={`${btnBase} bg-white border border-rose-200 text-rose-700 hover:bg-rose-50`}><Trash2 size={16} />ลบคลิปนี้</button>
+              : <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="text-rose-800">ลบแล้วเอากลับไม่ได้ (ประวัติหายด้วย) — แน่ใจไหม?</span>
+                  <button onClick={() => setConfirmDel(false)} className={`${btnBase} ${btnPlain}`}>ไม่ลบ</button>
+                  <button disabled={busy} onClick={del} className={`${btnBase} bg-rose-700 hover:bg-rose-800 text-white`}>ลบเลย</button>
+                </div>}
+          </div>
+        </section>
       </div>
     </Modal>
   );
 }
 
-const EV_LABEL: Record<string, string> = { ...ACTION_LABEL, create: "สั่งงาน", edit: "แก้ข้อมูล" };
+
+const EV_LABEL: Record<string, string> = { ...ACTION_LABEL, create: "สั่งงาน", edit: "แก้ข้อมูล", set: "เปลี่ยนสถานะ" };
 function HistoryRow({ e }: { e: ClipEvent }) {
   const d = new Date(e.at);
   const when = Number.isNaN(d.getTime()) ? "" : d.toLocaleString("th-TH", { timeZone: "Asia/Bangkok", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });

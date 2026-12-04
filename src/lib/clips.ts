@@ -39,7 +39,8 @@ export const APPROVE_BEFORE_POST_DAYS = 2;
 export type ClipEvent = {
   at: string;            // ISO datetime
   by: string;            // ชื่อคนทำ
-  action: ClipAction | "create" | "edit";
+  action: ClipAction | "create" | "edit" | "set";
+  to?: ClipStatus;       // action "set" = จิ้มเปลี่ยนสถานะตรง ๆ → ไปสถานะไหน
   note?: string | null;
   due?: string | null;
   link?: string | null;
@@ -210,10 +211,9 @@ export function applyAction(c: Clip, input: ActionInput, now: string, today: str
       // กลับไปขั้นที่ควรอยู่: มีลิงก์ส่งแล้ว = รอตรวจ · เริ่มแล้วยังไม่ส่ง = กำลังตัด · ยังไม่เริ่ม = รอตัด (ให้กำหนดส่งใหม่)
       //   ดูจากขั้นล่าสุดก่อนพัก: ส่งตรวจ → รอตรวจ · สั่งแก้ → รอแก้ · เริ่มตัด → กำลังตัด · ไม่มี → รอตัด
       //   ดึงกลับไปตรวจ (reopen) = รอตรวจ เหมือนส่งตรวจ (กันผ่าน → ดึงกลับ → พัก → ทำต่อ แล้วเด้งกลับเป็น "ผ่าน")
-      const prev = [...history].reverse().find((e) => e.action === "start" || e.action === "submit" || e.action === "revise" || e.action === "approve" || e.action === "reopen");
-      if (prev?.action === "submit" || prev?.action === "reopen") return { patch: { status: "review", history } };
-      if (prev?.action === "approve") return { patch: { status: "approved", history } };
-      const next: ClipStatus = prev?.action === "revise" ? "revise" : prev?.action === "start" ? "editing" : "todo";
+      //   (ขั้นที่จิ้มเปลี่ยนสถานะตรง ๆ — action "set" — ก็นับด้วย)
+      const next = statusBeforeHold(history);
+      if (!inEditorHands(next)) return { patch: { status: next, history } };
       const due = input.due && isIso(input.due) ? input.due : addWorkdays(today, next === "revise" ? REVISE_WORKDAYS : FIRST_DRAFT_WORKDAYS);
       ev.due = due;
       return { patch: { status: next, due_date: due, history } };
@@ -222,6 +222,61 @@ export function applyAction(c: Clip, input: ActionInput, now: string, today: str
       return { patch: { status: "review", posted_at: null, history } };
   }
   return { error: "ไม่รู้จักคำสั่งนี้" };
+}
+
+/** สถานะล่าสุดก่อนพักไว้ (ดูจากประวัติ) — ไม่เจอ = รอตัด */
+const EV_STATUS: Partial<Record<ClipEvent["action"], ClipStatus>> = {
+  start: "editing", submit: "review", revise: "revise", approve: "approved", reopen: "review", schedule: "scheduled",
+};
+export function statusBeforeHold(history: ClipEvent[]): ClipStatus {
+  for (let i = history.length - 1; i >= 0; i--) {
+    const e = history[i];
+    const s = e.action === "set" ? e.to : EV_STATUS[e.action];
+    if (s && s !== "hold" && s !== "posted") return s;
+  }
+  return "todo";
+}
+
+/**
+ * เจ้าของจิ้มเปลี่ยนสถานะตรง ๆ (เจ้าของ 4 ธ.ค.69 "เปลี่ยนสถานะควรทำง่าย ๆ เช่น รอตัด รอตรวจ รอแก้ กำลังตัด ผ่าน")
+ *   ข้ามขั้นได้ทุกทาง · จัดช่องที่เกี่ยวให้เอง (กำหนดส่ง · เวลาส่ง/โพสต์)
+ *   ไป "รอแก้" ยังต้องมีโน้ต + วันส่ง (หัวใจของระบบ: สั่งแก้ต้องมีกำหนด)
+ */
+export function setStatus(
+  c: Clip, to: ClipStatus, input: { by: string; note?: string | null; due?: string | null }, now: string, today: string,
+): { patch?: ClipPatch; error?: string; warn?: string } {
+  if (!CLIP_STATUSES.includes(to)) return { error: "ไม่รู้จักสถานะนี้" };
+  if (to === "revise") {
+    if (c.status === "revise") return { error: "คลิปนี้อยู่ \"รอแก้\" อยู่แล้ว — ถ้าจะสั่งแก้เพิ่ม แก้ช่องกำหนดส่ง/โน้ตแทน" };
+    if (!input.due) return { error: "เลือกวันที่ต้องส่งงานแก้" };
+    // ใช้ตรรกะสั่งแก้เดิม (โน้ต + วันส่ง + นับรอบ) แต่ยอมจากทุกสถานะ
+    const res = applyAction({ ...c, status: "review" }, { action: "revise", by: input.by, note: input.note, due: input.due }, now, today);
+    if (res.patch && c.status === "posted") res.patch.posted_at = null;
+    return res;
+  }
+  if (to === c.status) return { error: `คลิปนี้อยู่ "${CLIP_STATUS_LABEL[to]}" อยู่แล้ว` };
+  const by = String(input.by ?? "").trim() || "ไม่ระบุชื่อ";
+  const ev: ClipEvent = { at: now, by, action: "set", to, note: `${CLIP_STATUS_LABEL[c.status]} → ${CLIP_STATUS_LABEL[to]}` };
+  const history = [...(Array.isArray(c.history) ? c.history : []), ev];
+  const patch: ClipPatch = { status: to, history };
+  if (c.status === "posted") patch.posted_at = null;
+  if (to === "todo" || to === "editing") {
+    // กลับเข้ามือคนตัด: ใช้กำหนดส่งเดิมถ้ายังไม่เลย ไม่งั้นนับใหม่
+    const keep = inEditorHands(c.status) && c.due_date && c.due_date >= today ? c.due_date : null;
+    const due = input.due && isIso(input.due) ? input.due : keep ?? addWorkdays(today, FIRST_DRAFT_WORKDAYS);
+    if (due < today) return { error: "กำหนดส่งต้องไม่ใช่วันที่ผ่านมาแล้ว" };
+    patch.due_date = due;
+    ev.due = due;
+  } else if (to === "review") {
+    patch.due_date = null;
+    patch.submitted_at = now;
+  } else if (to === "approved" || to === "scheduled") {
+    patch.due_date = null;
+  } else if (to === "posted") {
+    patch.due_date = null;
+    patch.posted_at = now;
+  }
+  return { patch };
 }
 
 // ── สรุป ──

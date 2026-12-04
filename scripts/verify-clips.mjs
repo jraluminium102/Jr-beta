@@ -164,6 +164,39 @@ eq("วันนี้มี 1 · อาทิตย์มี 1 (พักไว
 ok("เกิน 14 วันไม่โผล่", !P.some((d) => d.clips.some((c) => c.id === "p4")));
 ok("กติกา 8 ข้อ", C.CLIP_RULES.length === 8);
 
+// ── ⑥ จิ้มเปลี่ยนสถานะตรง ๆ (เจ้าของ 4 ธ.ค.69) ──
+const S = (c, to, x = {}) => C.setStatus(c, to, { by: "เจ้าของ", ...x }, NOW, TODAY);
+r = S(base({ status: "todo", due_date: "2026-12-07" }), "approved");
+eq("รอตัด → ผ่าน (ข้ามขั้นได้) · ล้างกำหนดส่ง · ประวัติ set", [r.patch.status, r.patch.due_date, r.patch.history[0].action, r.patch.history[0].to, r.patch.history[0].note], ["approved", null, "set", "approved", "รอตัด → ผ่าน"]);
+r = S(base({ status: "editing", due_date: "2026-12-07" }), "review");
+eq("กำลังตัด → รอตรวจ · เวลาส่ง = ตอนนี้ · ล้างกำหนดส่ง", [r.patch.status, r.patch.submitted_at, r.patch.due_date], ["review", NOW, null]);
+r = S(base({ status: "review", due_date: null }), "editing");
+eq("รอตรวจ → กำลังตัด = กำหนดส่งใหม่ 2 วันทำการ", [r.patch.status, r.patch.due_date], ["editing", "2026-12-07"]);
+r = S(base({ status: "todo", due_date: "2026-12-10" }), "editing");
+eq("รอตัด → กำลังตัด = ใช้กำหนดส่งเดิม (ยังไม่เลย)", r.patch.due_date, "2026-12-10");
+r = S(base({ status: "todo", due_date: "2026-12-01" }), "editing");
+eq("กำหนดเดิมเลยแล้ว → นับใหม่", r.patch.due_date, "2026-12-07");
+r = S(base({ status: "editing" }), "revise");
+ok("ไป รอแก้ ไม่มีโน้ต = error", r.error);
+r = S(base({ status: "editing", revise_count: 1 }), "revise", { note: "เพิ่มซับ", due: "2026-12-08" });
+eq("กำลังตัด → รอแก้ (มีโน้ต+วัน) · นับรอบ", [r.patch.status, r.patch.revise_note, r.patch.due_date, r.patch.revise_count], ["revise", "เพิ่มซับ", "2026-12-08", 2]);
+ok("ไป รอแก้ ไม่มีวันส่ง = error", S(base({ status: "editing" }), "revise", { note: "x" }).error);
+r = S(base({ status: "posted", posted_at: NOW }), "revise", { note: "x", due: "2026-12-08" });
+eq("โพสต์แล้ว → รอแก้ = ล้างเวลาโพสต์", [r.patch.status, r.patch.posted_at], ["revise", null]);
+ok("ไป กำลังตัด กำหนดส่งย้อนหลัง = error", S(base({ status: "review" }), "editing", { due: "2026-12-01" }).error);
+ok("รอแก้ → รอแก้ = error", S(base({ status: "revise" }), "revise", { note: "x" }).error);
+ok("สถานะเดิม = error", S(base({ status: "approved" }), "approved").error);
+ok("สถานะแปลก = error", S(base(), "zzz").error);
+r = S(base({ status: "approved" }), "posted");
+eq("ผ่าน → โพสต์แล้ว", [r.patch.status, r.patch.posted_at], ["posted", NOW]);
+r = S(base({ status: "posted", posted_at: NOW }), "approved");
+eq("โพสต์แล้ว → ผ่าน = ล้างเวลาโพสต์", r.patch.posted_at, null);
+r = S(base({ status: "posted", posted_at: NOW }), "hold");
+eq("โพสต์แล้ว → พักไว้ (จิ้มได้)", r.patch.status, "hold");
+eq("พักหลังจิ้ม ผ่าน → ทำต่อ = ผ่าน", C.applyAction(H(["create"]).history ? base({ status: "hold", history: [{ at: NOW, by: "x", action: "set", to: "approved" }, { at: NOW, by: "x", action: "set", to: "hold" }] }) : null, { action: "resume", by: "ก" }, NOW, TODAY).patch.status, "approved");
+eq("statusBeforeHold ไม่มีอะไร = รอตัด", C.statusBeforeHold([]), "todo");
+eq("statusBeforeHold ตั้งเวลาแล้ว", C.statusBeforeHold([{ action: "schedule" }, { action: "hold" }]), "scheduled");
+
 console.log(`\nverify-clips: ผ่าน ${pass} · ไม่ผ่าน ${fail}`);
 fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(fail ? 1 : 0);

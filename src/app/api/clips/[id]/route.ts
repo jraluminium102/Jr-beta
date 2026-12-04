@@ -3,8 +3,8 @@ import { requirePermission } from "@/lib/bff/context";
 import { withRoute } from "@/lib/bff/handler";
 import { ok, err } from "@/lib/bff/response";
 import { dbError } from "@/lib/bff/db-error";
-import { getClip, saveClip, runClipAction } from "@/lib/clips-server";
-import { isIso, type ClipAction, type ClipEvent } from "@/lib/clips";
+import { getClip, saveClip, runClipAction, runClipSet } from "@/lib/clips-server";
+import { isIso, type ClipAction, type ClipEvent, type ClipStatus } from "@/lib/clips";
 
 export const dynamic = "force-dynamic";
 type Sb = { from: (t: string) => any };
@@ -17,6 +17,13 @@ const actionSchema = z.object({
   note: z.string().trim().max(4000).optional().nullable(),
   due: z.string().optional().nullable(),
   link: z.string().trim().max(2000).optional().nullable(),
+  updated_at: z.string().optional().nullable(),
+});
+
+const setSchema = z.object({
+  set: z.enum(["todo", "editing", "review", "revise", "approved", "scheduled", "posted", "hold"]),
+  note: z.string().trim().max(4000).optional().nullable(),
+  due: z.string().optional().nullable(),
   updated_at: z.string().optional().nullable(),
 });
 
@@ -46,6 +53,14 @@ export const PATCH = withRoute(async (req: Request, { params }: Params) => {
   const body = await req.json();
   const sb = ctx.supabase as unknown as Sb;
   const by = ctx.profile.full_name?.trim() || "ออฟฟิศ";
+
+  // { set: "approved", note?, due? } = จิ้มเปลี่ยนสถานะตรง ๆ (ข้ามขั้นได้)
+  if (body && typeof body === "object" && "set" in body) {
+    const b = setSchema.parse(body);
+    if (b.due != null && b.due !== "" && !isIso(b.due)) return err("วันที่ไม่ถูกต้อง", 422);
+    const res = await runClipSet(sb, params.id, b.set as ClipStatus, { by, note: b.note, due: b.due || null }, b.updated_at);
+    return ok(res.clip, res.warn ? { warn: res.warn } : undefined);
+  }
 
   if (body && typeof body === "object" && "action" in body) {
     const b = actionSchema.parse(body);

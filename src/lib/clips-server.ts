@@ -2,7 +2,7 @@ import { unstable_noStore as noStore } from "next/cache";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { HttpError } from "@/lib/bff/context";
 import { dbError } from "@/lib/bff/db-error";
-import { applyAction, thaiToday, addDays, type Clip, type ActionInput } from "@/lib/clips";
+import { applyAction, setStatus, thaiToday, addDays, type Clip, type ClipStatus, type ActionInput } from "@/lib/clips";
 
 /**
  * ระบบตัดคลิป ฝั่งเซิร์ฟเวอร์ (0177) — ใช้ร่วมกันระหว่าง API ออฟฟิศ /api/clips และลิงก์ทีมตัด /api/clip-team/<token>
@@ -103,6 +103,18 @@ export async function runClipAction(sb: Sb, id: string, input: ActionInput, seen
     throw new HttpError(409, "คลิปนี้เพิ่งถูกแก้จากอีกเครื่อง — รีเฟรชแล้วลองใหม่");
   }
   const res = applyAction(cur, input, new Date().toISOString(), thaiToday());
+  if (res.error || !res.patch) throw new HttpError(422, res.error ?? "บันทึกไม่ได้");
+  const clip = await saveClip(sb, cur, res.patch as Record<string, unknown>);
+  return { clip, warn: res.warn };
+}
+
+/** เจ้าของจิ้มเปลี่ยนสถานะตรง ๆ (ข้ามขั้นได้) */
+export async function runClipSet(sb: Sb, id: string, to: ClipStatus, input: { by: string; note?: string | null; due?: string | null }, seenUpdatedAt?: string | null): Promise<{ clip: Clip; warn?: string }> {
+  const cur = await getClip(sb, id);
+  if (seenUpdatedAt && cur.updated_at && !sameInstant(seenUpdatedAt, cur.updated_at)) {
+    throw new HttpError(409, "คลิปนี้เพิ่งถูกแก้จากอีกเครื่อง — รีเฟรชแล้วลองใหม่");
+  }
+  const res = setStatus(cur, to, input, new Date().toISOString(), thaiToday());
   if (res.error || !res.patch) throw new HttpError(422, res.error ?? "บันทึกไม่ได้");
   const clip = await saveClip(sb, cur, res.patch as Record<string, unknown>);
   return { clip, warn: res.warn };
