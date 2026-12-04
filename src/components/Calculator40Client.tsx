@@ -1062,6 +1062,11 @@ export default function Calculator40Client({ customers = [], priceOverride, line
       if (String(material || "").startsWith("ลูกฟูก") && Number.isFinite(deg) && deg !== 90) workLines.push(deg === 0 ? "- ลูกฟูกวางแนวนอน" : `- ลูกฟูกวางเฉียง ${r2(deg)} องศา`);
       if (Number(spec.gridM) > 0) workLines.push(`- เส้นคาดตาราง ${r2(Number(spec.gridM))} ม. ต่อด้าน (ติด 2 ด้าน) สี${spec.gridColor || "อบขาว"}`);
     }
+    // ลูกฟูกในบาน วางนอน/เฉียง (4 ธ.ค.69) — ช่องแนวลูกฟูกไม่อยู่ในรายชื่อขาว แต่ช่าง/ลูกค้าต้องรู้ว่าไม่ใช่แนวตั้ง → เขียนลงใบเหมือนอลูทึบ
+    if (prod.specOpts?.some((o: any) => o.key === "corrDir") && (spec.corrDir === "แนวนอน" || spec.corrDir === "เฉียง")) {
+      const dg = Math.min(89, Math.max(1, Number(spec.corrDeg) || 45));
+      workLines.push(spec.corrDir === "แนวนอน" ? "- ลูกฟูกวางแนวนอน" : `- ลูกฟูกวางเฉียง ${r2(dg)} องศา`);
+    }
     // specOpts ที่ผู้ใช้เลือกทุกตัว (รวมค่า default = สเปกที่ลูกค้าควรเห็น) → priced เข้า "รายการ" · label-only เข้า "รายละเอียดงาน"
     // ยกเว้น type:'number' (ช่องกรอกราคาเอง ฿/ตร.ม. — ไม่ใช่ option ลูกค้า · ไปเป็นบรรทัดราคาแล้ว)
     const specDetailLines: string[] = [];

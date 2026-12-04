@@ -1644,7 +1644,7 @@ console.log(NL + "═══ 🚪 บานโซลิดแบบเลื่�
   const S = (id, o = {}) => computeCost(PB, PRODUCTS[id], { w: 240, h: 220, p: 2, form: "อิสระ", color: "white", colorKey: "white", spec: SP(o.spec), addons: {}, ...(o.opt || {}) });
   for (const [id, base] of [["solid_slide_sms", "sms_slide"], ["solid_slide_euro", "euro_slide"]]) {
     const p = PRODUCTS[id], b = PRODUCTS[base];
-    ok(`${id}: มีรุ่น · เส้น = ${base} ทั้งชุด + ลูกฟูก + เส้นคาด (${p.alu.length} = ${b.alu.length}+2) · ไม่มีกระจก`, p && p.alu.length === b.alu.length + 2 && p.glass == null && p.alu.slice(0, b.alu.length).every((a, i) => a.code === b.alu[i].code));
+    ok(`${id}: มีรุ่น · เส้น = ${base} ทั้งชุด + ลูกฟูก (ตั้ง + นอน/เฉียง 4 ธ.ค.69) + เส้นคาด (${p.alu.length} = ${b.alu.length}+3) · ไม่มีกระจก`, p && p.alu.length === b.alu.length + 3 && p.glass == null && p.alu.slice(0, b.alu.length).every((a, i) => a.code === b.alu[i].code));
     ok(`${id}: รูปแบบ/ราง/ของเสริม เหมือนบานเลื่อน + แบบโซลิด/เส้นคาด เหมือนบานโซลิด · ไม่มีปุ่มคาดตารางซ้ำ`, JSON.stringify(p.forms) === JSON.stringify(b.forms) && p.specOpts.some((s) => s.key === "bottomrail") && ["solidLayer", "gridSide", "gridPat", "gridN"].every((k) => p.specOpts.some((s) => s.key === k)) && !p.addons.includes("grid") && p.addons.includes("mosquito"));
     const r = S(id);
     ok(`${id} 240×220×2: ค่าแรงตาราง "บานโซลิด" + กำไร R4.1 ของโซลิด (r41Key→bansolid)`, r.laborCalc.key === "บานโซลิด" && r41Key(id) === "bansolid" && r.labor.prod === S("bansolid", { opt: { w: 240, h: 220, p: 2, form: "มีธรณี" } }).labor.prod, r.laborCalc.key + " " + r.labor.prod);
