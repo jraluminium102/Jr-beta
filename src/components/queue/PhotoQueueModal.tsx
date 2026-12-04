@@ -8,7 +8,7 @@ import DateField from "@/components/ui/DateField";
 import type { QueueEntry } from "@/lib/queue";
 import {
   PHOTO_CREW_MAX, PHOTO_JOB_TYPE, photoCrew, photoCrewField, photoHistoryLabel, photoIsDone, photoIsWaiting, photoDateShort,
-  PHOTO_CONFIRMS, PHOTO_CONFIRM_LABEL, photoConfirmOf, photoStatusToSave, photoPaste, photoPickValue,
+  PHOTO_CONFIRMS, PHOTO_CONFIRM_LABEL, photoConfirmOf, photoStatusToSave, photoPaste, photoPickValue, photoSalesOf, photoCrewField as crewField,
   type PhotoHistoryItem, type PhotoConfirm,
 } from "@/lib/photo-queue";
 
@@ -69,11 +69,13 @@ function initForm(e: QueueEntry | null, presetDate?: string): Form {
 const inp = "w-full glass-soft rounded-lg px-3 py-2.5 outline-none text-sm";
 const seg = (on: boolean) => `px-3 py-1.5 text-sm ${on ? "bg-brand text-white" : "text-ink-2"}`;
 
-export default function PhotoQueueModal({ entry, presetDate, knownCrew, readOnly, onClose, onSaved }: {
+export default function PhotoQueueModal({ entry, presetDate, knownCrew, salesPeople = [], readOnly, onClose, onSaved }: {
   entry: QueueEntry | null;
   presetDate?: string;
   /** ชื่อคนที่เคยไปถ่าย — ขึ้นเป็นตัวเลือกให้จิ้ม ไม่ต้องพิมพ์ซ้ำ */
   knownCrew: string[];
+  /** เซลล์ในระบบ — คนไปถ่ายชื่อตรงเซลล์ = คิวนี้ผูกกับคิวของเซลล์คนนั้น (4 ธ.ค.69) */
+  salesPeople?: { id: string; name: string; role?: string | null }[];
   readOnly?: boolean;
   onClose: () => void;
   onSaved: (savedDate: string | null) => void;
@@ -249,7 +251,11 @@ export default function PhotoQueueModal({ entry, presetDate, knownCrew, readOnly
   const canPickConfirm = !closed || reopening;
 
   const crewPicked = f.crew.map((c) => c.trim()).filter(Boolean);
-  const crewChoices = knownCrew.filter((n) => !crewPicked.includes(n));
+  // ตัวเลือกให้จิ้ม: เซลล์ก่อน (ชื่อตรงเป๊ะ = ผูกคิวได้) แล้วค่อยคนที่เคยไปถ่าย
+  const salesNames = salesPeople.filter((s) => s.role !== "ASSISTANT").map((s) => s.name.trim()).filter(Boolean);
+  const crewChoices = Array.from(new Set([...salesNames, ...knownCrew])).filter((n) => !crewPicked.includes(n));
+  // เซลล์ที่ไปถ่ายคิวนี้ (จากชื่อที่กรอก) → เรียงในคิวเซลล์ · กันเสนอคิวชน · ก๊อปไปกับคิวเซลล์
+  const linkedSales = photoSalesOf({ job_type: PHOTO_JOB_TYPE, note_ai: crewField(f.crew) }, salesPeople);
   function addCrew(name: string) {
     const i = f.crew.findIndex((c) => !c.trim());
     if (i >= 0) setCrew(i, name);
@@ -434,12 +440,19 @@ export default function PhotoQueueModal({ entry, presetDate, knownCrew, readOnly
                 {!readOnly && crewChoices.length > 0 && crewPicked.length < PHOTO_CREW_MAX && (
                   <div className="flex flex-wrap items-center gap-1.5 mt-2">
                     <span className="text-[11px] text-ink-3">จิ้มเลือก:</span>
-                    {crewChoices.slice(0, 10).map((n) => (
+                    {crewChoices.slice(0, 12).map((n) => (
                       <button key={n} type="button" onClick={() => addCrew(n)}
-                        className="press rounded-full border border-gray-300 bg-white px-2.5 py-1 text-xs font-semibold text-ink-2">+ {n}</button>
+                        className={`press rounded-full border px-2.5 py-1 text-xs font-semibold ${salesNames.includes(n) ? "border-brand/40 bg-brand/5 text-brand-dark" : "border-gray-300 bg-white text-ink-2"}`}>+ {n}</button>
                     ))}
                   </div>
                 )}
+                {linkedSales.length > 0 ? (
+                  <p className="text-[11px] text-emerald-700 mt-1.5">
+                    ผูกกับคิวของ <b>{linkedSales.map((s) => s.name).join(", ")}</b> — ขึ้นในคิว{linkedSales.length > 1 ? "ทุกคน" : ""}ตามเวลา · ระบบไม่เสนอคิวประเมินช่วงนี้ซ้ำ · กด “คัดลอก {linkedSales[0].name}” ได้คิวนี้ไปด้วย
+                  </p>
+                ) : crewPicked.length > 0 && salesNames.length > 0 ? (
+                  <p className="text-[11px] text-ink-3 mt-1.5">ไม่มีชื่อเซลล์ในคนไปถ่าย — คิวนี้ไม่ผูกกับคิวเซลล์ (ถ้าเซลล์ไปด้วย จิ้มชื่อเซลล์ด้านบน)</p>
+                ) : null}
               </div>
 
               {/* ลูกค้า: ในระบบ (ค้นงานเดิม → เติมให้ + เก็บประวัติ) / นอกระบบ (กรอกเอง ไม่สร้างในทะเบียน) */}

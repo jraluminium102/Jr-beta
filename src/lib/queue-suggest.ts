@@ -6,6 +6,7 @@ import { detectTeam, estimateMinutes, haversineKm } from "@/lib/queue";
 import { geocodeAddress, resolveMapLink } from "@/lib/queue-geo";
 import { fieldDayMap, fieldStreakEnding, isFieldTracked, officeDateSet, type FieldOffice } from "@/lib/field-stats";
 import { drivingMinutes } from "@/lib/ors";
+import { queueOfSales } from "@/lib/photo-queue";
 
 type Sb = { from: (t: string) => any };
 
@@ -149,7 +150,7 @@ export async function computeSuggestion(sb: Sb, params: SuggestParams): Promise<
   // Load existing bookings: include lat/lng for R-45min check
   const { data: entriesRaw } = await sb
     .from("queue_entries")
-    .select("id,sales_id,queue_date,queue_time,status,lat,lng,customer_name,address,job_type,job_size")
+    .select("id,sales_id,queue_date,queue_time,status,lat,lng,customer_name,address,job_type,job_size,note_ai")
     .not("queue_date", "is", null)
     .neq("status", "CANCELLED")
     .gte("queue_date", new Date(new Date(today + "T00:00:00Z").getTime() - 21 * 86400000).toISOString().slice(0, 10)); // ย้อน 3 สัปดาห์ ไว้นับสายออกหน้างานติดกัน
@@ -165,6 +166,7 @@ export async function computeSuggestion(sb: Sb, params: SuggestParams): Promise<
     address: string | null;
     job_type: string | null;
     job_size: string | null;
+    note_ai: string | null;
   }[]).filter((e) => !body.exclude_id || e.id !== body.exclude_id);
   type Entry = (typeof entries)[number];
   const timeMin = (t: unknown) => { const m = String(t ?? "").match(/(\d{1,2})[:.](\d{2})/); return m ? Number(m[1]) * 60 + Number(m[2]) : 9999; };
@@ -277,7 +279,8 @@ export async function computeSuggestion(sb: Sb, params: SuggestParams): Promise<
         slots = slots.filter((t) => t === body.fixed_time);
       if (slots.length === 0) continue;
 
-      const dayEntries = entries.filter((e) => e.sales_id === s.id && e.queue_date === dateStr);
+      //   คิวถ่ายผลงานที่เซลล์คนนี้ไปถ่าย (จับจากชื่อคนไปถ่าย) นับเป็นคิวของเซลล์ด้วย — กันเสนอทับ + ใช้จับคู่ระยะทาง (เจ้าของ 4 ธ.ค.69)
+      const dayEntries = entries.filter((e) => e.queue_date === dateStr && queueOfSales(e, s.id, s.name));
       // slot ที่ถูกใช้แล้ว — ดูตาม "ครึ่งวัน" ไม่ใช่เทียบข้อความเวลาตรง ๆ
       //   ⚠ บั๊กเดิม (เจ้าของเจอ 3 พ.ย.69): ไล้มีคิวเคลียร์แบบ 09:30 + 15:00 วันที่ 4/11 แต่ระบบเสนอ 10:00 ให้
       //   เพราะเทียบ usedTimes.includes("10:00") ตรง ๆ → เวลาอื่นที่ไม่ใช่ 10:00/14:00 เป๊ะ ถูกมองว่าว่าง

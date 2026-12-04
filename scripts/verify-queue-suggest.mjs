@@ -22,14 +22,20 @@ emit("field-stats.mjs", transpile(fs.readFileSync(path.join(root, "src/lib/field
 emit("context.mjs", "export class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }\n");
 emit("db-error.mjs", "export const dbError = (e) => new Error(String(e?.message ?? e));\n");
 emit("queue-geo.mjs", "export const resolveMapLink = async () => null;\nexport const geocodeAddress = async (a) => globalThis.__geo?.(a) ?? null;\n");
-emit("ors.mjs", "export const drivingMinutes = async (a, b) => globalThis.__ors?.(a, b) ?? null;\n");
+// คิวถ่ายผลงาน (ตัวเสนอคิวนับคิวถ่ายผลงานของเซลล์ด้วย — 4 ธ.ค.69) + ไฟล์ที่มันเรียกต่อ
+const rel = (code) => code.replace(/from "\.\/([\w-]+)"/g, 'from "./$1.mjs"');
+emit("phone.mjs", transpile(fs.readFileSync(path.join(root, "src/lib/phone.ts"), "utf8")));
+emit("queue-paste.mjs", rel(transpile(fs.readFileSync(path.join(root, "src/lib/queue-paste.ts"), "utf8"))));
+emit("photo-queue.mjs", rel(transpile(fs.readFileSync(path.join(root, "src/lib/photo-queue.ts"), "utf8"))));
+emit("ors.mjs","export const drivingMinutes = async (a, b) => globalThis.__ors?.(a, b) ?? null;\n");
 const engine = transpile(fs.readFileSync(path.join(root, "src/lib/queue-suggest.ts"), "utf8"))
   .replace(/"@\/lib\/bff\/context"/, '"./context.mjs"')
   .replace(/"@\/lib\/bff\/db-error"/, '"./db-error.mjs"')
   .replace(/"@\/lib\/queue-geo"/, '"./queue-geo.mjs"')
   .replace(/"@\/lib\/field-stats"/, '"./field-stats.mjs"')
   .replace(/"@\/lib\/queue"/, '"./queue.mjs"')
-  .replace(/"@\/lib\/ors"/, '"./ors.mjs"');
+  .replace(/"@\/lib\/ors"/, '"./ors.mjs"')
+  .replace(/"@\/lib\/photo-queue"/, '"./photo-queue.mjs"');
 if (/@\/lib\//.test(engine)) throw new Error("ยังมี import @/lib ที่ไม่ได้แทน — เพิ่ม stub ในไฟล์นี้");
 emit("queue-suggest.mjs", engine);
 const { computeSuggestion } = await import(pathToFileURL(path.join(tmp, "queue-suggest.mjs")).href);
@@ -215,6 +221,47 @@ setOrs(1.5);
   const ents = [entry("sat", LAI, D1, "10:00", SATHORN), entry("m", MAC, D1, "10:00", SATHORN), entry("m2", MAC, D1, "14:00", SATHORN)];
   const r = await run(ents, { ...NONTHABURI, address: "เมืองนนทบุรี" });
   ok("⑫ ในเมือง 11 กม. ขับ 25 นาที → ไม่จับคู่", r.queue_date !== D1, JSON.stringify([r.queue_date, r.reason]));
+}
+
+// ⑮ คิวถ่ายผลงานที่เซลล์ไปถ่าย = ช่องนั้นของเซลล์ไม่ว่าง (เจ้าของ 4 ธ.ค.69 "กันไม่ให้เสนอคิวไล้ซ้ำวัน")
+{
+  const photo = (id, crew, date, time, co, extra = {}) => ({ ...entry(id, { id: null }, date, time, co), job_type: "ถ่ายผลงาน", note_ai: crew, ...extra });
+  // ไล้คนเดียว: D1 เช้าไปถ่ายผลงาน → เสนอ D1 บ่าย (ไม่ใช่ D1 เช้า)
+  {
+    const r = await run([photo("p1", "ไล้, เวฟ", D1, "10:30", SATHORN)], { sales_id: LAI.id, lat: 13.75, lng: 100.5, address: "กรุงเทพ" });
+    ok("⑮ ไล้ไปถ่ายเช้า → ไม่เสนอเช้าวันนั้น", !(r.queue_date === D1 && r.queue_time === "10:00"), JSON.stringify([r.queue_date, r.queue_time, r.reason]));
+  }
+  // ไปถ่ายทั้งวัน (ไม่ใส่เวลา) → ไม่เสนอวันนั้นเลย
+  {
+    const r = await run([photo("p2", "ไล้", D1, null, SATHORN)], { sales_id: LAI.id, lat: 13.75, lng: 100.5, address: "กรุงเทพ" });
+    ok("⑮ ไปถ่ายไม่ระบุเวลา → ข้ามทั้งวัน", r.queue_date !== D1, JSON.stringify([r.queue_date, r.queue_time]));
+  }
+  // เช้า + บ่าย ไปถ่ายทั้งคู่ → วันนั้นเต็ม
+  {
+    const r = await run([photo("p3", "ไล้", D1, "10:00", SATHORN), photo("p4", "ไล้", D1, "14:00", SATHORN)], { sales_id: LAI.id, lat: 13.75, lng: 100.5, address: "กรุงเทพ" });
+    ok("⑮ ไปถ่าย 2 ช่วง → วันนั้นเต็ม", r.queue_date !== D1, JSON.stringify([r.queue_date, r.queue_time]));
+  }
+  // คนไปถ่ายไม่ใช่ไล้ (ช่างภาพอย่างเดียว) → ไล้ยังว่าง ได้ D1 เช้า
+  {
+    const r = await run([photo("p5", "เวฟ, บี", D1, "10:00", SATHORN)], { sales_id: LAI.id, lat: 13.75, lng: 100.5, address: "กรุงเทพ" });
+    ok("⑮ ช่างภาพไปอย่างเดียว ไม่กันไล้", r.queue_date === D1 && r.queue_time === "10:00", JSON.stringify([r.queue_date, r.queue_time]));
+  }
+  // แม็กไปถ่าย → ไม่กันไล้
+  {
+    const r = await run([photo("p6", "แม็ก", D1, "10:00", SATHORN)], { sales_id: LAI.id, lat: 13.75, lng: 100.5, address: "กรุงเทพ" });
+    ok("⑮ แม็กไปถ่าย ไม่กันไล้", r.queue_date === D1 && r.queue_time === "10:00", JSON.stringify([r.queue_date, r.queue_time]));
+  }
+  // เสนออัตโนมัติ (ไม่ระบุเซลล์): ไล้ไปถ่ายทั้ง 2 ช่วงวัน D1 → ถ้าได้ D1 ต้องเป็นแม็ก
+  {
+    const r = await run([photo("p7", "ไล้", D1, "10:00", SATHORN), photo("p8", "ไล้", D1, "14:00", SATHORN)], { lat: 13.75, lng: 100.5, address: "กรุงเทพ" });
+    ok("⑮ อัตโนมัติ: วันที่ไล้ไปถ่ายเต็ม ไม่เสนอไล้", !(r.queue_date === D1 && r.sales_name === "ไล้"), JSON.stringify([r.queue_date, r.sales_name]));
+  }
+  // จับคู่ระยะทาง: งานใหม่ใกล้ที่ถ่ายผลงานเช้า → เสนอบ่ายวันเดียวกัน (เหมือนคิวหน้างาน)
+  {
+    const r = await run([entry("m1", LAI, D1, "10:00", SATHORN), entry("m1b", LAI, D1, "14:00", SATHORN), photo("p9", "ไล้", D2, "10:00", NEAR_BBT)],
+      { sales_id: LAI.id, ...BANGBUATHONG, address: "บางบัวทอง นนทบุรี" });
+    ok("⑮ ใกล้ที่ไปถ่าย → ลงบ่ายวันเดียวกัน", r.queue_date === D2 && r.queue_time === "14:00", JSON.stringify([r.queue_date, r.queue_time, r.reason]));
+  }
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

@@ -10,7 +10,7 @@ import { OfficeCalendarModal } from "@/components/queue/OfficeCalendarModal";
 import { SalesMonthCard, type QueueSettingsLite } from "@/components/queue/SalesMonthCard";
 import { FeeCheckButton } from "@/components/queue/FeeCheck";
 import PhotoQueueModal from "@/components/queue/PhotoQueueModal";
-import { isPhotoQueue, photoCrew, buildPhotoCopy, photoConfirmOf, PHOTO_CONFIRMS, PHOTO_CONFIRM_LABEL, PHOTO_CONFIRM_STATUS, type PhotoConfirm } from "@/lib/photo-queue";
+import { isPhotoQueue, photoCrew, buildPhotoCopy, photoConfirmOf, PHOTO_CONFIRMS, PHOTO_CONFIRM_LABEL, PHOTO_CONFIRM_STATUS, type PhotoConfirm, photoSalesOf, photoCopyBlock, queueHalf } from "@/lib/photo-queue";
 import { LeaveSummaryModal } from "@/components/queue/LeaveSummaryModal";
 import {
   QueueCalendarView, toIsoWeek,
@@ -49,8 +49,11 @@ const copyDateBE = (iso: string) => {
 function buildSalesDayCopy(date: string, salesName: string, entries: QueueEntry[]): string {
   // มีผู้ช่วยไปด้วย → หัวข้อความเขียน (แม็ก+ส้ม) (เจ้าของ 3 พ.ย.69) · ผู้ช่วยต่างกันหลายคนในวันเดียว = ต่อกันหมด
   const assistants = Array.from(new Set(entries.map((e) => e.assistant?.name?.trim()).filter((n): n is string => !!n && n !== salesName)));
-  const head = `คิวประเมิน ${dayLabel(date)} ${copyDateBE(date)} (${[salesName, ...assistants].join("+")})`;
+  // ทั้งวันมีแต่คิวถ่ายผลงาน → หัวข้อความ "คิวถ่ายผลงาน" · ปนกัน = "คิวประเมิน" ตามเดิม
+  const head = `${entries.length && entries.every(isPhotoQueue) ? "คิวถ่ายผลงาน" : "คิวประเมิน"} ${dayLabel(date)} ${copyDateBE(date)} (${[salesName, ...assistants].join("+")})`;
   const blocks = entries.map((e) => {
+    // คิวถ่ายผลงานที่เซลล์คนนี้ไปถ่าย (4 ธ.ค.69 "ก๊อปคิวไล้ แล้วเอาถ่ายผลงานไปด้วย") — ไม่มีช่องทางติดต่อ/ค่าประเมิน มีคนไปถ่ายแทน
+    if (isPhotoQueue(e)) return photoCopyBlock(e);
     const fee = e.assess_fee != null ? `ค่าประเมิน ${e.assess_fee.toLocaleString("th-TH")} บาท` : "-";
     // ท้ายบล็อก (เจ้าของ 3 พ.ย.69): ลูกค้าเก่า (ทั้งมี/ไม่มีในระบบ) + ออกใบเสนอราคาในนามอื่น — ใส่เฉพาะที่มี
     const tail = [isOldCustomer(e) ? `(${OLD_CUSTOMER_LABEL})` : "", billingNameLine(e)].filter(Boolean);
@@ -143,19 +146,21 @@ function feeReceiptHref(e: QueueEntry): string {
   return `/billing-notes/new-fee?${p.toString()}`;
 }
 
-function makeQueueCmp(salesRank: Map<string, number>) {
+//   คิวถ่ายผลงาน: นับเป็นของเซลล์คนแรกที่ไปถ่าย (ผูกจากชื่อคนไปถ่าย · photoSalesOf) → อยู่ในกลุ่มเซลล์นั้น เรียงตามเวลา (4 ธ.ค.69)
+function makeQueueCmp(salesRank: Map<string, number>, ownerOf: (e: QueueEntry) => { id: string; name: string } | null) {
   return (a: QueueEntry, b: QueueEntry): number => {
     const da = a.queue_date ?? "0000-00-00";
     const db = b.queue_date ?? "0000-00-00";
     if (da !== db) return da.localeCompare(db);
 
-    const ra = a.sales_id ? salesRank.get(a.sales_id) ?? 9998 : 9999;
-    const rb = b.sales_id ? salesRank.get(b.sales_id) ?? 9998 : 9999;
+    const oa = ownerOf(a), ob = ownerOf(b);
+    const ra = oa ? salesRank.get(oa.id) ?? 9998 : 9999;
+    const rb = ob ? salesRank.get(ob.id) ?? 9998 : 9999;
     if (ra !== rb) return ra - rb;
 
     // เผื่อชื่อซ้ำลำดับ — เรียงชื่อเซลล์แบบไทยให้เสถียร
-    const na = a.sales?.name ?? "";
-    const nb = b.sales?.name ?? "";
+    const na = oa?.name ?? "";
+    const nb = ob?.name ?? "";
     if (na !== nb) return na.localeCompare(nb, "th");
 
     const ta = timeToMin(a.queue_time);
@@ -389,11 +394,14 @@ export default function QueuePage() {
     sales.forEach((s, i) => m.set(s.id, i));
     return m;
   }, [sales]);
+  // เซลล์ "เจ้าของคิว" — คิวปกติ = เซลล์ที่ลง · คิวถ่ายผลงาน = เซลล์คนแรกที่ไปถ่าย (จับจากชื่อคนไปถ่าย · ไม่มีเซลล์ไป = ไม่มีเจ้าของ)
+  const ownerOf = useCallback((e: QueueEntry): { id: string; name: string } | null =>
+    isPhotoQueue(e) ? (photoSalesOf(e, sales)[0] ?? null) : (e.sales_id ? { id: e.sales_id, name: e.sales?.name ?? "" } : null), [sales]);
 
   // ---- client-side filter ----
   const list = useMemo(() => {
     const kw = q.trim().toLowerCase();
-    const cmp = makeQueueCmp(salesRank);
+    const cmp = makeQueueCmp(salesRank, ownerOf);
     return [...rows]
       .filter((e) => {
         // text search
@@ -423,7 +431,7 @@ export default function QueuePage() {
         return true;
       })
       .sort(cmp);
-  }, [rows, q, filterTeam, filterStatus, filterDow, filterDate, overdueOnly, isOverdueUnclosed, salesRank]);
+  }, [rows, q, filterTeam, filterStatus, filterDow, filterDate, overdueOnly, isOverdueUnclosed, salesRank, ownerOf]);
 
   // จำนวนคิว "ค้างกำหนด · ยังไม่ปิด" ทั้งหมดที่โหลดมา (ไม่ขึ้นกับตัวกรองอื่น) — โชว์บนปุ่มเตือน
   const overdueUnclosedCount = useMemo(() => rows.filter(isOverdueUnclosed).length, [rows, isOverdueUnclosed]);
@@ -491,11 +499,11 @@ export default function QueuePage() {
     // ช่องครึ่งวันที่ "มีคิวแล้ว" ของแต่ละเซลล์ (office จะหลบ) — `${sales_id}-AM/PM`
     const occupied = new Set<string>();
     queues.forEach((e) => {
-      acc.push({ item: { kind: "queue", entry: e }, sRank: rankOf(e.sales_id), tMin: timeToMin(e.queue_time) });
-      if (e.sales_id) {
-        const t = timeToMin(e.queue_time);
-        if (t < 99999) occupied.add(`${e.sales_id}-${t < 720 ? "AM" : "PM"}`);
-      }
+      acc.push({ item: { kind: "queue", entry: e }, sRank: rankOf(ownerOf(e)?.id ?? null), tMin: timeToMin(e.queue_time) });
+      // คิวถ่ายผลงาน: เซลล์ที่ไปถ่ายทุกคนถือว่าช่องนั้นไม่ว่าง
+      const sids = isPhotoQueue(e) ? photoSalesOf(e, sales).map((s) => s.id) : e.sales_id ? [e.sales_id] : [];
+      const t = timeToMin(e.queue_time);
+      if (t < 99999) sids.forEach((sid) => occupied.add(`${sid}-${t < 720 ? "AM" : "PM"}`));
     });
     // อยู่ออฟฟิศ (pattern + override รายวัน) — เฉพาะ d >= วันนี้ · ข้ามถ้าลาทั้งวัน หรือช่องนั้นมีคิวแล้ว
     if (d >= todayStr) {
@@ -525,7 +533,7 @@ export default function QueuePage() {
       return ka - kb;
     });
     return acc.map((x) => x.item);
-  }, [byDay, sales, avail, salesRank]);
+  }, [byDay, sales, avail, salesRank, ownerOf]);
 
   // วันที่ต้องมี section ในตาราง = วันที่มีคิว ∪ วันลา/หยุด ∪ วันอยู่ออฟฟิศประจำ (อนาคต)
   // กันบั๊ก: วันลาที่ไม่มีคิวต้องโผล่ในตารางด้วย
@@ -578,6 +586,15 @@ export default function QueuePage() {
     });
   }, [rows, filterTeam, filterStatus]);
 
+  // ปฏิทิน: คิวถ่ายผลงานที่เซลล์ไปถ่าย → วางในแถวของเซลล์นั้น (ช่องนั้นไม่ว่าง) · ตัวที่ส่งให้ปฏิทินเป็นสำเนาที่ใส่ sales_id ไว้โชว์เท่านั้น
+  //   (กดแล้วเปิดฟอร์มคิวถ่ายผลงาน ซึ่งไม่ส่ง sales_id ตอนบันทึก — ไม่มีทางเขียน sales_id ลงคิวถ่ายผลงานจริง)
+  //   ปฏิทินมีแถวเฉพาะเซลล์หลัก → ผูกกับเซลล์หลักเท่านั้น (ผู้ช่วยไปถ่ายอย่างเดียว = ไม่ขึ้นในปฏิทิน นับในแถบบอกด้านล่าง)
+  const calMainSales = useMemo(() => sales.filter((s) => s.role !== "ASSISTANT"), [sales]);
+  const calEntriesWithPhoto = useMemo(() => calEntries.flatMap((e) => {
+    if (!isPhotoQueue(e)) return [e];
+    const ss = photoSalesOf(e, calMainSales);
+    return ss.length ? ss.map((s) => ({ ...e, sales_id: s.id })) : [e];
+  }), [calEntries, calMainSales]);
   // ปฏิทินแสดงเฉพาะคิว "ประเมิน" ของเซลล์หลัก (MAIN) — คิวที่ผูกผู้ช่วย/โชว์รูม (เช่น ส้ม) ไม่ขึ้นปฏิทิน
   const calMainIds = useMemo(
     () => new Set(sales.filter((s) => s.role !== "ASSISTANT" && (!filterTeam || s.team === filterTeam)).map((s) => s.id)),
@@ -988,7 +1005,7 @@ export default function QueuePage() {
           <>
             <QueueCalendarView
               week={filterWeek}
-              entries={calEntries}
+              entries={calEntriesWithPhoto}
               sales={sales}
               avail={avail}
               onEntryClick={(e) => setModal({ entry: e })}
@@ -998,7 +1015,7 @@ export default function QueuePage() {
             />
             {(() => {
               const noSalesCount = calEntries.filter((e) => !e.sales_id && !isPhotoQueue(e)).length;
-              const photoCount = calEntries.filter((e) => isPhotoQueue(e)).length;
+              const photoCount = calEntries.filter((e) => isPhotoQueue(e) && photoSalesOf(e, calMainSales).length === 0).length;   // ที่ไม่มีเซลล์หลักไปถ่าย (ไม่ได้ขึ้นในปฏิทิน)
               return noSalesCount > 0 ? (
                 <div className="mt-3 flex items-center gap-2 rounded-xl bg-amber-50 border border-amber-200 px-3 py-2.5 text-sm text-amber-800">
                   <Icon name="warn" size={15} className="shrink-0" />
@@ -1007,7 +1024,7 @@ export default function QueuePage() {
               ) : photoCount > 0 ? (
                 <div className="mt-3 flex items-center gap-2 rounded-xl bg-sky-50 border border-sky-200 px-3 py-2.5 text-sm text-sky-800">
                   <Icon name="camera" size={15} className="shrink-0" />
-                  <span>มีคิวถ่ายผลงาน {photoCount} คิว — ไม่ได้อยู่ในปฏิทินรายเซลล์ ดูที่มุมมองตาราง</span>
+                  <span>มีคิวถ่ายผลงาน {photoCount} คิวที่ไม่มีเซลล์หลักไปถ่าย — ไม่ได้อยู่ในปฏิทินรายเซลล์ ดูที่มุมมองตาราง</span>
                 </div>
               ) : null;
             })()}
@@ -1125,13 +1142,18 @@ export default function QueuePage() {
                   // จัดกลุ่มคิวตามเซลล์ (เรียงเวลา) สำหรับปุ่มคัดลอกฟอร์มรายเซลล์
                   const copyGroups = (() => {
                     const m = new Map<string, { name: string; entries: QueueEntry[] }>();
-                    dayRows.forEach((e) => {
-                      if (!e.sales) return;
-                      const g = m.get(e.sales.id) ?? { name: e.sales.name, entries: [] };
+                    const add = (sid: string, name: string, e: QueueEntry) => {
+                      const g = m.get(sid) ?? { name, entries: [] };
                       g.entries.push(e);
-                      m.set(e.sales.id, g);
+                      m.set(sid, g);
+                    };
+                    dayRows.forEach((e) => {
+                      if (isPhotoQueue(e)) { photoSalesOf(e, sales).forEach((s) => add(s.id, s.name, e)); return; }   // ไปถ่ายผลงาน → ก๊อปไปกับคิวเซลล์คนนั้น
+                      if (!e.sales) return;
+                      add(e.sales.id, e.sales.name, e);
                     });
-                    return [...m.values()].map((g) => ({
+                    // ลำดับปุ่มตามลำดับเซลล์ (คิวถ่ายผลงานอาจทำให้เซลล์โผล่ก่อน/หลังผิดลำดับ)
+                    return [...m.entries()].sort((a, b) => (salesRank.get(a[0]) ?? 9998) - (salesRank.get(b[0]) ?? 9998)).map(([, g]) => g).map((g) => ({
                       name: g.name,
                       entries: [...g.entries].sort((a, b) => timeToMin(a.queue_time) - timeToMin(b.queue_time)),
                     }));
@@ -1187,6 +1209,7 @@ export default function QueuePage() {
           entry={modal.entry}
           presetDate={modal.preset?.queue_date}
           knownCrew={photoCrewNames}
+          salesPeople={sales}
           readOnly={!canWrite || role === "SALES"}
           onClose={() => setModal(null)}
           onSaved={(savedDate) => {

@@ -343,6 +343,7 @@ function SlotCell({ entries, onClick, onAdd, office }: { entries: QueueEntry[]; 
               ${e.status === "CANCELLED" ? "opacity-60" : ""}
               focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand`}>
             {showTime && <span className="tabular-nums font-semibold mr-0.5">{tlabel}</span>}
+            {String(e.job_type ?? "").trim() === "ถ่ายผลงาน" && <span className="mr-0.5">📷</span>}
             <span className="font-medium">{e.customer_name}</span>
             {e.status !== "CONFIRMED" && e.status !== "DONE" && (
               <span className="ml-1 opacity-70">[{STATUS_ABBR[e.status]}]</span>

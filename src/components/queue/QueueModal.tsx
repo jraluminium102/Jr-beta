@@ -19,6 +19,7 @@ import {
   type QueueEntry, type QueueSales, type JobSize, type QueueStatus, type QueueTeam,
 } from "@/lib/queue";
 import { parseContactBlob } from "@/lib/queue-paste";
+import { isPhotoQueue, queueOfSales, queueHalf } from "@/lib/photo-queue";
 import type { JobSearchResult } from "@/app/api/jobs/search/route";
 
 // ---- ชนิดลูกค้าที่ค้นมา ----
@@ -95,6 +96,8 @@ type AvailabilityRow = {
 type ExistingSlot = {
   id: string;
   sales_id: string | null;
+  job_type?: string | null;
+  note_ai?: string | null;
   queue_date: string | null;
   queue_time: string | null;
   status: string;
@@ -390,41 +393,42 @@ export function QueueModal({
           }
         }
 
-        // ตรวจชนคิวเดิม
-        const sameSlot = (entryRes.data ?? []).filter((e) =>
-          e.sales_id === f.sales_id &&
+        // คิวของเซลล์คนนี้ในวันนั้น — รวมคิวถ่ายผลงานที่เซลล์คนนี้ไปถ่าย (จับจากชื่อคนไปถ่าย · 4 ธ.ค.69)
+        const selName = salesList.find((s) => s.id === f.sales_id)?.name ?? "";
+        const mine = (entryRes.data ?? []).filter((e) =>
+          queueOfSales(e, f.sales_id, selName) &&
           e.queue_date === date &&
-          e.queue_time?.slice(0, 5) === slot &&
           e.status !== "CANCELLED" &&
           (!editing || e.id !== entry!.id)
         );
+        const regular = mine.filter((e) => !isPhotoQueue(e));
+        // ตรวจชนคิวเดิม
+        const sameSlot = regular.filter((e) => e.queue_time?.slice(0, 5) === slot);
         if (sameSlot.length > 0) {
           found.push({ kind: "full", msg: `slot นี้มีคิวอยู่แล้ว: ${sameSlot.map((x) => x.customer_name).join(", ")}` });
+        }
+        // ชนคิวถ่ายผลงาน: ดูตามช่วงเช้า/บ่าย (เวลาถ่ายมักไม่ตรง 10:00/14:00 เป๊ะ) · ไม่มีเวลา = ทั้งวัน
+        const myHalf = queueHalf(f.queue_time);
+        const photoClash = mine.filter((e) => isPhotoQueue(e) && (queueHalf(e.queue_time) === "FULL" || myHalf === "FULL" || queueHalf(e.queue_time) === myHalf));
+        if (photoClash.length > 0) {
+          found.push({ kind: "full", msg: `ช่วงนี้${selName ? " " + selName : "เซลล์"}ไปถ่ายผลงาน: ${photoClash.map((x) => `${x.queue_time ? x.queue_time.slice(0, 5) + " " : ""}${x.customer_name}`).join(", ")}` });
         }
 
         // ตรวจ FULLDAY: ต้องการทั้ง 2 slot
         if (f.job_size === "FULLDAY") {
           const otherSlot = slot === "10:00" ? "14:00" : "10:00";
-          const otherTaken = (entryRes.data ?? []).filter((e) =>
-            e.sales_id === f.sales_id &&
-            e.queue_date === date &&
-            e.queue_time?.slice(0, 5) === otherSlot &&
-            e.status !== "CANCELLED" &&
-            (!editing || e.id !== entry!.id)
-          );
+          const otherTaken = regular.filter((e) => e.queue_time?.slice(0, 5) === otherSlot);
+          //   งานเต็มวัน + เซลล์มีคิวถ่ายผลงานวันนั้น (ช่วงไหนก็ตาม) = ไม่ว่างทั้งวัน
+          const photoThatDay = mine.filter((e) => isPhotoQueue(e) && !photoClash.includes(e));
+          if (photoThatDay.length > 0) found.push({ kind: "warn", msg: `งานเต็มวัน — วันนี้${selName ? " " + selName : "เซลล์"}มีคิวถ่ายผลงาน ${photoThatDay.map((x) => x.customer_name).join(", ")}` });
           if (otherTaken.length > 0) {
             found.push({ kind: "warn", msg: `งานเต็มวัน — slot ${otherSlot} ถูกจองแล้ว` });
           }
         }
 
-        // ตรวจเกิน 2 slot ต่อวัน
-        const dayCount = (entryRes.data ?? []).filter((e) =>
-          e.sales_id === f.sales_id &&
-          e.queue_date === date &&
-          e.status !== "CANCELLED" &&
-          (!editing || e.id !== entry!.id)
-        ).length;
-        if (dayCount >= 2 && !sameSlot.length) {
+        // ตรวจเกิน 2 slot ต่อวัน (นับคิวถ่ายผลงานของเซลล์คนนี้ด้วย)
+        const dayCount = mine.length;
+        if (dayCount >= 2 && !sameSlot.length && !photoClash.length) {
           found.push({ kind: "warn", msg: "เซลล์มีคิวครบ 2 ช่องในวันนี้แล้ว" });
         }
 
@@ -433,7 +437,7 @@ export function QueueModal({
         if (coords) {
           let worst: { name: string; mins: number } | null = null;
           for (const o of (entryRes.data ?? [])) {
-            if (o.sales_id !== f.sales_id || o.queue_date !== date || o.status === "CANCELLED") continue;
+            if (!queueOfSales(o, f.sales_id, selName) || o.queue_date !== date || o.status === "CANCELLED") continue;
             if (editing && o.id === entry!.id) continue;
             if (o.lat == null || o.lng == null) continue;
             const mins = estimateMinutes({ lat: o.lat, lng: o.lng }, coords, { avgSpeedKmh: 24, detourFactor: 1.45 });

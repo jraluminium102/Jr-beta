@@ -7,6 +7,7 @@ import { dbError } from "@/lib/bff/db-error";
 import { can } from "@/lib/rbac";
 import { resolveMapLink } from "@/lib/queue-geo";
 import { fetchAllPaged } from "@/lib/supabase/fetch-all";
+import { isPhotoQueue } from "@/lib/photo-queue";
 import { LEAD_SOURCES, leadSourceKey, normLeadCode, hasLeadInfo, dropMissingQueueCols } from "@/lib/queue";
 
 export const dynamic = "force-dynamic";
@@ -128,6 +129,7 @@ export const GET = withRoute(async (req: Request) => {
   // SALES role: show only their own queue entries (RLS also guards at DB level)
   let unlinked = false;
   let salesEq: string | null = null;
+  let salesKeep: string | null = null;
   if (!canWrite && ctx.role === "SALES") {
     const mine = (salesRows ?? []).find(
       (s: any) => s.profile_id === ctx.user.id
@@ -139,13 +141,14 @@ export const GET = withRoute(async (req: Request) => {
     }
   } else if (canWrite && salesParam) {
     // ADMIN can filter by sales_id via ?sales=
-    salesEq = salesParam;
+    //   + คิวถ่ายผลงาน (ไม่มี sales_id — ผูกกับเซลล์จากชื่อคนไปถ่าย) ต้องมาด้วย ไม่งั้นฟอร์มคิวตรวจชนไม่เห็น (4 ธ.ค.69) → กรองฝั่งนี้หลังดึง
+    salesKeep = salesParam;
   }
 
   // ⚠ ต้องแบ่งหน้า (fetchAllPaged) — clause (3) ยกคิว "ค้างไม่ปิด" ทั้งอดีตมาด้วย ซึ่งอาจ >1,000 แถว
   //   เดิม query เดียวโดน cap ~1,000 + เรียง queue_date ASC (คิวเก่าก่อน) → คิวเดือนล่าสุด (เช่น ก.ย.) ถูกตัดหาย
   //   = บั๊ก "กดเลือกเดือนแล้วไม่โชว์คิวเดือนนั้น" · เพิ่ม .order("id") ท้ายสุดให้เพจไม่ซ้ำ/หาย
-  const rows = unlinked ? [] : await fetchAllPaged((from, to) => {
+  const rowsAll = unlinked ? [] : await fetchAllPaged((from, to) => {
     let q = sb
       .from("queue_entries")
       .select(SELECT)
@@ -158,6 +161,9 @@ export const GET = withRoute(async (req: Request) => {
     if (salesEq) q = q.eq("sales_id", salesEq);
     return q;
   });
+  const rows = salesKeep
+    ? (rowsAll as { sales_id?: string | null; job_type?: string | null }[]).filter((r) => r.sales_id === salesKeep || isPhotoQueue(r))
+    : rowsAll;
 
   return ok(rows, {
     can_write: canWrite,

@@ -170,6 +170,52 @@ eq("⑩ ช่องคนไปถ่าย", P.photoCrewField(["เป", " เ
   ok("⑪ หน้าคิวเปลี่ยนได้เฉพาะคิวถ่ายผลงานที่ยังเปิด", page.includes("!isPhotoQueue(e) || photoConfirmOf(prev) == null"));
 }
 
+// ── ⑫ ผูกคิวถ่ายผลงานกับคิวเซลล์ (4 ธ.ค.69 "ลงไล้ไปถ่ายผลงาน อยากให้ผูกไปกับคิวไล้ด้วย") ──
+{
+  const S = [{ id: "s-lai", name: "ไล้" }, { id: "s-mak", name: "แม็ก" }, { id: "s-cookie", name: "พี่คุกกี้" }, { id: "s-som", name: "ส้ม" }];
+  const ph = (crew, extra = {}) => ({ job_type: "ถ่ายผลงาน", note_ai: crew, ...extra });
+  eq("⑫ ไล้ + ช่างภาพ → ผูกไล้", P.photoSalesOf(ph("ไล้, เวฟ"), S).map((s) => s.id), ["s-lai"]);
+  eq("⑫ ไม่มีเซลล์ไป → ไม่ผูก", P.photoSalesOf(ph("เวฟ, บี"), S), []);
+  eq("⑫ เซลล์ 2 คน → ผูกทั้งคู่ ตามลำดับที่กรอก", P.photoSalesOf(ph("แม็ก, ไล้"), S).map((s) => s.id), ["s-mak", "s-lai"]);
+  eq("⑫ ช่องว่าง/คำนำหน้า ไม่สน", P.photoSalesOf(ph(" ไล้ , คุกกี้"), S).map((s) => s.id), ["s-lai", "s-cookie"]);
+  eq("⑫ พี่ไล้ = ไล้", P.photoSalesOf(ph("พี่ไล้"), S).map((s) => s.id), ["s-lai"]);
+  eq("⑫ ชื่อคล้ายแต่ไม่ใช่ ไม่ผูก (ไล้ ≠ ไล้ท์)", P.photoSalesOf(ph("ไล้ท์"), S), []);
+  eq("⑫ ชื่อซ้ำในคนไปถ่าย ผูกครั้งเดียว", P.photoSalesOf(ph("ไล้, พี่ไล้"), S).map((s) => s.id), ["s-lai"]);
+  eq("⑫ คิวประเมิน ไม่ใช้ตัวนี้", P.photoSalesOf({ job_type: "ประเมินหน้างาน", note_ai: "ไล้" }, S), []);
+  eq("⑫ คำว่า พี่ อย่างเดียว ไม่ถูกตัดจนว่าง", P.photoCrewIsSales("พี่", "พี่"), true);
+  // คิวนี้ของเซลล์ไหม
+  ok("⑫ คิวปกติดู sales_id", P.queueOfSales({ job_type: "ประเมินหน้างาน", sales_id: "s-lai", note_ai: "แม็ก" }, "s-lai", "ไล้"));
+  ok("⑫ คิวปกติของคนอื่น ไม่ใช่", !P.queueOfSales({ job_type: "", sales_id: "s-mak" }, "s-lai", "ไล้"));
+  ok("⑫ คิวถ่ายผลงานที่ไล้ไป = ของไล้", P.queueOfSales(ph("ไล้, เวฟ", { sales_id: null }), "s-lai", "ไล้"));
+  ok("⑫ คิวถ่ายผลงานที่ไล้ไม่ได้ไป ≠ ของไล้", !P.queueOfSales(ph("แม็ก"), "s-lai", "ไล้"));
+  ok("⑫ คิวถ่ายผลงานดูชื่อ ไม่ดู sales_id (ปฏิทินใส่ sales_id ให้สำเนา)", !P.queueOfSales(ph("แม็ก", { sales_id: "s-lai" }), "s-lai", "ไล้"));
+  ok("⑫ ไม่มีคิว", !P.queueOfSales(null, "s-lai", "ไล้"));
+  // ช่วงเวลา (กติกาเดียวกับตัวเสนอคิว)
+  eq("⑫ ช่วงเวลา", ["10:00", "12:59", "13:00", "14:00", "9.30", "", null].map(P.queueHalf), ["AM", "AM", "PM", "PM", "AM", "FULL", "FULL"]);
+  // ข้อความคัดลอก
+  const blk = P.photoCopyBlock({ job_type: "ถ่ายผลงาน", queue_time: "10:00", customer_name: "คุณวุฒิวัชร จิตรเกษมสุข", tel: "086-810-6303", address: "เลขที่ 99/237  ซ.1", location_url: "https://maps.app.goo.gl/x", note_ai: "ไล้, เวฟ", status: "CONFIRMED" }).split("\n");
+  eq("⑫ ก๊อป: หัวบล็อก", blk[0], "10.00 น. เข้าถ่ายผลงานคุณวุฒิวัชร จิตรเกษมสุข");
+  eq("⑫ ก๊อป: คนไปถ่าย", blk[2], "( คนไปถ่าย: ไล้, เวฟ )");
+  eq("⑫ ก๊อป: ชื่อ+เบอร์ ที่อยู่ ลิงก์", [blk[4], blk[5], blk[7]], ["คุณวุฒิวัชร จิตรเกษมสุข 086-810-6303", "เลขที่ 99/237 ซ.1", "https://maps.app.goo.gl/x"]);
+  eq("⑫ ก๊อป: ไม่มีโน้ต = ไม่มีบรรทัดหมายเหตุ", blk.length, 8);
+  eq("⑫ ก๊อป: รอคอนเฟิม", P.photoCopyBlock({ queue_time: "14:30", customer_name: "ก", note_ai: "ไล้", status: "PROPOSED" }).split("\n")[0], "14.30 น. เข้าถ่ายผลงานก (รอคอนเฟิม)");
+  eq("⑫ ก๊อป: ไม่มีเวลา/เบอร์/ที่อยู่", P.photoCopyBlock({ customer_name: "ก", note_ai: "", note_admin: "โทรก่อน" }).split("\n"), ["- น. เข้าถ่ายผลงานก", "", "( คนไปถ่าย: - )", "", "ก -", "-", "", "-", "", "หมายเหตุ: โทรก่อน"]);
+
+  // จุดที่ต้องใช้ตัวผูกนี้ (กันมีคนแก้แล้วหลุด)
+  const page = read("src/app/(app)/queue/page.tsx");
+  const sug = read("src/lib/queue-suggest.ts");
+  const qm = read("src/components/queue/QueueModal.tsx");
+  const apiq = read("src/app/api/queue/route.ts");
+  ok("⑫ หน้าคิว: เรียงตามเจ้าของคิว (คิวถ่ายผลงาน = เซลล์ที่ไปถ่าย)", page.includes("makeQueueCmp(salesRank, ownerOf)") && page.includes("rankOf(ownerOf(e)?.id ?? null)"));
+  ok("⑫ หน้าคิว: ปุ่มคัดลอกเอาคิวถ่ายผลงานไปด้วย", page.includes("photoSalesOf(e, sales).forEach((s) => add(s.id, s.name, e))") && page.includes("if (isPhotoQueue(e)) return photoCopyBlock(e);"));
+  ok("⑫ หน้าคิว: แถวอยู่ออฟฟิศหลบให้คิวถ่ายผลงาน", page.includes("photoSalesOf(e, sales).map((s) => s.id)"));
+  ok("⑫ ตัวเสนอคิว: นับคิวถ่ายผลงานเป็นคิวของเซลล์", sug.includes("queueOfSales(e, s.id, s.name)") && /note_ai/.test(sug.match(/\.from\("queue_entries"\)\s*\.select\("([^"]+)"/)?.[1] ?? ""));
+  ok("⑫ ตัวเสนอคิว: ไม่นับเข้าภาระงาน/สายออกหน้างาน (ใช้ sales_id เดิม)", /if \(e\.sales_id && e\.queue_date >= today\) load/.test(sug));
+  ok("⑫ ฟอร์มคิวประเมิน: เตือนชนคิวถ่ายผลงาน", qm.includes("queueOfSales(e, f.sales_id, selName)") && qm.includes("ไปถ่ายผลงาน:"));
+  ok("⑫ API ?sales= แถมคิวถ่ายผลงาน (เฉพาะแอดมิน)", apiq.includes("r.sales_id === salesKeep || isPhotoQueue(r)") && /canWrite && salesParam\)[\s\S]{0,300}salesKeep = salesParam/.test(apiq));
+  ok("⑫ ไม่เขียน sales_id ลงคิวถ่ายผลงาน", !/sales_id: (?!null)/.test(read("src/components/queue/PhotoQueueModal.tsx").match(/const payload = \{[\s\S]*?\};/)?.[0] ?? "x"));
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`\nverify-photo-queue: ผ่าน ${pass} · ไม่ผ่าน ${fail}`);
 process.exit(fail ? 1 : 0);

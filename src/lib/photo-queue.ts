@@ -170,3 +170,63 @@ export function photoPaste(text: string): PhotoPaste {
 export function photoPickValue(locked: string | null | undefined, jobVal: string | null | undefined, fallback = ""): string {
   return String(locked ?? "").trim() || String(jobVal ?? "").trim() || fallback;
 }
+
+// ── ผูกคิวถ่ายผลงานกับคิวเซลล์ (เจ้าของสั่ง 4 ธ.ค.69: "ลงไล้ไปถ่ายผลงาน อยากให้ผูกไปกับคิวไล้ด้วย
+//    · เรียงเวลาให้เหมือนคิวหน้างาน · กันไม่ให้เสนอคิวไล้ซ้ำ · ก๊อปคิวไล้แล้วเอาถ่ายผลงานไปด้วย") ──
+//   ไม่เก็บอะไรเพิ่ม (ไม่ตั้ง sales_id — ตั้งแล้วคิวจะไปโผล่ในสถิติเซลล์/ลิงก์คิวเซลล์/ค่าประเมิน)
+//   จับจาก "ชื่อคนไปถ่าย" ตรงกับชื่อเซลล์ในระบบ (ไม่สนช่องว่าง/ตัวพิมพ์ · ตัด พี่/น้อง/คุณ หน้าชื่อ) — คนไปถ่ายที่เป็นเซลล์ 2 คน = ผูกทั้ง 2 คน
+//   คนที่ไม่ใช่เซลล์ (เช่น ช่างภาพ) ไม่ผูกกับใคร
+const crewKey = (s: string | null | undefined) =>
+  String(s ?? "").normalize("NFC").toLowerCase().replace(/\s+/g, "").replace(/^(พี่|น้อง|คุณ)(?=.)/, "");
+
+/** คนไปถ่ายคนนี้คือเซลล์ชื่อนี้ไหม */
+export function photoCrewIsSales(crewName: string, salesName: string | null | undefined): boolean {
+  const a = crewKey(crewName), b = crewKey(salesName);
+  return !!a && a === b;
+}
+
+/** เซลล์ที่ไปถ่ายคิวนี้ (เรียงตามลำดับชื่อคนไปถ่าย) · ไม่ใช่คิวถ่ายผลงาน / ไม่มีเซลล์ไป = [] */
+export function photoSalesOf<S extends { id: string; name: string }>(e: PhotoLike, sales: readonly S[]): S[] {
+  if (!isPhotoQueue(e)) return [];
+  const out: S[] = [];
+  for (const c of photoCrew(e)) {
+    const s = sales.find((x) => photoCrewIsSales(c, x.name));
+    if (s && !out.some((o) => o.id === s.id)) out.push(s);
+  }
+  return out;
+}
+
+/** คิวนี้เป็นคิวของเซลล์คนนี้ไหม — คิวปกติดู sales_id · คิวถ่ายผลงานดูชื่อคนไปถ่าย */
+export function queueOfSales(e: (PhotoLike & { sales_id?: string | null }) | null | undefined, salesId: string, salesName: string | null | undefined): boolean {
+  if (!e) return false;
+  if (isPhotoQueue(e)) return photoCrew(e).some((c) => photoCrewIsSales(c, salesName));
+  return e.sales_id === salesId;
+}
+
+/** ช่วงเช้า/บ่ายของเวลา (กติกาเดียวกับตัวเสนอคิว: ก่อน 13:00 = เช้า) · ไม่มีเวลา = ทั้งวัน */
+export function queueHalf(t: string | null | undefined): "AM" | "PM" | "FULL" {
+  const m = String(t ?? "").match(/(\d{1,2})[:.](\d{2})/);
+  if (!m) return "FULL";
+  return Number(m[1]) * 60 + Number(m[2]) < 13 * 60 ? "AM" : "PM";
+}
+
+/** บล็อกข้อความคิวถ่ายผลงาน ในข้อความ "คัดลอก <เซลล์>" (ต่อจากคิวประเมินของวันนั้น เรียงตามเวลา) */
+export function photoCopyBlock(e: {
+  queue_time?: string | null; customer_name?: string | null; tel?: string | null; address?: string | null;
+  location_url?: string | null; note_admin?: string | null; note_ai?: string | null; job_type?: string | null; status?: string | null;
+}): string {
+  const t = copyTime(e.queue_time);
+  const crew = photoCrew(e);
+  const name = String(e.customer_name ?? "").trim();
+  return [
+    `${t || "-"} น. เข้าถ่ายผลงาน${name}${photoConfirmOf(e.status) === "WAIT" ? " (รอคอนเฟิม)" : ""}`,
+    "",
+    `( คนไปถ่าย: ${crew.length ? crew.join(", ") : "-"} )`,
+    "",
+    `${name} ${e.tel?.trim() || "-"}`,
+    e.address?.trim().replace(/\s+/g, " ") || "-",
+    "",
+    e.location_url?.trim() || "-",
+    ...(e.note_admin?.trim() ? ["", `หมายเหตุ: ${e.note_admin.trim()}`] : []),
+  ].join("\n");
+}
