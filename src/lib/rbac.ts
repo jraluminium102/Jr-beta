@@ -4,7 +4,7 @@ export type Resource =
   | "jobs" | "jobs:finance_fields" | "production" | "installation"
   | "issues" | "finance" | "dashboard" | "settings" | "users" | "queue"
   | "designer" | "boq" | "sales_closure" | "warranties" | "stock" | "drawings"
-  | "floor_queue" | "calc_overrides";
+  | "floor_queue" | "calc_overrides" | "clips";
 export type Action = "read" | "write" | "void";
 
 // ตรงกับ PRD REQ-06 + RLS policies ใน 0003_rls.sql
@@ -22,6 +22,7 @@ const MATRIX: Record<Role, Partial<Record<Resource, Action[]>>> = {
     drawings: ["read", "write"],   // สแตมป์สเปคลงแบบ (0117)
     floor_queue: ["read", "write"],   // จัดคิวงานพื้น
     calc_overrides: ["read", "write"],   // ชั้นทับค่าสูตรคิดราคา 4.0/ใบตัด (0134)
+    clips: ["read", "write"],   // ระบบตัดคลิป (0177) — เจ้าของสั่ง/ตรวจ · คนตัดใช้ลิงก์ทีมตัด
   },
   SALES: {
     jobs: ["read", "write"], "jobs:finance_fields": ["read"],

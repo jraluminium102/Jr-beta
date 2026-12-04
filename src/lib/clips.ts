@@ -1,0 +1,288 @@
+/**
+ * ระบบตัดคลิป (เจ้าของสั่ง 4 ธ.ค.69 — ย้ายจาก Google Sheet มาเว็บ เพราะ "เอกเซลดูยากมาก")
+ *   "ชั้นคนตรวจคลิป + โยนคลิปให้ไปทำ งงไปหมด ไม่มีระบบ สั่งแก้ก็ไม่มีกำหนด" · คนตัด = เบนซ์ · เวฟ
+ *
+ * 1 คลิป = 1 แถวในตาราง clip_jobs (0177) · ฟังก์ชันล้วน ไม่แตะ DB (หน้าเว็บ + API + scripts/verify-clips.mjs ใช้ร่วม)
+ *   ⚠ แก้ไฟล์นี้ต้องรัน: node scripts/verify-clips.mjs
+ *
+ * ทางเดินของคลิป:  รอตัด → กำลังตัด → รอตรวจ ⇄ รอแก้ → ผ่าน → ตั้งเวลาแล้ว → โพสต์แล้ว   (+ พักไว้ ได้ทุกขั้น)
+ * กติกา (ร่างเดียวกับชีตเดิม — เจ้าของยังไม่ได้เคาะ):
+ *   · ร่างแรกส่งภายใน 2 วันทำการหลังสั่ง · สั่งแก้ต้องมีโน้ต + กำหนดส่ง (ตั้งต้น 1 วันทำการ) · แก้ไม่เกิน 2 รอบ (เกิน = เตือน ไม่บล็อก)
+ *   · คลิปต้องผ่านก่อนวันโพสต์ 2 วัน · วันทำการ = จันทร์–เสาร์ (ร้านหยุดอาทิตย์ — เหมือนคิวงาน)
+ */
+
+export type ClipStatus = "todo" | "editing" | "review" | "revise" | "approved" | "scheduled" | "posted" | "hold";
+
+export const CLIP_STATUSES: ClipStatus[] = ["todo", "editing", "review", "revise", "approved", "scheduled", "posted", "hold"];
+export const CLIP_STATUS_LABEL: Record<ClipStatus, string> = {
+  todo: "รอตัด", editing: "กำลังตัด", review: "รอตรวจ", revise: "รอแก้",
+  approved: "ผ่าน", scheduled: "ตั้งเวลาแล้ว", posted: "โพสต์แล้ว", hold: "พักไว้",
+};
+/** สีป้ายสถานะ (tailwind) — พื้นอ่อน ตัวเข้ม อ่านง่ายบนพื้นขาว */
+export const CLIP_STATUS_CLS: Record<ClipStatus, string> = {
+  todo: "bg-slate-100 text-slate-700 border-slate-300",
+  editing: "bg-sky-100 text-sky-800 border-sky-300",
+  review: "bg-violet-100 text-violet-800 border-violet-300",
+  revise: "bg-amber-100 text-amber-900 border-amber-300",
+  approved: "bg-emerald-100 text-emerald-800 border-emerald-300",
+  scheduled: "bg-teal-100 text-teal-800 border-teal-300",
+  posted: "bg-slate-100 text-slate-500 border-slate-200",
+  hold: "bg-zinc-100 text-zinc-500 border-zinc-300",
+};
+
+export const CLIP_EDITORS_DEFAULT = ["เบนซ์", "เวฟ"];
+export const FIRST_DRAFT_WORKDAYS = 2;
+export const REVISE_WORKDAYS = 1;
+export const MAX_REVISE_ROUNDS = 2;
+export const APPROVE_BEFORE_POST_DAYS = 2;
+
+export type ClipEvent = {
+  at: string;            // ISO datetime
+  by: string;            // ชื่อคนทำ
+  action: ClipAction | "create" | "edit";
+  note?: string | null;
+  due?: string | null;
+  link?: string | null;
+};
+
+export type Clip = {
+  id: string;
+  clip_no: number;
+  title: string;
+  brief: string | null;
+  raw_link: string | null;
+  editor: string | null;
+  status: ClipStatus;
+  ordered_at: string;          // วันสั่ง YYYY-MM-DD
+  due_date: string | null;     // กำหนดส่งรอบปัจจุบัน (ร่างแรก / งานแก้) — ว่าง = ไม่ได้อยู่ในมือคนตัด
+  post_date: string | null;    // วันโพสต์ที่วางไว้
+  draft_link: string | null;   // ลิงก์คลิปที่ส่งตรวจล่าสุด
+  revise_note: string | null;  // จุดที่สั่งแก้ล่าสุด
+  revise_count: number;
+  owner_note: string | null;
+  submitted_at: string | null; // ส่งตรวจล่าสุดเมื่อ (ISO)
+  posted_at: string | null;
+  history: ClipEvent[];
+  created_at?: string;
+  updated_at?: string;
+};
+
+/** รหัสคลิปที่โชว์ C001 */
+export const clipCode = (n: number | null | undefined) => `C${String(Math.max(0, Number(n) || 0)).padStart(3, "0")}`;
+
+// ── วันที่ (YYYY-MM-DD ล้วน ไม่มีเขตเวลา) ──
+const toUTC = (iso: string) => new Date(iso.slice(0, 10) + "T00:00:00Z");
+const fromUTC = (d: Date) => d.toISOString().slice(0, 10);
+export const isIso = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(toUTC(v).getTime());
+export function addDays(iso: string, n: number): string { return fromUTC(new Date(toUTC(iso).getTime() + n * 86400000)); }
+export function diffDays(a: string, b: string): number { return Math.round((toUTC(a).getTime() - toUTC(b).getTime()) / 86400000); }
+export const isSunday = (iso: string) => toUTC(iso).getUTCDay() === 0;
+/** บวกวันทำการ (ข้ามวันอาทิตย์) · n = 0 → วันเดิม (ถ้าเป็นอาทิตย์เลื่อนเป็นจันทร์) */
+export function addWorkdays(iso: string, n: number): string {
+  let d = iso;
+  if (n <= 0) return isSunday(d) ? addDays(d, 1) : d;
+  let left = n;
+  while (left > 0) { d = addDays(d, 1); if (!isSunday(d)) left--; }
+  return d;
+}
+/** วันนี้ตามเวลาไทย (เซิร์ฟเวอร์ Vercel เป็น UTC) */
+export function thaiToday(now = new Date()): string { return fromUTC(new Date(now.getTime() + 7 * 3600_000)); }
+
+const TH_DOW = ["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."];
+const TH_MON = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+/** "พฤ. 10 ธ.ค." */
+export function thaiDay(iso: string | null | undefined): string {
+  if (!iso || !isIso(iso)) return "—";
+  const d = toUTC(iso);
+  return `${TH_DOW[d.getUTCDay()]} ${d.getUTCDate()} ${TH_MON[d.getUTCMonth()]}`;
+}
+
+// ── กำหนดส่ง ──
+export type DueTone = "late" | "today" | "soon" | "ok" | "none";
+/** คลิปนี้อยู่ในมือคนตัดไหม (มีกำหนดส่งที่ต้องนับ) */
+export const inEditorHands = (s: ClipStatus) => s === "todo" || s === "editing" || s === "revise";
+/** ป้ายกำหนดส่ง: เลยกำหนด 2 วัน / ส่งวันนี้ / พรุ่งนี้ / อีก 3 วัน */
+export function dueInfo(c: Pick<Clip, "status" | "due_date">, today: string): { tone: DueTone; text: string } {
+  if (!inEditorHands(c.status) || !c.due_date) return { tone: "none", text: "" };
+  const d = diffDays(c.due_date, today);
+  if (d < 0) return { tone: "late", text: `เลยกำหนด ${-d} วัน` };
+  if (d === 0) return { tone: "today", text: "ต้องส่งวันนี้" };
+  if (d === 1) return { tone: "soon", text: "ส่งพรุ่งนี้" };
+  return { tone: "ok", text: `ส่งภายใน ${thaiDay(c.due_date)}` };
+}
+/** รอคุณตรวจมากี่วันแล้ว (นับจากวันที่ส่งตรวจ) */
+export function waitingReviewDays(c: Pick<Clip, "status" | "submitted_at">, today: string): number | null {
+  if (c.status !== "review" || !c.submitted_at) return null;
+  return Math.max(0, diffDays(today, thaiToday(new Date(c.submitted_at))));
+}
+/** เสี่ยงไม่ทันวันโพสต์: มีวันโพสต์ ยังไม่ผ่าน และเหลือ ≤ 2 วัน (หรือเลยแล้ว) */
+export function postRisk(c: Pick<Clip, "status" | "post_date">, today: string): { risk: boolean; text: string } {
+  if (!c.post_date || ["approved", "scheduled", "posted", "hold"].includes(c.status)) return { risk: false, text: "" };
+  const d = diffDays(c.post_date, today);
+  if (d < 0) return { risk: true, text: `เลยวันโพสต์ ${-d} วัน ยังไม่ผ่าน` };
+  if (d <= APPROVE_BEFORE_POST_DAYS) return { risk: true, text: d === 0 ? "โพสต์วันนี้ แต่ยังไม่ผ่าน" : `อีก ${d} วันโพสต์ แต่ยังไม่ผ่าน` };
+  return { risk: false, text: "" };
+}
+
+// ── การกระทำ ──
+export type ClipAction =
+  | "start"     // รอตัด → กำลังตัด (คนตัด)
+  | "submit"    // กำลังตัด/รอแก้ → รอตรวจ (คนตัด · ต้องมีลิงก์คลิป)
+  | "approve"   // รอตรวจ → ผ่าน (เจ้าของ)
+  | "revise"    // รอตรวจ → รอแก้ (เจ้าของ · ต้องมีโน้ต + กำหนดส่ง)
+  | "schedule"  // ผ่าน → ตั้งเวลาแล้ว
+  | "post"      // ผ่าน/ตั้งเวลาแล้ว → โพสต์แล้ว
+  | "hold"      // อะไรก็ได้ (ยกเว้นโพสต์แล้ว) → พักไว้
+  | "resume"    // พักไว้ → กลับไปทำต่อ
+  | "reopen";   // ผ่าน/ตั้งเวลา/โพสต์แล้ว → กลับไปรอตรวจ (กดผ่านผิด)
+
+export const ACTION_LABEL: Record<ClipAction, string> = {
+  start: "เริ่มตัด", submit: "ส่งตรวจ", approve: "ผ่าน", revise: "สั่งแก้", schedule: "ตั้งเวลาโพสต์แล้ว",
+  post: "โพสต์แล้ว", hold: "พักไว้ก่อน", resume: "กลับมาทำต่อ", reopen: "ดึงกลับไปตรวจใหม่",
+};
+/** คนตัดกดได้แค่นี้ (ลิงก์ทีมตัด) */
+export const EDITOR_ACTIONS: ClipAction[] = ["start", "submit"];
+
+const FROM: Record<ClipAction, ClipStatus[]> = {
+  start: ["todo"],
+  submit: ["todo", "editing", "revise"],
+  approve: ["review"],
+  revise: ["review"],
+  schedule: ["approved"],
+  post: ["approved", "scheduled"],
+  hold: ["todo", "editing", "review", "revise", "approved", "scheduled"],
+  resume: ["hold"],
+  reopen: ["approved", "scheduled", "posted"],
+};
+/** ปุ่มที่กดได้ในสถานะนี้ (เรียงตามที่ควรโชว์) */
+export function actionsFor(s: ClipStatus, who: "owner" | "editor"): ClipAction[] {
+  const order: ClipAction[] = who === "editor" ? EDITOR_ACTIONS : ["approve", "revise", "start", "submit", "schedule", "post", "resume", "reopen", "hold"];
+  return order.filter((a) => FROM[a].includes(s));
+}
+
+/** claim = ใส่ชื่อคนกดเป็นคนตัดถ้ายังไม่มีคนตัด (ลิงก์ทีมตัด = true · ออฟฟิศกดแทน = false) */
+export type ActionInput = { action: ClipAction; by: string; note?: string | null; due?: string | null; link?: string | null; claim?: boolean };
+export type ClipPatch = Partial<Pick<Clip, "status" | "due_date" | "draft_link" | "revise_note" | "revise_count" | "submitted_at" | "posted_at" | "editor">> & { history: ClipEvent[] };
+
+/**
+ * คำนวณสิ่งที่ต้องบันทึกจากการกด 1 ครั้ง · ผิดกติกา = { error } (ไม่บันทึกอะไร)
+ *   now = เวลาจริง (ISO) · today = วันไทย YYYY-MM-DD
+ */
+export function applyAction(c: Clip, input: ActionInput, now: string, today: string): { patch?: ClipPatch; error?: string; warn?: string } {
+  const a = input.action;
+  if (!FROM[a]) return { error: "ไม่รู้จักคำสั่งนี้" };
+  if (!FROM[a].includes(c.status)) return { error: `คลิปนี้อยู่สถานะ "${CLIP_STATUS_LABEL[c.status]}" แล้ว — กด "${ACTION_LABEL[a]}" ไม่ได้ (รีเฟรชดูใหม่)` };
+  const by = String(input.by ?? "").trim() || "ไม่ระบุชื่อ";
+  const note = String(input.note ?? "").trim() || null;
+  const link = String(input.link ?? "").trim() || null;
+  const ev: ClipEvent = { at: now, by, action: a, ...(note ? { note } : {}) };
+  const history = [...(Array.isArray(c.history) ? c.history : []), ev];
+  const claim = input.claim !== false && !c.editor ? { editor: by } : {};
+  let warn: string | undefined;
+
+  switch (a) {
+    case "start":
+      return { patch: { status: "editing", history, ...claim } };
+    case "submit": {
+      if (!link || !/^https?:\/\/\S+$/i.test(link)) return { error: "วางลิงก์คลิปที่ตัดเสร็จก่อน (ลิงก์ไดรฟ์/ไลน์ ที่ขึ้นต้น https://)" };
+      ev.link = link;
+      return { patch: { status: "review", draft_link: link, submitted_at: now, due_date: null, history, ...claim } };
+    }
+    case "approve":
+      return { patch: { status: "approved", due_date: null, history } };
+    case "revise": {
+      if (!note) return { error: "เขียนจุดที่ต้องแก้ก่อน (เช่น นาทีที่ 0:12 ตัดช่วงเงียบออก)" };
+      const due = input.due ?? addWorkdays(today, REVISE_WORKDAYS);
+      if (!isIso(due)) return { error: "เลือกวันที่ต้องส่งงานแก้" };
+      if (due < today) return { error: "วันส่งงานแก้ต้องไม่ใช่วันที่ผ่านมาแล้ว" };
+      ev.due = due;
+      const rounds = (Number(c.revise_count) || 0) + 1;
+      if (rounds > MAX_REVISE_ROUNDS) warn = `คลิปนี้สั่งแก้รอบที่ ${rounds} แล้ว (กติกาไม่เกิน ${MAX_REVISE_ROUNDS} รอบ)`;
+      return { patch: { status: "revise", revise_note: note, revise_count: rounds, due_date: due, history }, warn };
+    }
+    case "schedule":
+      return { patch: { status: "scheduled", history } };
+    case "post":
+      return { patch: { status: "posted", posted_at: now, history } };
+    case "hold":
+      return { patch: { status: "hold", history } };
+    case "resume": {
+      // กลับไปขั้นที่ควรอยู่: มีลิงก์ส่งแล้ว = รอตรวจ · เริ่มแล้วยังไม่ส่ง = กำลังตัด · ยังไม่เริ่ม = รอตัด (ให้กำหนดส่งใหม่)
+      //   ดูจากขั้นล่าสุดก่อนพัก: ส่งตรวจ → รอตรวจ · สั่งแก้ → รอแก้ · เริ่มตัด → กำลังตัด · ไม่มี → รอตัด
+      //   ดึงกลับไปตรวจ (reopen) = รอตรวจ เหมือนส่งตรวจ (กันผ่าน → ดึงกลับ → พัก → ทำต่อ แล้วเด้งกลับเป็น "ผ่าน")
+      const prev = [...history].reverse().find((e) => e.action === "start" || e.action === "submit" || e.action === "revise" || e.action === "approve" || e.action === "reopen");
+      if (prev?.action === "submit" || prev?.action === "reopen") return { patch: { status: "review", history } };
+      if (prev?.action === "approve") return { patch: { status: "approved", history } };
+      const next: ClipStatus = prev?.action === "revise" ? "revise" : prev?.action === "start" ? "editing" : "todo";
+      const due = input.due && isIso(input.due) ? input.due : addWorkdays(today, next === "revise" ? REVISE_WORKDAYS : FIRST_DRAFT_WORKDAYS);
+      ev.due = due;
+      return { patch: { status: next, due_date: due, history } };
+    }
+    case "reopen":
+      return { patch: { status: "review", posted_at: null, history } };
+  }
+  return { error: "ไม่รู้จักคำสั่งนี้" };
+}
+
+// ── สรุป ──
+export type EditorLoad = { name: string; inHand: number; late: number; dueToday: number; reviewing: number };
+/** งานในมือต่อคน (รอตัด+กำลังตัด+รอแก้) · เลยกำหนด · ส่งวันนี้ · ส่งแล้วรอตรวจ */
+export function editorLoads(clips: Pick<Clip, "editor" | "status" | "due_date">[], today: string, names: string[] = CLIP_EDITORS_DEFAULT): EditorLoad[] {
+  const all = Array.from(new Set([...names, ...clips.map((c) => (c.editor ?? "").trim()).filter(Boolean)]));
+  return all.map((name) => {
+    const mine = clips.filter((c) => (c.editor ?? "").trim() === name);
+    const hands = mine.filter((c) => inEditorHands(c.status));
+    return {
+      name,
+      inHand: hands.length,
+      late: hands.filter((c) => dueInfo(c, today).tone === "late").length,
+      dueToday: hands.filter((c) => dueInfo(c, today).tone === "today").length,
+      reviewing: mine.filter((c) => c.status === "review").length,
+    };
+  });
+}
+
+/** ชื่อคนตัดทั้งหมด (ตั้งต้น + ที่เคยใส่) */
+export function editorNames(clips: Pick<Clip, "editor">[]): string[] {
+  return Array.from(new Set([...CLIP_EDITORS_DEFAULT, ...clips.map((c) => (c.editor ?? "").trim()).filter(Boolean)]));
+}
+
+/** แผนโพสต์ N วันข้างหน้า: วันละแถว + คลิปที่ลงวันนั้น · ไม่มีคลิป = ว่าง (ยกเว้นวันที่ไม่ต้องลง) */
+export function postPlan<C extends Pick<Clip, "post_date" | "status">>(clips: C[], today: string, days = 14): { date: string; clips: C[] }[] {
+  const out: { date: string; clips: C[] }[] = [];
+  for (let i = 0; i < days; i++) {
+    const d = addDays(today, i);
+    out.push({ date: d, clips: clips.filter((c) => c.post_date === d && c.status !== "hold") });
+  }
+  return out;
+}
+
+/** เรียงในคอลัมน์: เลยกำหนด/ใกล้กำหนดก่อน → วันโพสต์ใกล้ก่อน → เลขคลิป */
+export function clipSort(today: string) {
+  const rank: Record<DueTone, number> = { late: 0, today: 1, soon: 2, ok: 3, none: 4 };
+  return (a: Clip, b: Clip) => {
+    const ra = rank[dueInfo(a, today).tone], rb = rank[dueInfo(b, today).tone];
+    if (ra !== rb) return ra - rb;
+    if ((a.due_date ?? "") !== (b.due_date ?? "")) return (a.due_date ?? "9999") < (b.due_date ?? "9999") ? -1 : 1;
+    if ((a.post_date ?? "") !== (b.post_date ?? "")) return (a.post_date ?? "9999") < (b.post_date ?? "9999") ? -1 : 1;
+    if (a.status === "review" && b.status === "review") return String(a.submitted_at ?? "").localeCompare(String(b.submitted_at ?? ""));
+    return a.clip_no - b.clip_no;
+  };
+}
+
+/** ข้อมูลตั้งต้นตอนสั่งคลิปใหม่ */
+export function newClipDefaults(today: string) {
+  return { ordered_at: today, due_date: addWorkdays(today, FIRST_DRAFT_WORKDAYS), status: "todo" as ClipStatus };
+}
+
+/** ข้อความกติกา (โชว์ในหน้าเว็บ + ลิงก์ทีมตัด) */
+export const CLIP_RULES: string[] = [
+  "สั่งงานและสั่งแก้ในเว็บนี้เท่านั้น ไม่สั่งในไลน์ (ไลน์ใช้แค่ส่งไฟล์)",
+  `ร่างแรกส่งภายใน ${FIRST_DRAFT_WORKDAYS} วันทำการหลังวันสั่ง (หยุดวันอาทิตย์)`,
+  "ตัดเสร็จ: วางลิงก์คลิปแล้วกด “ส่งตรวจ” — ไม่ต้องทักบอก",
+  "เจ้าของตรวจรวดเดียวช่วง 16:00–17:00 ทุกวัน",
+  `สั่งแก้ต้องบอกนาทีในคลิป + วันส่ง (ปกติ ${REVISE_WORKDAYS} วันทำการ)`,
+  `แก้ไม่เกิน ${MAX_REVISE_ROUNDS} รอบต่อคลิป`,
+  `คลิปต้องผ่านก่อนวันโพสต์ ${APPROVE_BEFORE_POST_DAYS} วัน`,
+  "ประชุมสั้นวันจันทร์ 15 นาที ดูแผนโพสต์ 2 สัปดาห์",
+];

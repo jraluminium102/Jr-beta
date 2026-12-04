@@ -30,6 +30,7 @@ const DOC_NAV: NavItem[] = [
   { href: "/stock/alu", icon: "boxes", label: "สโตร์อลู (ใบเบิกช่าง)" },
   { href: "/cutlist", icon: "box", label: "ใบตัด / BOQ" },
   { href: "/stats", icon: "chart", label: "สถิติ/รายงาน" },
+  { href: "/clips", icon: "clipboard", label: "ระบบตัดคลิป" },
 ];
 
 // กลุ่มปฏิบัติงาน (ฝั่ง OMS) — กรองตาม role ผ่าน menusFor()
@@ -103,6 +104,7 @@ export default function Shell({ profile, children }: { profile: Profile; childre
     if (n.href === "/stock/moves")            return can(role, "stock",      "read");
     if (n.href === "/stats")                  return can(role, "finance",    "read");
     if (n.href === "/warranties")             return can(role, "warranties", "read");
+    if (n.href === "/clips")                  return can(role, "clips",      "read");
     return true;
   });
 
