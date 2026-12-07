@@ -5,7 +5,7 @@ import { dbError } from "@/lib/bff/db-error";
 import { detectTeam, estimateMinutes, haversineKm } from "@/lib/queue";
 import { geocodeAddress, resolveMapLink } from "@/lib/queue-geo";
 import { fieldDayMap, fieldStreakEnding, isFieldTracked, officeDateSet, type FieldOffice } from "@/lib/field-stats";
-import { drivingMinutes } from "@/lib/ors";
+import { drivingMinutes, orsLastError } from "@/lib/ors";
 import { queueOfSales } from "@/lib/photo-queue";
 
 type Sb = { from: (t: string) => any };
@@ -217,6 +217,7 @@ export async function computeSuggestion(sb: Sb, params: SuggestParams): Promise<
   };
 
   const driveCache = new Map<string, number | null>();
+  let orsDown = "";   // ตัวหาเวลาขับรถจริงไม่ตอบ → บอกเจ้าของในกล่องเสนอ (ไม่พังเงียบ)
   const hasNewCoords = body.lat != null && body.lng != null;
 
   // พิกัดของคิวเดิม — ไม่มี (ลงแต่ที่อยู่ ไม่ได้ปักหมุด) → หาพิกัดประมาณจากที่อยู่ให้
@@ -396,7 +397,7 @@ export async function computeSuggestion(sb: Sb, params: SuggestParams): Promise<
           const ck = `${a.lat},${a.lng}`;
           let orsMin: number | null;
           if (driveCache.has(ck)) orsMin = driveCache.get(ck) ?? null;
-          else { orsMin = await drivingMinutes(a, b); driveCache.set(ck, orsMin); }
+          else { orsMin = await drivingMinutes(a, b); driveCache.set(ck, orsMin); if (orsMin == null) orsDown = orsLastError() ?? "ไม่ตอบ"; }
           let travelMin: number;
           if (orsMin == null) {
             // ไกลเส้นตรง + ไม่มีเวลาขับจริงยืนยัน → ไม่เสี่ยงจับคู่
@@ -459,5 +460,6 @@ export async function computeSuggestion(sb: Sb, params: SuggestParams): Promise<
       .forEach((m) => notes.push(`มีคิวใกล้ ๆ: ${m.text}`));
   }
   if (geoNote) notes.push(geoNote);
+  if (orsDown) notes.push(`⚠ ตัวหาเวลาขับรถจริงใช้ไม่ได้ตอนนี้ (${orsDown}) — นาทีที่เห็นเป็นค่าประมาณ และคิวที่ห่างกันเกิน ${maxPairKm} กม. จะไม่ถูกจับคู่ให้`);
   return { ...p, reason, day_notes: notes, skipped: skippedInfo.lines };
 }

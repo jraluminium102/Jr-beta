@@ -27,7 +27,7 @@ const rel = (code) => code.replace(/from "\.\/([\w-]+)"/g, 'from "./$1.mjs"');
 emit("phone.mjs", transpile(fs.readFileSync(path.join(root, "src/lib/phone.ts"), "utf8")));
 emit("queue-paste.mjs", rel(transpile(fs.readFileSync(path.join(root, "src/lib/queue-paste.ts"), "utf8"))));
 emit("photo-queue.mjs", rel(transpile(fs.readFileSync(path.join(root, "src/lib/photo-queue.ts"), "utf8"))));
-emit("ors.mjs","export const drivingMinutes = async (a, b) => globalThis.__ors?.(a, b) ?? null;\n");
+emit("ors.mjs","export const drivingMinutes = async (a, b) => globalThis.__ors?.(a, b) ?? null;\nexport const orsLastError = () => globalThis.__orsErr ?? null;\n");
 const engine = transpile(fs.readFileSync(path.join(root, "src/lib/queue-suggest.ts"), "utf8"))
   .replace(/"@\/lib\/bff\/context"/, '"./context.mjs"')
   .replace(/"@\/lib\/bff\/db-error"/, '"./db-error.mjs"')
@@ -285,6 +285,16 @@ setOrs(1.5);
   {
     const r = await run([entry("x", LAI, D1, "14:00", SATHORN)], { sales_id: LAI.id });
     ok("⑯ งานใหม่ไม่มีพิกัด → บอกว่าเทียบระยะไม่ได้", r.queue_date === D2 && r.skipped.some((n) => n.includes("ไม่มีพิกัด")), JSON.stringify([r.queue_date, r.skipped]));
+  }
+  // ตัวหาเวลาขับจริงไม่ตอบ → ต้องบอกในโน้ต (ไม่พังเงียบ)
+  {
+    const keep = globalThis.__ors; globalThis.__ors = () => null; globalThis.__orsErr = "ตอบรหัส 403";
+    const r = await run([entry("z", LAI, D1, "14:00", SATHORN)], { sales_id: LAI.id, lat: SATHORN.lat + 0.02, lng: SATHORN.lng, address: "สาทร กรุงเทพ" });
+    ok("⑯ ตัวหาเวลาขับไม่ตอบ → ยังจับคู่ใกล้ได้ด้วยค่าประมาณ", r.queue_date === D1, JSON.stringify([r.queue_date, r.reason]));
+    ok("⑯ ตัวหาเวลาขับไม่ตอบ → มีคำเตือนพร้อมสาเหตุ", r.day_notes.some((n) => n.includes("ตัวหาเวลาขับรถจริงใช้ไม่ได้") && n.includes("403")), JSON.stringify(r.day_notes));
+    globalThis.__ors = keep; globalThis.__orsErr = null;
+    const r2 = await run([entry("z", LAI, D1, "14:00", SATHORN)], { sales_id: LAI.id, lat: SATHORN.lat + 0.02, lng: SATHORN.lng, address: "สาทร กรุงเทพ" });
+    ok("⑯ ตัวหาเวลาขับปกติ → ไม่มีคำเตือน", !r2.day_notes.some((n) => n.includes("ตัวหาเวลาขับรถจริงใช้ไม่ได้")), JSON.stringify(r2.day_notes));
   }
   // ได้วันแรกเลย → ไม่มีรายการวันที่ข้าม
   {
