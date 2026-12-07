@@ -18,7 +18,7 @@ const prevMonth = (ym: string) => { const [y, m] = ym.split("-").map(Number); re
 const fmtHalf = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 const HALF_TH: Record<OfficeDay["half"], string> = { AM: "เช้า", PM: "บ่าย", FULL: "ทั้งวัน" };
 // "2026-11-21" → "ส. 21 พ.ย."
-const dayShort = (iso: string) => `${dayLabel(iso)} ${thaiDate(iso).replace(/sd{4}$/, "")}`;
+const dayShort = (iso: string) => `${dayLabel(iso)} ${thaiDate(iso).replace(/\s\d{4}$/, "")}`;
 
 export function SalesMonthCard({ sales, avail, month, today, settings, onOpenOffice, refreshKey }: {
   sales: QueueSales[]; avail: FieldAvail[]; month: string; today: string; settings: QueueSettingsLite;
