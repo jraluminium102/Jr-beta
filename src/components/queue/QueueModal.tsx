@@ -317,6 +317,7 @@ export function QueueModal({
     date: string; time: string; sales: string;
     items: { queue_time: string | null; customer_name: string; address: string | null; job_type: string | null; job_size: string | null; km: number | null; min: number | null }[];
     notes: string[];
+    skipped: string[];   // วันที่เร็วกว่านี้ + เหตุผลที่ลงไม่ได้ (เจ้าของ 7 ธ.ค.69 "ทำไมข้ามวันนี้ไป")
   } | null>(null);
 
   // แกะลิงก์แผนที่ผ่าน server (รองรับ maps.app.goo.gl) เมื่อ parse ตรงๆ ไม่ได้
@@ -845,6 +846,7 @@ export function QueueModal({
         sales_id: string; sales_name: string; reason: string;
         day_plan?: { queue_time: string | null; customer_name: string; address: string | null; job_type: string | null; job_size: string | null; km: number | null; min: number | null }[];
         day_notes?: string[];
+        skipped?: string[];
       }>("/queue/suggest", {
         sales_id: f.sales_id || null,
         job_size: f.job_size || null,
@@ -870,7 +872,7 @@ export function QueueModal({
         sales_id: s.sales_id || r.data.sales_id,
       }));
       setSuggestMsg("✓ " + r.data.reason);
-      setSuggestPlan({ date: r.data.queue_date, time: r.data.queue_time, sales: r.data.sales_name, items: r.data.day_plan ?? [], notes: r.data.day_notes ?? [] });
+      setSuggestPlan({ date: r.data.queue_date, time: r.data.queue_time, sales: r.data.sales_name, items: r.data.day_plan ?? [], notes: r.data.day_notes ?? [], skipped: r.data.skipped ?? [] });
     } catch (e) {
       clearTimeout(timeoutId);
       if (controller.signal.aborted) {
@@ -1910,6 +1912,14 @@ export function QueueModal({
                         </li>
                       ))}
                   </ul>
+                  {suggestPlan.skipped.length > 0 && (
+                    <div className="mt-2 rounded-lg border border-slate-200 bg-white/80 px-2.5 py-1.5">
+                      <div className="text-[11.5px] font-semibold text-ink-1">วันที่เร็วกว่านี้ ทำไมลงไม่ได้</div>
+                      <ul className="text-[11.5px] text-ink-2 mt-0.5 space-y-0.5">
+                        {suggestPlan.skipped.map((n, i) => <li key={i} className="leading-snug">• {n}</li>)}
+                      </ul>
+                    </div>
+                  )}
                   <p className="text-[10.5px] text-ink-3 mt-1.5">ไม่ถูกใจ → เปลี่ยนวัน/เวลา/เซลล์เองได้เลยด้านล่าง</p>
                 </div>
               )}
