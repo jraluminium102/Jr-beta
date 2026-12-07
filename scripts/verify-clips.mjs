@@ -225,6 +225,7 @@ eq("statusBeforeHold ตั้งเวลาแล้ว", C.statusBeforeHold([
   eq("โต๊ะงาน: ไม่มีคลิป", C.reviewerDesk([], TODAY).counts.waiting + C.reviewerDesk([], TODAY).counts.urgent, 0);
   const msg = C.reviseMessage(list[3]);
   ok("ข้อความส่งแก้ มีเลขคลิป วันส่ง จุดที่แก้ ชื่อคนตัด", msg.startsWith("เบนซ์ งานแก้ C004 t4 (แก้รอบ 1)") && msg.includes("ส่งภายใน: พฤ. 3 ธ.ค.") && msg.includes("จุดที่แก้: 0:12 ตัดช่วงเงียบ"));
+  eq("หน้าคนตัดเห็นแค่ รอตัด/กำลังตัด/รอตรวจ/รอแก้ (ผ่านแล้ว = จบงานคนตัด)", C.CLIP_STATUSES.filter(C.inEditorView), ["todo", "editing", "review", "revise"]);
   ok("กติกา: คนตรวจ = นาว", C.CLIP_RULES.some((r) => r.startsWith("นาวตรวจรวดเดียว")));
 }
 

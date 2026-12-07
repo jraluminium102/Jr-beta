@@ -108,6 +108,10 @@ export function thaiDay(iso: string | null | undefined): string {
 export type DueTone = "late" | "today" | "soon" | "ok" | "none";
 /** คลิปนี้อยู่ในมือคนตัดไหม (มีกำหนดส่งที่ต้องนับ) */
 export const inEditorHands = (s: ClipStatus) => s === "todo" || s === "editing" || s === "revise";
+/** คลิปที่ยังเป็นงานของคนตัด = รอตัด · กำลังตัด · รอตรวจ · รอแก้
+ *  ผ่านแล้ว / ตั้งเวลาแล้ว / โพสต์แล้ว = จบงานคนตัด → ไม่ขึ้นหน้าคนตัด (กระดานงาน + ลิงก์ทีมตัด) ไปอยู่หน้างานของนาวที่เดียว
+ *  (เจ้าของ 7 ธ.ค.69 "เอา ผ่านแล้ว ออกไปจากหน้าคนตัดเลย เพราะมันจบเขาละ ให้เอาไปโผล่หน้านาวคนเดียวพอ") */
+export const inEditorView = (s: ClipStatus) => inEditorHands(s) || s === "review";
 /** ป้ายกำหนดส่ง: เลยกำหนด 2 วัน / ส่งวันนี้ / พรุ่งนี้ / อีก 3 วัน */
 export function dueInfo(c: Pick<Clip, "status" | "due_date">, today: string): { tone: DueTone; text: string } {
   if (!inEditorHands(c.status) || !c.due_date) return { tone: "none", text: "" };

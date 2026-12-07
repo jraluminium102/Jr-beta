@@ -38,13 +38,12 @@ const DUE_CLS: Record<DueTone, string> = {
 
 type ListData = { clips: Clip[]; today: string; needsMigration: boolean; dbMsg?: string };
 
-// คอลัมน์กระดาน (ผ่าน + ตั้งเวลาแล้ว รวมคอลัมน์เดียว)
+// คอลัมน์กระดาน = งานของคนตัดเท่านั้น · ผ่านแล้ว/ตั้งเวลา/โพสต์แล้ว ไม่ขึ้นกระดาน ไปอยู่แท็บ "งานของนาว" ที่เดียว (เจ้าของ 7 ธ.ค.69)
 const COLUMNS: { key: string; title: string; hint: string; statuses: ClipStatus[] }[] = [
   { key: "todo", title: "รอตัด", hint: "สั่งแล้ว ยังไม่เริ่ม", statuses: ["todo"] },
   { key: "editing", title: "กำลังตัด", hint: "อยู่ในมือคนตัด", statuses: ["editing"] },
   { key: "review", title: "รอตรวจ", hint: `${CLIP_REVIEWER}ตรวจ`, statuses: ["review"] },
   { key: "revise", title: "รอแก้", hint: "สั่งแก้แล้ว มีกำหนดส่ง", statuses: ["revise"] },
-  { key: "ready", title: "ผ่านแล้ว", hint: "รอตั้งเวลา / ตั้งเวลาแล้ว", statuses: ["approved", "scheduled"] },
 ];
 
 /** ลิงก์ที่กดเปิดได้ (กันค่าแปลก ๆ เช่น javascript:) */
@@ -93,6 +92,8 @@ export default function ClipsPage() {
     who === "ทั้งหมด" ? true : who === "ยังไม่มีคนตัด" ? !(c.editor ?? "").trim() : (c.editor ?? "").trim() === who), [clips, who]);
   const sorted = useMemo(() => (today ? [...shown].sort(clipSort(today)) : shown), [shown, today]);
   const desk = useMemo(() => reviewerDesk(clips, today), [clips, today]);
+  const passedCount = clips.filter((c) => c.status === "approved" || c.status === "scheduled").length;
+  const postedList = useMemo(() => clips.filter((c) => c.status === "posted").sort((a, b) => String(b.posted_at ?? "").localeCompare(String(a.posted_at ?? ""))), [clips]);
   const needSchedule = clips.filter((c) => c.status === "approved").length;   // ผ่านแล้วแต่ยังไม่ลงเวลาโพสต์
   const riskCount = today ? clips.filter((c) => postRisk(c, today).risk).length : 0;
   // นับจากทุกคลิป (รวมคลิปที่ยังไม่มีคนตัด — ไม่อยู่ในสรุปรายคน)
@@ -266,16 +267,14 @@ export default function ClipsPage() {
 
       {!q.data?.needsMigration && tab === "board" && (
         <>
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5 items-start">
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4 items-start">
             {COLUMNS.map((col) => {
               const items = sorted.filter((c) => col.statuses.includes(c.status));
               return (
                 <section key={col.key} id={`col-${col.key}`} className="rounded-2xl bg-slate-200/60 border border-slate-300/70 p-2.5">
                   <header className="flex items-baseline justify-between px-1 pb-2">
                     <h2 className="font-bold text-slate-900">{col.title} <span className="text-slate-500 font-semibold tabular-nums">{items.length}</span></h2>
-                    {col.key === "ready"
-                      ? <button onClick={() => setTab("post")} className="text-[11px] font-semibold text-[#1F4E78] hover:underline">เช็คลิสต์โพสต์ →</button>
-                      : <span className="text-[11px] text-slate-600">{col.hint}</span>}
+                    <span className="text-[11px] text-slate-600">{col.hint}</span>
                   </header>
                   <div className="space-y-2">
                     {items.length === 0 && <div className="text-sm text-slate-500 px-1 py-3 text-center">— ว่าง —</div>}
@@ -291,16 +290,17 @@ export default function ClipsPage() {
           <Collapsible title="พักไว้" count={sorted.filter((c) => c.status === "hold").length} open={showHold} setOpen={setShowHold}>
             {sorted.filter((c) => c.status === "hold").map((c) => <ClipCard key={c.id} c={c} today={today} onOpen={() => { setReviseFor(null); setOpenId(c.id); }} onSet={doSet} onRevise={() => openRevise(c.id)} />)}
           </Collapsible>
-          <Collapsible title="โพสต์แล้ว (45 วันล่าสุด)" count={sorted.filter((c) => c.status === "posted").length} open={showPosted} setOpen={setShowPosted}>
-            {sorted.filter((c) => c.status === "posted").sort((a, b) => String(b.posted_at ?? "").localeCompare(String(a.posted_at ?? "")))
-              .map((c) => <ClipCard key={c.id} c={c} today={today} onOpen={() => { setReviseFor(null); setOpenId(c.id); }} onSet={doSet} onRevise={() => openRevise(c.id)} />)}
-          </Collapsible>
+          {/* ผ่านแล้ว = จบงานคนตัด → ไม่ขึ้นกระดาน บอกไว้ว่าไปอยู่ไหน */}
+          <button onClick={() => setTab("desk")} className="w-full text-left rounded-2xl bg-white border border-slate-200 px-4 py-3 text-sm text-slate-700 hover:bg-slate-50">
+            คลิปที่ผ่านแล้ว <b className="tabular-nums text-slate-900">{passedCount}</b> คลิป ไม่ขึ้นกระดานนี้ (จบงานคนตัดแล้ว) — อยู่ที่ <span className="font-semibold text-[#1F4E78]">งานของ{CLIP_REVIEWER} →</span>
+          </button>
         </>
       )}
 
       {!q.data?.needsMigration && tab === "desk" && (
         <ReviewerDeskView desk={desk} today={today} onSet={doSet} onSaveDate={saveDate} onCopy={copyRevise}
-          onOpen={(id) => { setReviseFor(null); setOpenId(id); }} onRevise={openRevise} />
+          onOpen={(id) => { setReviseFor(null); setOpenId(id); }} onRevise={openRevise}
+          posted={postedList} showPosted={showPosted} setShowPosted={setShowPosted} />
       )}
 
       {!q.data?.needsMigration && tab === "post" && <PostChecklist clips={clips} today={today} onSet={doSet} onSaveDate={saveDate} onOpen={(id) => { setReviseFor(null); setOpenId(id); }} />}
@@ -561,8 +561,9 @@ function PostRow({ c, today, onSet, onSaveDate, onOpen }: {
 
 // ── โต๊ะงานของนาว (เจ้าของ 7 ธ.ค.69 "นาวไม่ใช่คนตัดคลิป แต่เป็นคนลงโพสต์ คนตรวจ และส่งแก้ ออกแบบหน้านาวใหม่ให้ตรงงาน") ──
 //   ซ้าย = ตรวจคลิป + งานที่ส่งแก้ไปแล้ว (ตามงาน) · ขวา = ลงเวลาโพสต์ + รอขึ้นโพสต์ · ทุกอย่างกดจบในแถว
-function ReviewerDeskView({ desk, today, onSet, onSaveDate, onOpen, onRevise, onCopy }: {
+function ReviewerDeskView({ desk, today, onSet, onSaveDate, onOpen, onRevise, onCopy, posted, showPosted, setShowPosted }: {
   desk: ReviewerDesk<Clip>; today: string;
+  posted: Clip[]; showPosted: boolean; setShowPosted: (v: boolean) => void;
   onSet: (c: Clip, to: ClipStatus) => Promise<boolean>;
   onSaveDate: (c: Clip, date: string) => Promise<boolean>;
   onOpen: (id: string) => void;
@@ -605,6 +606,15 @@ function ReviewerDeskView({ desk, today, onSet, onSaveDate, onOpen, onRevise, on
           </PostGroup>
         </div>
       </div>
+
+      <Collapsible title="โพสต์แล้ว (45 วันล่าสุด)" count={posted.length} open={showPosted} setOpen={setShowPosted}>
+        {posted.map((c) => (
+          <button key={c.id} onClick={() => onOpen(c.id)} className="text-left rounded-xl border border-slate-200 bg-white px-3 py-2 hover:bg-slate-50">
+            <div className="text-sm font-semibold text-slate-900 leading-snug"><span className="font-mono text-xs font-normal text-slate-500 mr-1">{clipCode(c.clip_no)}</span>{c.title}</div>
+            <div className="text-xs text-slate-600 mt-0.5">โพสต์ {thaiDay(c.post_date ?? (c.posted_at ? thaiToday(new Date(c.posted_at)) : null))}{c.editor ? ` · ตัดโดย ${c.editor}` : ""}</div>
+          </button>
+        ))}
+      </Collapsible>
     </div>
   );
 }

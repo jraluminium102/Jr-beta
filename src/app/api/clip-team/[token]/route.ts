@@ -3,7 +3,7 @@ import { withRoute } from "@/lib/bff/handler";
 import { ok, err } from "@/lib/bff/response";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { getClipTeamToken, tokenMatches, loadClips, runClipAction, NEED_MIGRATION_MSG } from "@/lib/clips-server";
-import { EDITOR_ACTIONS, CLIP_EDITORS_DEFAULT, isReviewer, thaiToday, type Clip, type ClipAction } from "@/lib/clips";
+import { EDITOR_ACTIONS, CLIP_EDITORS_DEFAULT, isReviewer, inEditorView, thaiToday, type Clip, type ClipAction } from "@/lib/clips";
 
 /**
  * ลิงก์ทีมตัด (ไม่ต้องล็อกอิน) — /clip-team/<token>
@@ -32,7 +32,8 @@ export const GET = withRoute(async (_req: Request, { params }: Params) => {
   const sb = createServiceClient() as unknown as Sb;
   const { clips, needsMigration } = await loadClips(sb, 7);
   if (needsMigration) return err(NEED_MIGRATION_MSG, 503);
-  return ok({ clips: clips.filter((c) => c.status !== "hold").map(forTeam), today: thaiToday() });
+  // ส่งเฉพาะคลิปที่ยังเป็นงานของคนตัด — ผ่านแล้ว/โพสต์แล้ว จบงานคนตัดแล้ว ไม่ต้องขึ้นหน้านี้ (เจ้าของ 7 ธ.ค.69)
+  return ok({ clips: clips.filter((c) => inEditorView(c.status)).map(forTeam), today: thaiToday() });
 });
 
 const actSchema = z.object({
