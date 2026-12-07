@@ -197,6 +197,37 @@ eq("พักหลังจิ้ม ผ่าน → ทำต่อ = ผ่�
 eq("statusBeforeHold ไม่มีอะไร = รอตัด", C.statusBeforeHold([]), "todo");
 eq("statusBeforeHold ตั้งเวลาแล้ว", C.statusBeforeHold([{ action: "schedule" }, { action: "hold" }]), "scheduled");
 
+// ── คนดูแลคลิป (นาว) ไม่ใช่คนตัด + โต๊ะงาน (เจ้าของ 7 ธ.ค.69) ──
+{
+  const mk = (clip_no, status, extra = {}) => ({ clip_no, title: "t" + clip_no, status, editor: "เบนซ์", due_date: null, post_date: null, submitted_at: null, revise_count: 0, revise_note: null, ...extra });
+  const list = [
+    mk(1, "hold", { editor: "นาว" }),
+    mk(2, "review", { submitted_at: "2026-12-04T02:00:00.000Z" }),                 // ส่งวันนี้
+    mk(3, "review", { submitted_at: "2026-12-01T02:00:00.000Z", editor: "เวฟ" }),   // ค้าง 3 วัน
+    mk(4, "revise", { due_date: "2026-12-03", revise_count: 1, revise_note: "0:12 ตัดช่วงเงียบ" }),   // เลยกำหนด
+    mk(5, "revise", { due_date: "2026-12-07", revise_count: 2 }),
+    mk(6, "approved", { post_date: "2026-12-04" }),   // ถึงวันแล้ว ยังไม่ลงเวลา
+    mk(7, "approved"),                                // ยังไม่มีวันโพสต์
+    mk(8, "approved", { post_date: "2026-12-10" }),
+    mk(9, "scheduled", { post_date: "2026-12-03" }),  // ถึงวันแล้ว ยังไม่กดโพสต์แล้ว
+    mk(10, "scheduled", { post_date: "2026-12-09" }),
+    mk(11, "editing"), mk(12, "posted"),
+  ];
+  eq("นาว ไม่อยู่ในรายชื่อคนตัด", C.editorNames(list), ["เบนซ์", "เวฟ"]);
+  eq("นาว ไม่อยู่ในสรุปงานในมือ", C.editorLoads(list, TODAY).map((l) => l.name), ["เบนซ์", "เวฟ"]);
+  ok("isReviewer", C.isReviewer(" นาว ") && !C.isReviewer("เบนซ์") && !C.isReviewer(null));
+  const d = C.reviewerDesk(list, TODAY);
+  eq("โต๊ะงาน: รอตรวจ ค้างนานขึ้นก่อน", d.review.map((c) => c.clip_no), [3, 2]);
+  eq("โต๊ะงาน: รอแก้ กำหนดใกล้ก่อน", d.revise.map((c) => c.clip_no), [4, 5]);
+  eq("โต๊ะงาน: รอลงเวลา วันโพสต์ใกล้ก่อน ไม่มีวันอยู่ท้าย", d.toSchedule.map((c) => c.clip_no), [6, 8, 7]);
+  eq("โต๊ะงาน: ลงเวลาแล้ว", d.scheduled.map((c) => c.clip_no), [9, 10]);
+  eq("โต๊ะงาน: ตัวนับ", d.counts, { review: 2, reviewSlow: 1, revise: 2, reviseLate: 1, toSchedule: 3, scheduleDue: 1, scheduled: 2, postDue: 1, waiting: 6, urgent: 4 });
+  eq("โต๊ะงาน: ไม่มีคลิป", C.reviewerDesk([], TODAY).counts.waiting + C.reviewerDesk([], TODAY).counts.urgent, 0);
+  const msg = C.reviseMessage(list[3]);
+  ok("ข้อความส่งแก้ มีเลขคลิป วันส่ง จุดที่แก้ ชื่อคนตัด", msg.startsWith("เบนซ์ งานแก้ C004 t4 (แก้รอบ 1)") && msg.includes("ส่งภายใน: พฤ. 3 ธ.ค.") && msg.includes("จุดที่แก้: 0:12 ตัดช่วงเงียบ"));
+  ok("กติกา: คนตรวจ = นาว", C.CLIP_RULES.some((r) => r.startsWith("นาวตรวจรวดเดียว")));
+}
+
 console.log(`\nverify-clips: ผ่าน ${pass} · ไม่ผ่าน ${fail}`);
 fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(fail ? 1 : 0);

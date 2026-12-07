@@ -31,6 +31,12 @@ export const CLIP_STATUS_CLS: Record<ClipStatus, string> = {
 };
 
 export const CLIP_EDITORS_DEFAULT = ["เบนซ์", "เวฟ"];
+/** คนดูแลคลิป = ตรวจ · ส่งแก้ · ลงโพสต์ — ไม่ใช่คนตัด (เจ้าของ 7 ธ.ค.69 "นาวไม่ใช่คนตัดคลิป แต่เป็นคนลงโพสต์ คนตรวจ และส่งแก้")
+ *  ไม่ขึ้นในรายชื่อคนตัด / สรุปงานในมือ / ปุ่มชื่อในลิงก์ทีมตัด · มีโต๊ะงานของตัวเองในหน้า /clips (แท็บ "งานของนาว") */
+export const CLIP_REVIEWER = "นาว";
+export const isReviewer = (name: string | null | undefined) => (name ?? "").trim() === CLIP_REVIEWER;
+/** รอตรวจเกินกี่วัน = ค้างนาน (ขึ้นแดง) */
+export const REVIEW_SLOW_DAYS = 2;
 export const FIRST_DRAFT_WORKDAYS = 2;
 export const REVISE_WORKDAYS = 1;
 export const MAX_REVISE_ROUNDS = 2;
@@ -283,7 +289,7 @@ export function setStatus(
 export type EditorLoad = { name: string; inHand: number; late: number; dueToday: number; reviewing: number };
 /** งานในมือต่อคน (รอตัด+กำลังตัด+รอแก้) · เลยกำหนด · ส่งวันนี้ · ส่งแล้วรอตรวจ */
 export function editorLoads(clips: Pick<Clip, "editor" | "status" | "due_date">[], today: string, names: string[] = CLIP_EDITORS_DEFAULT): EditorLoad[] {
-  const all = Array.from(new Set([...names, ...clips.map((c) => (c.editor ?? "").trim()).filter(Boolean)]));
+  const all = Array.from(new Set([...names, ...clips.map((c) => (c.editor ?? "").trim()).filter(Boolean)])).filter((n) => !isReviewer(n));
   return all.map((name) => {
     const mine = clips.filter((c) => (c.editor ?? "").trim() === name);
     const hands = mine.filter((c) => inEditorHands(c.status));
@@ -299,7 +305,57 @@ export function editorLoads(clips: Pick<Clip, "editor" | "status" | "due_date">[
 
 /** ชื่อคนตัดทั้งหมด (ตั้งต้น + ที่เคยใส่) */
 export function editorNames(clips: Pick<Clip, "editor">[]): string[] {
-  return Array.from(new Set([...CLIP_EDITORS_DEFAULT, ...clips.map((c) => (c.editor ?? "").trim()).filter(Boolean)]));
+  return Array.from(new Set([...CLIP_EDITORS_DEFAULT, ...clips.map((c) => (c.editor ?? "").trim()).filter(Boolean)])).filter((n) => !isReviewer(n));
+}
+
+// ── โต๊ะงานคนดูแลคลิป (ตรวจ · ส่งแก้ · ลงโพสต์) ──
+export type ReviewerDesk<C> = {
+  review: C[];       // รอตรวจ — ส่งมานานสุดขึ้นก่อน
+  revise: C[];       // ส่งแก้ไปแล้ว รอคนตัดส่งกลับ — กำหนดส่งใกล้/เลยแล้วขึ้นก่อน
+  toSchedule: C[];   // ผ่านแล้ว ยังไม่ลงเวลาโพสต์ — วันโพสต์ใกล้ก่อน (ยังไม่มีวัน = ท้าย)
+  scheduled: C[];    // ลงเวลาแล้ว รอขึ้นโพสต์ — วันโพสต์ใกล้ก่อน
+  counts: {
+    review: number; reviewSlow: number;        // ค้างตรวจ ≥ REVIEW_SLOW_DAYS วัน
+    revise: number; reviseLate: number;        // งานแก้เลยกำหนดส่ง
+    toSchedule: number; scheduleDue: number;   // ถึง/เลยวันโพสต์แล้ว แต่ยังไม่ลงเวลา
+    scheduled: number; postDue: number;        // ลงเวลาไว้ ถึงวันแล้ว ยังไม่กด "โพสต์แล้ว"
+    waiting: number;                           // งานที่รอนาวลงมือ = รอตรวจ + รอลงเวลา + ถึงวันโพสต์
+    urgent: number;                            // ต้องรีบ = ค้างตรวจนาน + งานแก้เลยกำหนด + ถึงวันยังไม่ลงเวลา + ถึงวันยังไม่กดโพสต์แล้ว
+  };
+};
+export function reviewerDesk<C extends Pick<Clip, "status" | "due_date" | "post_date" | "submitted_at" | "clip_no">>(clips: C[], today: string): ReviewerDesk<C> {
+  const byStr = (ka: string | null | undefined, kb: string | null | undefined) => {
+    const a = ka || "9999", b = kb || "9999";
+    return a < b ? -1 : a > b ? 1 : 0;
+  };
+  const review = clips.filter((c) => c.status === "review").sort((a, b) => byStr(a.submitted_at, b.submitted_at) || a.clip_no - b.clip_no);
+  const revise = clips.filter((c) => c.status === "revise").sort((a, b) => byStr(a.due_date, b.due_date) || a.clip_no - b.clip_no);
+  const toSchedule = clips.filter((c) => c.status === "approved").sort((a, b) => byStr(a.post_date, b.post_date) || a.clip_no - b.clip_no);
+  const scheduled = clips.filter((c) => c.status === "scheduled").sort((a, b) => byStr(a.post_date, b.post_date) || a.clip_no - b.clip_no);
+  const reviewSlow = review.filter((c) => (waitingReviewDays(c, today) ?? 0) >= REVIEW_SLOW_DAYS).length;
+  const reviseLate = revise.filter((c) => dueInfo(c, today).tone === "late").length;
+  const scheduleDue = toSchedule.filter((c) => !!c.post_date && c.post_date <= today).length;
+  const postDue = scheduled.filter((c) => !!c.post_date && c.post_date <= today).length;
+  return {
+    review, revise, toSchedule, scheduled,
+    counts: {
+      review: review.length, reviewSlow, revise: revise.length, reviseLate,
+      toSchedule: toSchedule.length, scheduleDue, scheduled: scheduled.length, postDue,
+      waiting: review.length + toSchedule.length + postDue,
+      urgent: reviewSlow + reviseLate + scheduleDue + postDue,
+    },
+  };
+}
+
+/** ข้อความส่งแก้ (ก๊อปไปวางไลน์ให้คนตัด) — เลขคลิป · รอบ · วันส่ง · จุดที่แก้ */
+export function reviseMessage(c: Pick<Clip, "clip_no" | "title" | "revise_count" | "due_date" | "revise_note" | "editor">): string {
+  const lines = [
+    `งานแก้ ${clipCode(c.clip_no)} ${c.title}${c.revise_count > 0 ? ` (แก้รอบ ${c.revise_count})` : ""}`,
+    `ส่งภายใน: ${c.due_date ? thaiDay(c.due_date) : "ยังไม่ได้กำหนด"}`,
+    `จุดที่แก้: ${(c.revise_note ?? "").trim() || "—"}`,
+    "แก้เสร็จ วางลิงก์แล้วกด “ส่งตรวจ” ในลิงก์ทีมตัดได้เลย",
+  ];
+  return ((c.editor ?? "").trim() ? `${(c.editor ?? "").trim()} ` : "") + lines.join("\n");
 }
 
 /** แผนโพสต์ N วันข้างหน้า: วันละแถว + คลิปที่ลงวันนั้น · ไม่มีคลิป = ว่าง (ยกเว้นวันที่ไม่ต้องลง) */
@@ -335,7 +391,7 @@ export const CLIP_RULES: string[] = [
   "สั่งงานและสั่งแก้ในเว็บนี้เท่านั้น ไม่สั่งในไลน์ (ไลน์ใช้แค่ส่งไฟล์)",
   `ร่างแรกส่งภายใน ${FIRST_DRAFT_WORKDAYS} วันทำการหลังวันสั่ง (หยุดวันอาทิตย์)`,
   "ตัดเสร็จ: วางลิงก์คลิปแล้วกด “ส่งตรวจ” — ไม่ต้องทักบอก",
-  "เจ้าของตรวจรวดเดียวช่วง 16:00–17:00 ทุกวัน",
+  `${CLIP_REVIEWER}ตรวจรวดเดียวช่วง 16:00–17:00 ทุกวัน`,
   `สั่งแก้ต้องบอกนาทีในคลิป + วันส่ง (ปกติ ${REVISE_WORKDAYS} วันทำการ)`,
   `แก้ไม่เกิน ${MAX_REVISE_ROUNDS} รอบต่อคลิป`,
   `คลิปต้องผ่านก่อนวันโพสต์ ${APPROVE_BEFORE_POST_DAYS} วัน`,
