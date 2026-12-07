@@ -18,7 +18,7 @@ const transpile = (src) =>
 const emit = (name, code) => fs.writeFileSync(path.join(tmp, name), code);
 
 emit("queue.mjs", transpile(fs.readFileSync(path.join(root, "src/lib/queue.ts"), "utf8")));
-emit("field-stats.mjs", transpile(fs.readFileSync(path.join(root, "src/lib/field-stats.ts"), "utf8")));
+emit("field-stats.mjs", transpile(fs.readFileSync(path.join(root, "src/lib/field-stats.ts"), "utf8")).replace(/from "\.\/([\w-]+)"/g, 'from "./$1.mjs"'));
 emit("context.mjs", "export class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }\n");
 emit("db-error.mjs", "export const dbError = (e) => new Error(String(e?.message ?? e));\n");
 emit("queue-geo.mjs", "export const resolveMapLink = async () => null;\nexport const geocodeAddress = async (a) => globalThis.__geo?.(a) ?? null;\n");

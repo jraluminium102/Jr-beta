@@ -4,7 +4,7 @@ import { HttpError } from "@/lib/bff/context";
 import { dbError } from "@/lib/bff/db-error";
 import { detectTeam, estimateMinutes, haversineKm } from "@/lib/queue";
 import { geocodeAddress, resolveMapLink } from "@/lib/queue-geo";
-import { fieldDayMap, fieldStreakEnding, isFieldTracked, officeDateSet, type FieldOffice } from "@/lib/field-stats";
+import { fieldDayMap, fieldStreakEnding, isFieldTracked, officeDays, type FieldOffice } from "@/lib/field-stats";
 import { drivingMinutes, orsLastError } from "@/lib/ors";
 import { queueOfSales } from "@/lib/photo-queue";
 
@@ -193,7 +193,7 @@ export async function computeSuggestion(sb: Sb, params: SuggestParams): Promise<
   const { data: availRaw } = await sb
     .from("sales_availability")
     .select("sales_id,date,kind,half")
-    .gte("date", today);
+    .gte("date", new Date(new Date(today + "T00:00:00Z").getTime() - 21 * 86400000).toISOString().slice(0, 10)); // ย้อน 3 สัปดาห์ ไว้ดูวันอยู่ออฟฟิศ/ลาที่ผ่านมา (นับสายออกติดกัน)
   const avail = (availRaw ?? []) as {
     sales_id: string;
     date: string;
@@ -210,10 +210,21 @@ export async function computeSuggestion(sb: Sb, params: SuggestParams): Promise<
   const streakWarnAt = Math.max(1, Number((settingsRaw as { field_streak_warn?: number | null } | null)?.field_streak_warn ?? 6) || 6);
   const fieldDaysBySales = new Map<string, ReturnType<typeof fieldDayMap>>();
   //   วันลงออฟฟิศ (แม้ครึ่งวัน) = ตัดสาย (เจ้าของ 19 พ.ย.69) — ใช้กติกาเดียวกับการ์ดเซลล์เดือนนี้
-  const streakBefore = (salesId: string, dateStr: string, office?: unknown) => {
+  //   7 ธ.ค.69: วันอยู่ออฟฟิศที่ผ่านมาแล้ว ระบบดูจากคิวเอง (ครึ่งวันที่ไม่มีคิวนอกออฟฟิศ) · ล่วงหน้าใช้ที่ตั้งไว้ — officeDays()
+  const officeSetBySales = new Map<string, Set<string>>();
+  const streakBefore = (salesId: string, dateStr: string, office?: unknown, salesName?: string | null) => {
     let m = fieldDaysBySales.get(salesId); if (!m) { m = fieldDayMap(entries, salesId); fieldDaysBySales.set(salesId, m); }
+    let os = officeSetBySales.get(salesId);
+    if (!os) {
+      const day = (n: number) => new Date(new Date(today + "T00:00:00Z").getTime() + n * 86400000).toISOString().slice(0, 10);
+      os = new Set(officeDays({
+        entries, salesId, salesName, avail, office: Array.isArray(office) ? (office as FieldOffice[]) : [],
+        from: day(-21), to: day(80), today,
+      }).map((o) => o.date));
+      officeSetBySales.set(salesId, os);
+    }
     const prev = new Date(new Date(dateStr + "T00:00:00Z").getTime() - 86400000).toISOString().slice(0, 10);
-    return fieldStreakEnding(m, prev, officeDateSet(Array.isArray(office) ? (office as FieldOffice[]) : []));
+    return fieldStreakEnding(m, prev, os);
   };
 
   const driveCache = new Map<string, number | null>();
@@ -301,7 +312,7 @@ export async function computeSuggestion(sb: Sb, params: SuggestParams): Promise<
       if (blocked.has("10:00")) dayNotes.push(halfLeave?.half !== "PM" && halfLeave ? "เช้า: ลาครึ่งวัน" : "เช้า: วันออฟฟิศ");
       if (blocked.has("14:00")) dayNotes.push(halfLeave?.half === "PM" ? "บ่าย: ลาครึ่งวัน" : "บ่าย: วันออฟฟิศ");
       const blockTxt = dayNotes.join(" · ");   // เฉพาะช่องที่ถูกกัน (ก่อนเติมคำเตือนออกหน้างานติดกัน)
-      if (isFieldTracked(s.name)) { const st = streakBefore(s.id, dateStr, s.office_overrides); if (st >= streakWarnAt) dayNotes.push(`⚠ ${s.name} ออกหน้างานติดกันมาแล้ว ${st} วันทำงาน (ถึงวันก่อนหน้า) — พิจารณาให้พักหรือลงออฟฟิศ`); }
+      if (isFieldTracked(s.name)) { const st = streakBefore(s.id, dateStr, s.office_overrides, s.name); if (st >= streakWarnAt) dayNotes.push(`⚠ ${s.name} ออกหน้างานติดกันมาแล้ว ${st} วันทำงาน (ถึงวันก่อนหน้า) — พิจารณาให้พักหรือลงออฟฟิศ`); }
       let slots = ["10:00", "14:00"].filter((t) => !blocked.has(t));
       if (body.job_size === "MULTI")
         slots = [...slots].sort((a, b) => (a === "14:00" ? -1 : 1) - (b === "14:00" ? -1 : 1));
