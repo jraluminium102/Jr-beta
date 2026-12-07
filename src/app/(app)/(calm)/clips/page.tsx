@@ -544,9 +544,9 @@ function PostRow({ c, today, onSet, onSaveDate, onOpen }: {
         {c.editor && <span className="text-xs text-slate-600 ml-2">· {c.editor}</span>}
       </button>
       <div className="flex items-center gap-2">
-        <span className="text-xs text-slate-600">วันโพสต์</span>
+        <span className="text-xs text-slate-600 whitespace-nowrap shrink-0">วันโพสต์</span>
         <DateField value={date} onChange={changeDate} className={`${fieldCls} !w-40 !min-h-[36px] !py-1 ${noDate ? "!border-amber-400" : ""}`} aria-label={`วันโพสต์ ${clipCode(c.clip_no)}`} />
-        <span className={`text-xs w-20 ${tone === "past" && !checked ? "text-rose-700 font-semibold" : tone === "today" ? "text-orange-700 font-semibold" : "text-slate-600"}`}>
+        <span className={`text-xs whitespace-nowrap min-w-[5rem] ${tone === "past" && !checked ? "text-rose-700 font-semibold" : tone === "today" ? "text-orange-700 font-semibold" : "text-slate-600"}`}>
           {noDate ? "ใส่วันก่อนติ๊ก" : tone === "today" ? "วันนี้" : tone === "past" ? (checked ? thaiDay(c.post_date) : "เลยวันแล้ว") : thaiDay(c.post_date)}
         </span>
       </div>
