@@ -1,4 +1,5 @@
 // OpenRouteService — เวลาขับรถจริง (server-only, ใช้ ORS_API_KEY)
+// ⚠ 7 ธ.ค.69: ที่อยู่เดิม api.openrouteservice.org ปิดถาวร 24 พ.ย.69 (ตอบ 410) → ย้ายมา api.heigit.org/openrouteservice (คีย์เดิมใช้ได้)
 // คืน null ถ้าไม่มี key / call พัง → ผู้เรียก fallback เป็น haversine
 // สาเหตุที่เรียกครั้งล่าสุดไม่สำเร็จ (null = สำเร็จ) — ไว้บอกในกล่องเสนอคิว ไม่ให้พังเงียบ (7 ธ.ค.69 เจอว่าไม่ตอบมาพักหนึ่งโดยไม่มีใครรู้)
 let lastError: string | null = null;
@@ -11,7 +12,7 @@ export async function drivingMinutes(
   const key = process.env.ORS_API_KEY;
   if (!key) { lastError = "ยังไม่ได้ตั้งคีย์"; return null; }
   try {
-    const res = await fetch("https://api.openrouteservice.org/v2/matrix/driving-car", {
+    const res = await fetch("https://api.heigit.org/openrouteservice/v2/matrix/driving-car", {
       method: "POST",
       headers: { Authorization: key, "Content-Type": "application/json" },
       // ORS รับพิกัดเป็น [lng, lat]
