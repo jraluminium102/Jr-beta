@@ -24,7 +24,9 @@ export function SalesMonthCard({ sales, avail, month, today, settings, onOpenOff
   sales: QueueSales[]; avail: FieldAvail[]; month: string; today: string; settings: QueueSettingsLite;
   onOpenOffice?: () => void; refreshKey?: number;
 }) {
-  const [entries, setEntries] = useState<FieldEntry[]>([]);
+  // null = ยังโหลดคิวไม่เสร็จ → ยังไม่คำนวณ (7 ธ.ค.69: วันอยู่ออฟฟิศดูจากคิว — ถ้าคิดตอนคิวยังว่าง จะกลายเป็น "อยู่ออฟฟิศทุกวัน")
+  const [entries, setEntries] = useState<FieldEntry[] | null>(null);
+  const [loadErr, setLoadErr] = useState(false);
   const [open, setOpen] = useState(true);
   useEffect(() => {
     let alive = true;
@@ -34,14 +36,14 @@ export function SalesMonthCard({ sales, avail, month, today, settings, onOpenOff
           api.get<FieldEntry[]>(`/queue?month=${month}`),
           api.get<FieldEntry[]>(`/queue?month=${prevMonth(month)}`),
         ]);
-        if (alive) setEntries([...(b.data ?? []), ...(a.data ?? [])]);
-      } catch { if (alive) setEntries([]); }
+        if (alive) { setEntries([...(b.data ?? []), ...(a.data ?? [])]); setLoadErr(false); }
+      } catch { if (alive) { setEntries(null); setLoadErr(true); } }
     })();
     return () => { alive = false; };
   }, [month, refreshKey]);
 
   const mains = useMemo(() => sales.filter((s) => s.role !== "ASSISTANT" && isFieldTracked(s.name)), [sales]);
-  const stats = useMemo(() => computeFieldStats({
+  const stats = useMemo(() => !entries ? [] : computeFieldStats({
     salesIds: mains.map((s) => s.id),
     entries, avail, month, today,
     officeBySales: Object.fromEntries(mains.map((s) => [s.id, (s.office_overrides ?? []) as FieldOffice[]])),
@@ -122,6 +124,9 @@ export function SalesMonthCard({ sales, avail, month, today, settings, onOpenOff
                 );
               })}
               {mains.length === 0 && <tr><td colSpan={7} className="py-3 text-center text-ink-3">ไม่มีเซลล์</td></tr>}
+              {mains.length > 0 && !entries && (
+                <tr><td colSpan={7} className={`py-3 text-center ${loadErr ? "text-red-700" : "text-ink-3"}`}>{loadErr ? "โหลดคิวไม่สำเร็จ — ยังนับไม่ได้ ลองรีเฟรชหน้า" : "กำลังนับจากคิว…"}</td></tr>
+              )}
             </tbody>
           </table>
           <p className="text-[11px] text-ink-3 mt-2 leading-relaxed">
