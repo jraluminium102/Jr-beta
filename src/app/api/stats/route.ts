@@ -313,11 +313,13 @@ export const GET = withRoute(async (req: Request) => {
     return null;
   };
   for (const c of custRows) custById.set(String(c.id), { address: String(c.address ?? "").trim(), channel: normCh(c.contact_channel) });
-  const salesOf = (j: JobRow): string => {
+  const salesAutoOf = (j: JobRow): string => {
     const m = manualOf(j); if (m) return m.sales || "ไม่ระบุ";
     const q = queueOf(j); const nm = q?.sales_id ? salesIdToName.get(q.sales_id) : undefined;
     return nm || String(j.estimator?.full_name ?? "").trim() || "ไม่ระบุ";
   };
+  //   ชื่อคนประเมินที่แก้เองในสมุดบัญชี (เจ้าของ 4 ธ.ค.69) ชนะค่าที่ระบบหาเอง — มีผลทุกตัวเลขรายเซลล์ในหน้าสถิติ
+  const salesOf = (j: JobRow): string => (manualOf(j) ? salesAutoOf(j) : adjOf(j)?.sales || salesAutoOf(j));
   const addressOf = (j: JobRow): string =>
     String(j.customer_area ?? "").trim() || String(queueOf(j)?.address ?? "").trim() || (j.customer_id != null ? custById.get(String(j.customer_id))?.address ?? "" : "");
   const channelOf = (j: JobRow): string =>
@@ -373,7 +375,8 @@ export const GET = withRoute(async (req: Request) => {
   const depositOverOf = (j: JobRow): number | undefined => { const m = manualOf(j); return m ? m.deposit : adjOf(j)?.deposit; };
   const depositOf = (j: JobRow) => depositOverOf(j) ?? depositAutoOf(j);
   const depositGrossOf = (j: JobRow) => { const o = depositOverOf(j); return o == null ? depositGrossAutoOf(j) : vatOf(j) ? Math.round(o * (1 + vatRateOf(j) / 100) * 100) / 100 : o; };
-  const feeOf = (j: JobRow) => { const m = manualOf(j); return m ? m.fee : num(queueOf(j)?.assess_fee); };
+  const feeAutoOf = (j: JobRow) => { const m = manualOf(j); return m ? m.fee : num(queueOf(j)?.assess_fee); };
+  const feeOf = (j: JobRow) => { if (manualOf(j)) return feeAutoOf(j); const o = adjOf(j)?.fee; return o == null ? feeAutoOf(j) : o; };
   const lineOf = (j: JobRow) => { const m = manualOf(j); return m ? m.line : String(queueOf(j)?.line_contact ?? "").trim(); };
 
   // ── ฐานข้อมูล 3 กลุ่ม (ตัด external_intake = ลัดคิววัดลูกค้านอกระบบ ไม่ใช่งานขายในระบบ) ──
@@ -493,7 +496,7 @@ export const GET = withRoute(async (req: Request) => {
   type Row = {
     id: string; job_code: string | null; customer_name: string; date: string | null; net: number | null; net_vat: number | null; sales: string; area: string; src: "bill" | "quote" | "none" | "manual"; stage: string; days?: number | null; note?: string;
     // แก้สมุดบัญชีด้วยมือ: manual = รายการที่เพิ่มเอง · adj = ช่องที่ตั้งทับ · *_auto = ค่าที่ระบบคิดเอง (ไว้โชว์เทียบ / กดกลับ)
-    manual: boolean; adj: { net: boolean; deposit: boolean; onsite: boolean }; net_auto: number | null; deposit_auto: number | null; onsite_auto: boolean;
+    manual: boolean; adj: { net: boolean; deposit: boolean; onsite: boolean; sales: boolean; fee: boolean }; net_auto: number | null; deposit_auto: number | null; onsite_auto: boolean; sales_auto: string; fee_auto: number | null;
     // แบบสมุดบัญชี
     line: string; assess_date: string | null; deposit: number | null; deposit_gross: number | null; fee: number | null; vat: boolean; kind: Kind; kind_auto: boolean; kind_guess: Kind; onsite: boolean; ledger_note: string; cancelled: boolean;
   };
@@ -505,7 +508,8 @@ export const GET = withRoute(async (req: Request) => {
     line: lineOf(j), assess_date: d10(j.assess_date) || null, deposit: mask(depositOf(j)), deposit_gross: mask(depositGrossOf(j)), fee: mask(feeOf(j)), vat: vatOf(j),
     kind: kindOf(j), kind_auto: kindAuto(j), kind_guess: kindGuess(j), onsite: onsiteOf(j), ledger_note: String(j.ledger_note ?? "").trim(), cancelled: isCancelled(j),
     manual: manualById.has(j.id),
-    adj: { net: adjOf(j)?.net != null, deposit: adjOf(j)?.deposit != null, onsite: adjOf(j)?.onsite != null },
+    adj: { net: adjOf(j)?.net != null, deposit: adjOf(j)?.deposit != null, onsite: adjOf(j)?.onsite != null, sales: !manualById.has(j.id) && !!adjOf(j)?.sales, fee: !manualById.has(j.id) && adjOf(j)?.fee != null },
+    sales_auto: salesAutoOf(j), fee_auto: mask(feeAutoOf(j)),
     net_auto: mask(manualById.has(j.id) ? 0 : autoValueOf(j).net), deposit_auto: mask(manualById.has(j.id) ? 0 : depositAutoOf(j)), onsite_auto: manualById.has(j.id) ? false : onsiteAutoOf(j),
     ...extra,
   });

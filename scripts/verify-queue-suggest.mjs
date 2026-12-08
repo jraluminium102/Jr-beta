@@ -18,7 +18,7 @@ const transpile = (src) =>
 const emit = (name, code) => fs.writeFileSync(path.join(tmp, name), code);
 
 emit("queue.mjs", transpile(fs.readFileSync(path.join(root, "src/lib/queue.ts"), "utf8")));
-emit("field-stats.mjs", transpile(fs.readFileSync(path.join(root, "src/lib/field-stats.ts"), "utf8")));
+emit("field-stats.mjs", transpile(fs.readFileSync(path.join(root, "src/lib/field-stats.ts"), "utf8")).replace(/from "\.\/([\w-]+)"/g, 'from "./$1.mjs"'));
 emit("context.mjs", "export class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }\n");
 emit("db-error.mjs", "export const dbError = (e) => new Error(String(e?.message ?? e));\n");
 emit("queue-geo.mjs", "export const resolveMapLink = async () => null;\nexport const geocodeAddress = async (a) => globalThis.__geo?.(a) ?? null;\n");
@@ -27,7 +27,7 @@ const rel = (code) => code.replace(/from "\.\/([\w-]+)"/g, 'from "./$1.mjs"');
 emit("phone.mjs", transpile(fs.readFileSync(path.join(root, "src/lib/phone.ts"), "utf8")));
 emit("queue-paste.mjs", rel(transpile(fs.readFileSync(path.join(root, "src/lib/queue-paste.ts"), "utf8"))));
 emit("photo-queue.mjs", rel(transpile(fs.readFileSync(path.join(root, "src/lib/photo-queue.ts"), "utf8"))));
-emit("ors.mjs","export const drivingMinutes = async (a, b) => globalThis.__ors?.(a, b) ?? null;\n");
+emit("ors.mjs","export const drivingMinutes = async (a, b) => globalThis.__ors?.(a, b) ?? null;\nexport const orsLastError = () => globalThis.__orsErr ?? null;\n");
 const engine = transpile(fs.readFileSync(path.join(root, "src/lib/queue-suggest.ts"), "utf8"))
   .replace(/"@\/lib\/bff\/context"/, '"./context.mjs"')
   .replace(/"@\/lib\/bff\/db-error"/, '"./db-error.mjs"')
@@ -155,7 +155,7 @@ setOrs(1.5);
   const ents = [entry("sat", LAI, D1, "10:00", SATHORN), entry("m", MAC, D1, "10:00", SATHORN), entry("m2", MAC, D1, "14:00", SATHORN)];
   const r = await run(ents, { ...NONTHABURI, address: "เมืองนนทบุรี" });
   ok("⑦ นนทบุรี→สาทร 11 กม. ขับ 30 นาที → ไม่จับคู่", r.queue_date !== D1, JSON.stringify([r.queue_date, r.reason]));
-  ok("⑦ บอกเหตุที่ไม่จับคู่พร้อมตัวเลข", r.day_notes.some((n) => n.includes("มีคิวใกล้ ๆ") && n.includes("กม.") && n.includes("นาที")), JSON.stringify(r.day_notes));
+  ok("⑦ บอกเหตุที่ไม่จับคู่พร้อมตัวเลข", [...r.day_notes, ...r.skipped].some((n) => n.includes("กม.") && n.includes("นาที")), JSON.stringify([r.day_notes, r.skipped]));
   // รามคำแหง 24 → ร่มเกล้า 12 กม. ORS 16 นาที → ต้องจับคู่
   globalThis.__ors = () => 16;
   const ents2 = [entry("ram", LAI, D1, "10:00", RAM24), entry("m", MAC, D1, "10:00", SATHORN), entry("m2", MAC, D1, "14:00", SATHORN)];
@@ -261,6 +261,50 @@ setOrs(1.5);
     const r = await run([entry("m1", LAI, D1, "10:00", SATHORN), entry("m1b", LAI, D1, "14:00", SATHORN), photo("p9", "ไล้", D2, "10:00", NEAR_BBT)],
       { sales_id: LAI.id, ...BANGBUATHONG, address: "บางบัวทอง นนทบุรี" });
     ok("⑮ ใกล้ที่ไปถ่าย → ลงบ่ายวันเดียวกัน", r.queue_date === D2 && r.queue_time === "14:00", JSON.stringify([r.queue_date, r.queue_time, r.reason]));
+  }
+}
+
+// ⑯ บอกเหตุผลของวันที่ข้าม (เจ้าของ 7 ธ.ค.69 "พุธ 9 ธ.ค. ไล้ยังไม่มีคิวเลย ทำไมข้ามวันนี้ไป")
+{
+  setOrs(1.5);
+  // เคสจริง: งานใหม่สาทร · ไล้ D1 บ่ายมีคิวไกล (บางบัวทอง ~26 กม.) → ข้าม D1 ไป D2 พร้อมบอกเหตุ
+  {
+    const r = await run([entry("far", LAI, D1, "14:00", BANGBUATHONG)], { sales_id: LAI.id, ...SATHORN, address: "สาทร กรุงเทพ" });
+    ok("⑯ คิวเดิมไกล → ข้ามไปวันถัดไป", r.queue_date === D2, JSON.stringify([r.queue_date, r.reason]));
+    ok("⑯ บอกว่าวันแรกเช้าว่างแต่คิวบ่ายไกล", r.skipped.length === 1 && r.skipped[0].includes("ไล้") && r.skipped[0].includes("เช้าว่าง") && r.skipped[0].includes("คุณfar") && r.skipped[0].includes("กม."), JSON.stringify(r.skipped));
+    ok("⑯ ไม่บอกซ้ำในโน้ต", !r.day_notes.some((n) => n.includes("มีคิวใกล้ ๆ")), JSON.stringify(r.day_notes));
+  }
+  // คิวเต็ม + ลา + ไม่มีพิกัด
+  {
+    const sb = fakeSb({ queue_settings: SETTINGS, queue_sales: [LAI, MAC], sales_availability: [{ sales_id: MAC.id, date: D1, kind: "LEAVE_FULL", half: null }],
+      queue_entries: [entry("a", LAI, D1, "10:00", SATHORN), entry("b", LAI, D1, "14:00", SATHORN)] });
+    const r = await computeSuggestion(sb, { ...SATHORN, address: "สาทร กรุงเทพ" });
+    ok("⑯ ไล้เต็ม + แม็กลา → วันถัดไป", r.queue_date === D2, JSON.stringify([r.queue_date, r.sales_name]));
+    ok("⑯ บอกเหตุทั้ง 2 คนในบรรทัดเดียว", r.skipped.length === 1 && r.skipped[0].includes("ไล้: คิวเต็ม") && r.skipped[0].includes("แม็ก: ลาทั้งวัน"), JSON.stringify(r.skipped));
+  }
+  {
+    const r = await run([entry("x", LAI, D1, "14:00", SATHORN)], { sales_id: LAI.id });
+    ok("⑯ งานใหม่ไม่มีพิกัด → บอกว่าเทียบระยะไม่ได้", r.queue_date === D2 && r.skipped.some((n) => n.includes("ไม่มีพิกัด")), JSON.stringify([r.queue_date, r.skipped]));
+  }
+  // ตัวหาเวลาขับจริงไม่ตอบ → ต้องบอกในโน้ต (ไม่พังเงียบ)
+  {
+    const keep = globalThis.__ors; globalThis.__ors = () => null; globalThis.__orsErr = "ตอบรหัส 403";
+    const r = await run([entry("z", LAI, D1, "14:00", SATHORN)], { sales_id: LAI.id, lat: SATHORN.lat + 0.02, lng: SATHORN.lng, address: "สาทร กรุงเทพ" });
+    ok("⑯ ตัวหาเวลาขับไม่ตอบ → ยังจับคู่ใกล้ได้ด้วยค่าประมาณ", r.queue_date === D1, JSON.stringify([r.queue_date, r.reason]));
+    ok("⑯ ตัวหาเวลาขับไม่ตอบ → มีคำเตือนพร้อมสาเหตุ", r.day_notes.some((n) => n.includes("ตัวหาเวลาขับรถจริงใช้ไม่ได้") && n.includes("403")), JSON.stringify(r.day_notes));
+    globalThis.__ors = keep; globalThis.__orsErr = null;
+    const r2 = await run([entry("z", LAI, D1, "14:00", SATHORN)], { sales_id: LAI.id, lat: SATHORN.lat + 0.02, lng: SATHORN.lng, address: "สาทร กรุงเทพ" });
+    ok("⑯ ตัวหาเวลาขับปกติ → ไม่มีคำเตือน", !r2.day_notes.some((n) => n.includes("ตัวหาเวลาขับรถจริงใช้ไม่ได้")), JSON.stringify(r2.day_notes));
+  }
+  // ได้วันแรกเลย → ไม่มีรายการวันที่ข้าม
+  {
+    const r = await run([], { sales_id: LAI.id, ...SATHORN, address: "สาทร กรุงเทพ" });
+    ok("⑯ ได้วันแรก → รายการว่าง", r.queue_date === D1 && Array.isArray(r.skipped) && r.skipped.length === 0, JSON.stringify(r.skipped));
+  }
+  // งานเต็มวัน
+  {
+    const r = await run([entry("y", LAI, D1, "14:00", SATHORN)], { sales_id: LAI.id, job_size: "FULLDAY", ...SATHORN, address: "สาทร กรุงเทพ" });
+    ok("⑯ งานเต็มวัน → บอกว่าวันนั้นมีคิวแล้ว", r.queue_date === D2 && r.skipped.length === 1 && r.skipped[0].includes("งานเต็มวัน"), JSON.stringify([r.queue_date, r.skipped]));
   }
 }
 

@@ -98,6 +98,9 @@ export default async function ScheduleCalendarPage({ searchParams }: { searchPar
       time: normTime(f.start_time as string),
       title: (f.customer_name as string) || job?.customer_name || "-",
       line2: [workDesc || String(f.duration_note || "").trim(), part].filter(Boolean).join(" · "),   // ไปทำอะไร (สั้น ๆ) + วันที่เท่าไหร่ของช่วง
+      // วันกลางช่วง → แถวเดียวสั้น ๆ (วันละหลายคิวซ้อนกัน ช่องปฏิทินจะได้ไม่ยาวเกิน) · วันเริ่ม/วันเสร็จ = เต็ม
+      cont: i > 0 && i < days.length - 1 ? part : undefined,
+      startKey: String(f.scheduled_date ?? day),
       sub: [workDesc, span ? `ทำ ${span} (${part})` : "", f.duration_note as string, f.extra_note as string].filter(Boolean).join(" · "),
       done: false,
       // ?focus=<id คิว> → หน้าคิวงานพื้นเลื่อนไปหาลูกค้าคนนี้ ที่คิวล่าสุด (วันที่อนาคตที่สุด) เอง (เจ้าของ 16 พ.ย.69)

@@ -15,6 +15,8 @@ export type CalItem = {
   sub: string;       // รายละเอียดเต็ม (เขต/ช่างวัด/ระยะเวลา) โชว์ใน modal
   done: boolean;     // วัดแล้ว (MEASURED)
   href: string;      // กดแล้วไปหน้าต้นทาง
+  cont?: string;     // งานพื้นหลายวัน วันกลางช่วง → โชว์แถวเดียว "ชื่อ · 3/7"
+  startKey?: string; // วันเริ่มของคิว — เรียงให้คนเดิมอยู่ตำแหน่งเดิมทุกวัน
 };
 
 const TH_MONTHS = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
@@ -51,7 +53,12 @@ export default function ScheduleCalendarClient({
       if (!show[it.type]) continue;
       (m[it.date] ??= []).push(it);
     }
-    for (const k of Object.keys(m)) m[k].sort((a, b) => (a.time || "99").localeCompare(b.time || "99"));
+    // เรียงเวลา → นัดวัดจริงก่อน → คิวที่เริ่มก่อนอยู่บน (คนเดิมอยู่ตำแหน่งเดิมทุกวันในช่วง)
+    for (const k of Object.keys(m)) m[k].sort((a, b) =>
+      (a.time || "99").localeCompare(b.time || "99")
+      || (a.type === b.type ? 0 : a.type === "measure" ? -1 : 1)
+      || (a.startKey ?? a.date).localeCompare(b.startKey ?? b.date)
+      || a.title.localeCompare(b.title, "th"));
     return m;
   }, [items, show]);
 
@@ -117,14 +124,21 @@ export default function ScheduleCalendarClient({
               const list = byDate[key] ?? [];
               const isToday = key === todayIso;
               const dow = idx % 7;
-              const shown = list.slice(0, 3);
-              const more = list.length - shown.length;
+              // โชว์ครบทุกนัด (เดิมตัดที่ 3 แล้วซ่อนที่เหลือไว้ใต้ "+ อีก N นัด" — เจ้าของ 4 ธ.ค.69 "ปฏิทินแสดงคิวไม่ครบ")
+              const shown = list;
               return (
                 <div key={idx} className={`bg-white min-h-[136px] p-1.5 flex flex-col gap-1 ${isToday ? "ring-2 ring-inset ring-brand" : ""}`}>
                   <div className={`text-xs font-bold tabular-nums ${isToday ? "text-brand-dark" : dow >= 5 ? "text-rose-500" : "text-ink-2"}`}>
                     {isToday ? <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-brand text-white">{d}</span> : d}
                   </div>
-                  {shown.map((it) => (
+                  {shown.map((it) => it.cont ? (
+                    <Link key={it.id} href={it.href} title={`${it.title}${it.sub ? " · " + it.sub : ""}`}
+                      className={`flex items-center gap-1 rounded-md border border-dashed px-1.5 py-0.5 text-[11px] leading-snug ${TYPE[it.type].chip} hover:brightness-95`}>
+                      <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: TYPE[it.type].dot }} />
+                      <span className="truncate font-semibold flex-1 min-w-0">{it.title}</span>
+                      <span className={`shrink-0 tabular-nums ${TYPE[it.type].sub}`}>{it.cont.replace("วันที่ ", "")}</span>
+                    </Link>
+                  ) : (
                     <Link key={it.id} href={it.href} title={`${it.time ? it.time + " น. · " : ""}${it.title}${it.sub ? " · " + it.sub : ""}`}
                       className={`block rounded-md border px-1.5 py-1 text-xs leading-snug ${TYPE[it.type].chip} ${it.done ? "opacity-60" : ""} hover:brightness-95`}>
                       <div className="flex items-center gap-1">
@@ -135,8 +149,8 @@ export default function ScheduleCalendarClient({
                       {it.line2 && <div className={`truncate ml-2.5 text-[11px] ${TYPE[it.type].sub}`}>{it.line2}</div>}
                     </Link>
                   ))}
-                  {more > 0 && (
-                    <button onClick={() => setDayOpen(key)} className="text-[11px] text-brand-dark font-medium text-left hover:underline px-1.5 py-1 -mx-1.5 rounded hover:bg-gray-50">+ อีก {more} นัด</button>
+                  {list.length > 3 && (
+                    <button onClick={() => setDayOpen(key)} className="mt-auto text-[11px] text-brand-dark font-medium text-left hover:underline px-1.5 py-1 -mx-1.5 rounded hover:bg-gray-50">ดูรายละเอียด {list.length} นัด</button>
                   )}
                 </div>
               );
@@ -145,7 +159,7 @@ export default function ScheduleCalendarClient({
         </div>
       </FitScale>
 
-      <p className="text-xs text-ink-3">กดที่นัด → ไปหน้าต้นทาง (นัดวัดจริง / จัดคิวงานพื้น) · ✓ = วัดแล้ว · เสาร์-อาทิตย์เป็นสีแดง</p>
+      <p className="text-xs text-ink-3">กดที่นัด → ไปหน้าต้นทาง (นัดวัดจริง / จัดคิวงานพื้น) · ✓ = วัดแล้ว · งานพื้นหลายวัน: วันกลางช่วงเป็นแถวเส้นประ เลขท้าย = วันที่เท่าไหร่ของงาน · เสาร์-อาทิตย์เป็นสีแดง</p>
 
       {/* รายละเอียดวันที่กด "+ อีก N นัด" */}
       {dayOpen && (

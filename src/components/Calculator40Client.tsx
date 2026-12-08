@@ -1727,6 +1727,22 @@ export default function Calculator40Client({ customers = [], priceOverride, line
                   const altLocked = (isAltField && spec.gslat !== "ระแนงสลับ") || (o.showIf && spec[o.showIf.key] !== o.showIf.val);
                   // specOpts type:'number' → ช่องกรอกตัวเลข (มิติเพิ่ม เช่น บานเปิด/ช่องปูน Shower · ลึกตู้)
                   if (o.type === 'number') {
+                    // ช่อง "ราคาขาย (กรอกเอง)" ของรุ่นที่ไม่มีสูตรทุน (ระแนงบานเกล็ด/ระแนงหมุน) — เดิมกลืนกับพื้นจนต้องเอาเมาส์ไปชี้ถึงเห็น
+                    //   (เจ้าของ 4 ธ.ค.69) → กรอบเหลืองพื้นขาวเด่น + เตือนแดงตอนยังว่าง
+                    const mustFill = o.must || (typeof o.label === "string" && /กรอกเอง/.test(o.label));
+                    if (mustFill && !o.unitM) {
+                      const empty = !(Number(spec[o.key]) > 0);
+                      return (
+                        <label key={o.key} className="block sm:col-span-2">
+                          <span className="inline-block rounded-md bg-amber-400 text-gray-900 px-2 py-0.5 text-[13px] font-bold">✎ {o.label}</span>
+                          <input type="number" step={o.step ?? 1} min={0} value={spec[o.key] ?? ""} placeholder="พิมพ์ราคาขาย บาท/ตร.ม. ตรงนี้"
+                            onChange={(e) => setSpec((s) => ({ ...s, [o.key]: e.target.value }))}
+                            disabled={altLocked}
+                            className={`mt-1.5 w-full min-h-[48px] rounded-lg px-3 py-2 outline-none tabular-nums text-[16px] font-semibold bg-white text-gray-900 placeholder:text-gray-400 placeholder:font-normal border-2 ${empty ? "border-rose-500 ring-2 ring-rose-300" : "border-amber-400"} focus-visible:border-brand disabled:opacity-40 disabled:cursor-not-allowed`} />
+                          {empty && <span className="mt-1 block text-[12.5px] font-semibold text-rose-300">⚠ ยังไม่ได้กรอกราคาขาย — ราคารายการนี้จะเป็น 0</span>}
+                        </label>
+                      );
+                    }
                     return (
                       <label key={o.key} className="block">
                         <span className={altLocked ? "text-xs font-medium text-ink-3/40" : "text-xs font-medium text-ink-3"}>{o.label}</span>

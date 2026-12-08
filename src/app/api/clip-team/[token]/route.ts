@@ -3,7 +3,7 @@ import { withRoute } from "@/lib/bff/handler";
 import { ok, err } from "@/lib/bff/response";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { getClipTeamToken, tokenMatches, loadClips, runClipAction, NEED_MIGRATION_MSG } from "@/lib/clips-server";
-import { EDITOR_ACTIONS, CLIP_EDITORS_DEFAULT, thaiToday, type Clip, type ClipAction } from "@/lib/clips";
+import { EDITOR_ACTIONS, CLIP_EDITORS_DEFAULT, isReviewer, inEditorView, thaiToday, type Clip, type ClipAction } from "@/lib/clips";
 
 /**
  * ลิงก์ทีมตัด (ไม่ต้องล็อกอิน) — /clip-team/<token>
@@ -32,7 +32,8 @@ export const GET = withRoute(async (_req: Request, { params }: Params) => {
   const sb = createServiceClient() as unknown as Sb;
   const { clips, needsMigration } = await loadClips(sb, 7);
   if (needsMigration) return err(NEED_MIGRATION_MSG, 503);
-  return ok({ clips: clips.filter((c) => c.status !== "hold").map(forTeam), today: thaiToday() });
+  // ส่งเฉพาะคลิปที่ยังเป็นงานของคนตัด — ผ่านแล้ว/โพสต์แล้ว จบงานคนตัดแล้ว ไม่ต้องขึ้นหน้านี้ (เจ้าของ 7 ธ.ค.69)
+  return ok({ clips: clips.filter((c) => inEditorView(c.status)).map(forTeam), today: thaiToday() });
 });
 
 const actSchema = z.object({
@@ -52,6 +53,8 @@ export const POST = withRoute(async (req: Request, { params }: Params) => {
   // ชื่อคนกดต้องเป็นคนตัดที่ระบบรู้จัก (เบนซ์ · เวฟ · ชื่อที่ออฟฟิศเคยใส่ในคลิป) — กันชื่อมั่วกลายเป็น "คนตัด" ใหม่บนกระดาน
   const { data: eds } = await sb.from("clip_jobs").select("editor").not("editor", "is", null).limit(1000);
   const known = new Set([...CLIP_EDITORS_DEFAULT, ...((eds ?? []) as { editor: string | null }[]).map((r) => (r.editor ?? "").trim()).filter(Boolean)]);
+  // คนดูแลคลิป (นาว) ไม่ใช่คนตัด — กดเริ่มตัด/ส่งตรวจในลิงก์นี้ไม่ได้
+  if (isReviewer(b.by)) return err("ชื่อนี้เป็นคนตรวจ/ลงโพสต์ ไม่ใช่คนตัด — ใช้หน้าระบบตัดคลิปในเว็บออฟฟิศ", 422);
   if (!known.has(b.by)) return err("ไม่รู้จักชื่อนี้ — กดเลือกชื่อตัวเองจากปุ่มด้านบน (ชื่อใหม่ให้ออฟฟิศใส่ในคลิปก่อน)", 422);
   const res = await runClipAction(sb, b.id, { action: b.action as ClipAction, by: b.by, link: b.link, note: b.note }, b.updated_at);
   return ok(forTeam(res.clip));

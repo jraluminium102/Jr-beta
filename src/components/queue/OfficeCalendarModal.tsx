@@ -153,6 +153,9 @@ export function OfficeCalendarModal({
             <Icon name="close" size={17} />
           </button>
         </div>
+        <p className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 mb-2">
+          วันที่ผ่านมาแล้ว ระบบดูจากคิวให้เอง (เช้า/บ่ายที่ไม่มีคิวนอกออฟฟิศ = อยู่ออฟฟิศ) ไม่ต้องมาตั้งย้อนหลัง — ตั้งตรงนี้เฉพาะวันล่วงหน้าที่ไม่อยากให้ระบบเสนอคิว
+        </p>
         <p className="text-xs text-ink-3 mb-4">
           ตั้งเป็นวัน ๆ เอง ไม่ซ้ำอัตโนมัติ · ช่องที่ตั้งจะไม่ถูกเสนอคิว แต่ลงคิวทับเองได้ (ขึ้นเตือน) · วันที่ผ่านไปแล้วลงย้อนหลังได้ (สีจางกว่า)
         </p>

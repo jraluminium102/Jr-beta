@@ -12,6 +12,7 @@ export type SqEntry = {
   id: string; status: "PENDING" | "PROPOSED" | "CONFIRMED" | "DONE" | "CANCELLED";
   queue_date: string | null; queue_time: string | null; job_type: string | null;
   sales_id: string | null; assistant_id: string | null;
+  note_ai?: string | null;   // ส่งมาเฉพาะคิวถ่ายผลงาน (รายชื่อคนไปถ่าย) — ไว้ดูว่าเซลล์ไม่อยู่ออฟฟิศ
   line_contact: string | null; contact_channel: string | null;
   customer_name: string; tel: string | null; address: string | null; location_url: string | null;
   lat: number | null; lng: number | null; job_size: JobSize | null; job_count: number | null;
@@ -216,6 +217,7 @@ export default function SalesQueueView({ today, sales, entries, avail, statsEntr
     const [st] = computeFieldStats({
       salesIds: ["__me"], entries: merged, avail: avail.map((a) => ({ ...a, sales_id: ids.includes(a.sales_id) ? "__me" : a.sales_id })),
       officeBySales: { __me: mainRow?.office_overrides ?? [] }, month, today,
+      salesNames: { __me: mainRow?.name ?? salesById.get(who)?.name ?? null },
       requiredDays: mainRow?.office_days_required ?? settings.office_days_required, streakWarn: settings.field_streak_warn,
     });
     return st;

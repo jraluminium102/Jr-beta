@@ -101,6 +101,7 @@ export default function CoverSheetEditorPage({ params }: { params: { jobId: stri
     const c = d.cover?.content;
     const loadedMode = d.cover?.mode ?? "short";
     const loadedContent: CoverContent = {
+      headerName: c?.headerName ?? "",
       floorNote: c?.floorNote ?? d.job?.floor_note ?? "",
       warnings: c?.warnings ?? [],
       left: c?.left ?? [],
@@ -305,10 +306,31 @@ export default function CoverSheetEditorPage({ params }: { params: { jobId: stri
       ) : (
         <>
           {/* ชื่อลูกค้า — ตัวใหญ่ กลางจอ (ให้เห็นชัดในหน้าแก้ไข ไม่ต้องกดพิมพ์) */}
-          <div className="text-center mb-4">
+          <div className="text-center mb-2">
             <span className="text-white/70 text-[15px]">ชื่อลูกค้า</span>{" "}
-            <span className="text-white text-2xl font-bold">{job?.customer_name || "—"}</span>
+            <span className="text-white text-2xl font-bold">{(content.headerName ?? "").trim() || job?.customer_name || "—"}</span>
             {job?.job_code && <span className="text-white/50 text-[13px] ml-2 tnum">({job.job_code})</span>}
+          </div>
+          {/* เลือก/แก้ชื่อหัวใบ (เจ้าของ 4 ธ.ค.69) — ชื่อลูกค้า (บุคคล) / นามออกบิล (บริษัท) / พิมพ์เอง · ไม่แตะชื่อในงานหรือเอกสาร */}
+          <div className="rounded-2xl bg-white border border-black/10 shadow-sm px-4 py-3 mb-4 flex items-center gap-2 flex-wrap">
+            <span className="text-[13px] font-semibold text-gray-700 shrink-0">ชื่อบนใบปะหน้า:</span>
+            {(data?.data?.name_options ?? [{ name: job?.customer_name ?? "", label: "ชื่อลูกค้า (บุคคลธรรมดา)" }]).filter((o) => o.name).map((o) => {
+              const cur = (content.headerName ?? "").trim() || (job?.customer_name ?? "");
+              const on = cur === o.name;
+              return (
+                <button key={o.name} type="button"
+                  onClick={() => setContent((c) => ({ ...c, headerName: o.name === (job?.customer_name ?? "").replace(/\s+/g, " ").trim() ? "" : o.name }))}
+                  title={o.label}
+                  className={`rounded-lg border px-3 py-1.5 text-[13px] text-left disabled:opacity-60 ${on ? "bg-sky-50 border-sky-500 text-sky-900 font-semibold" : "bg-white border-gray-300 text-gray-700 hover:border-gray-400"}`}>
+                  {on ? "● " : ""}{o.name} <span className="text-[11px] font-normal text-gray-500">· {o.label}</span>
+                </button>
+              );
+            })}
+            <input value={content.headerName ?? ""} maxLength={200}
+              onChange={(e) => setContent((c) => ({ ...c, headerName: e.target.value }))}
+              placeholder="หรือพิมพ์ชื่อเอง (ว่าง = ชื่อลูกค้า)" aria-label="พิมพ์ชื่อบนใบปะหน้าเอง"
+              className="flex-1 min-w-[220px] rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-[14px] text-gray-900 outline-none focus:border-sky-500" />
+            <span className="w-full text-[11.5px] text-gray-500">เปลี่ยนแค่ชื่อที่พิมพ์บนใบปะหน้า — ชื่อลูกค้าในงานและเอกสารบิลไม่เปลี่ยน · กดบันทึกก่อนพิมพ์</span>
           </div>
 
           {/* แถบข้อมูลงาน (การ์ดขาว อ่านง่าย) */}

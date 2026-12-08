@@ -4,8 +4,8 @@ import { HttpError } from "@/lib/bff/context";
 import { dbError } from "@/lib/bff/db-error";
 import { detectTeam, estimateMinutes, haversineKm } from "@/lib/queue";
 import { geocodeAddress, resolveMapLink } from "@/lib/queue-geo";
-import { fieldDayMap, fieldStreakEnding, isFieldTracked, officeDateSet, type FieldOffice } from "@/lib/field-stats";
-import { drivingMinutes } from "@/lib/ors";
+import { fieldDayMap, fieldStreakEnding, isFieldTracked, officeDays, type FieldOffice } from "@/lib/field-stats";
+import { drivingMinutes, orsLastError } from "@/lib/ors";
 import { queueOfSales } from "@/lib/photo-queue";
 
 type Sb = { from: (t: string) => any };
@@ -31,6 +31,11 @@ const CITY_CENTER = { lat: 13.7466, lng: 100.5347 };
 const SUBURB_KM = 15;
 const SUBURB_TRAFFIC = 1.2;
 const DOW_TH = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัส", "ศุกร์", "เสาร์"];
+const MON_TH = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+const dayTh = (dateStr: string, dow: number) => `${DOW_TH[dow]} ${Number(dateStr.slice(8, 10))} ${MON_TH[Number(dateStr.slice(5, 7)) - 1] ?? ""}`;
+// วันที่เร็วกว่าวันที่เสนอ บอกเหตุผลที่ลงไม่ได้ ไม่เกินกี่วัน (เจ้าของ 7 ธ.ค.69 "ทำไมข้ามวันนี้ไป")
+const SKIP_MAX_DAYS = 8;
+const halfTh = (t: string) => (t === "14:00" ? "บ่าย" : "เช้า");
 const iso = (d: Date) =>
   `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
 
@@ -65,6 +70,9 @@ export type SuggestResult = {
   reason: string;
   day_plan: DayPlanItem[];   // คิวเดิมของเซลล์วันนั้น (เรียงตามเวลา)
   day_notes: string[];       // ช่องที่ถูกกันไว้วันนั้น เช่น "เช้า: วันออฟฟิศ"
+  /** วันที่เร็วกว่าวันที่เสนอ + เหตุผลที่ลงไม่ได้ ทีละวัน — เจ้าของ 7 ธ.ค.69 "พุธ 9 ธ.ค. ไล้ยังไม่มีคิวเลย ทำไมข้ามวันนี้ไป"
+   *  (บอกอย่างเดียว ไม่เปลี่ยนวันที่เสนอ) */
+  skipped: string[];
 };
 
 export async function computeSuggestion(sb: Sb, params: SuggestParams): Promise<SuggestResult> {
@@ -185,7 +193,7 @@ export async function computeSuggestion(sb: Sb, params: SuggestParams): Promise<
   const { data: availRaw } = await sb
     .from("sales_availability")
     .select("sales_id,date,kind,half")
-    .gte("date", today);
+    .gte("date", new Date(new Date(today + "T00:00:00Z").getTime() - 21 * 86400000).toISOString().slice(0, 10)); // ย้อน 3 สัปดาห์ ไว้ดูวันอยู่ออฟฟิศ/ลาที่ผ่านมา (นับสายออกติดกัน)
   const avail = (availRaw ?? []) as {
     sales_id: string;
     date: string;
@@ -202,13 +210,25 @@ export async function computeSuggestion(sb: Sb, params: SuggestParams): Promise<
   const streakWarnAt = Math.max(1, Number((settingsRaw as { field_streak_warn?: number | null } | null)?.field_streak_warn ?? 6) || 6);
   const fieldDaysBySales = new Map<string, ReturnType<typeof fieldDayMap>>();
   //   วันลงออฟฟิศ (แม้ครึ่งวัน) = ตัดสาย (เจ้าของ 19 พ.ย.69) — ใช้กติกาเดียวกับการ์ดเซลล์เดือนนี้
-  const streakBefore = (salesId: string, dateStr: string, office?: unknown) => {
+  //   7 ธ.ค.69: วันอยู่ออฟฟิศที่ผ่านมาแล้ว ระบบดูจากคิวเอง (ครึ่งวันที่ไม่มีคิวนอกออฟฟิศ) · ล่วงหน้าใช้ที่ตั้งไว้ — officeDays()
+  const officeSetBySales = new Map<string, Set<string>>();
+  const streakBefore = (salesId: string, dateStr: string, office?: unknown, salesName?: string | null) => {
     let m = fieldDaysBySales.get(salesId); if (!m) { m = fieldDayMap(entries, salesId); fieldDaysBySales.set(salesId, m); }
+    let os = officeSetBySales.get(salesId);
+    if (!os) {
+      const day = (n: number) => new Date(new Date(today + "T00:00:00Z").getTime() + n * 86400000).toISOString().slice(0, 10);
+      os = new Set(officeDays({
+        entries, salesId, salesName, avail, office: Array.isArray(office) ? (office as FieldOffice[]) : [],
+        from: day(-21), to: day(80), today,
+      }).map((o) => o.date));
+      officeSetBySales.set(salesId, os);
+    }
     const prev = new Date(new Date(dateStr + "T00:00:00Z").getTime() - 86400000).toISOString().slice(0, 10);
-    return fieldStreakEnding(m, prev, officeDateSet(Array.isArray(office) ? (office as FieldOffice[]) : []));
+    return fieldStreakEnding(m, prev, os);
   };
 
   const driveCache = new Map<string, number | null>();
+  let orsDown = "";   // ตัวหาเวลาขับรถจริงไม่ตอบ → บอกเจ้าของในกล่องเสนอ (ไม่พังเงียบ)
   const hasNewCoords = body.lat != null && body.lng != null;
 
   // พิกัดของคิวเดิม — ไม่มี (ลงแต่ที่อยู่ ไม่ได้ปักหมุด) → หาพิกัดประมาณจากที่อยู่ให้
@@ -230,8 +250,24 @@ export async function computeSuggestion(sb: Sb, params: SuggestParams): Promise<
   // ผู้สมัคร: วันว่างเร็วสุด (ตัวแรก) + วันที่จับคู่กับคิวใกล้กันได้ภายในช่วงมองต่อ
   type Cand = { res: SuggestResult; paired: boolean; dow: number; pairNote: string };
   const cands: Cand[] = [];
-  const misses = new Map<string, { km: number; text: string }>(); // คิวที่เกือบจับคู่ได้ (key = id คิวเดิม)
+  const misses = new Map<string, { km: number; date: string; text: string }>(); // คิวที่เกือบจับคู่ได้ (key = id คิวเดิม)
   let firstMs: number | null = null;
+  // เหตุผลที่แต่ละวัน/แต่ละเซลล์ลงไม่ได้ — จดเฉพาะก่อนเจอวันว่างเร็วสุด
+  const skips: { date: string; dow: number; sales: string; why: string }[] = [];
+  const skippedBefore = (beforeDate: string) => {
+    const byDay = new Map<string, { dow: number; parts: string[] }>();
+    for (const k of skips) {
+      if (k.date >= beforeDate) continue;
+      let g = byDay.get(k.date);
+      if (!g) { g = { dow: k.dow, parts: [] }; byDay.set(k.date, g); }
+      g.parts.push(`${k.sales}: ${k.why}`);
+    }
+    const days = [...byDay.keys()].sort();
+    const shown = days.slice(0, SKIP_MAX_DAYS);
+    const lines = shown.map((d) => `${dayTh(d, byDay.get(d)!.dow)} — ${byDay.get(d)!.parts.join(" / ")}`);
+    if (days.length > shown.length) lines.push(`… และอีก ${days.length - shown.length} วันถัดจากนั้นก็ลงไม่ได้เช่นกัน`);
+    return { lines, days: new Set(shown) };
+  };
 
   outer:
   for (let d = 1; d <= 70; d++) {
@@ -249,9 +285,13 @@ export async function computeSuggestion(sb: Sb, params: SuggestParams): Promise<
 
     for (const s of ordered) {
       const av = avail.filter((a) => a.sales_id === s.id && a.date === dateStr);
+      const skip = (why: string) => { if (firstMs == null) skips.push({ date: dateStr, dow, sales: String(s.name), why }); };
 
-      if (av.some((a) => a.kind === "LEAVE_FULL" || a.kind === "HOLIDAY" || a.kind === "WFH"))
+      const fullOff = av.find((a) => a.kind === "LEAVE_FULL" || a.kind === "HOLIDAY" || a.kind === "WFH");
+      if (fullOff) {
+        skip(fullOff.kind === "WFH" ? "WFH ทำงานที่บ้าน ไม่ออกหน้างาน" : fullOff.kind === "HOLIDAY" ? "วันหยุด" : "ลาทั้งวัน");
         continue;
+      }
 
       const blocked = new Set<string>();
       const half2slot = (h: unknown) => (h === "PM" ? "14:00" : "10:00");
@@ -271,13 +311,17 @@ export async function computeSuggestion(sb: Sb, params: SuggestParams): Promise<
       const dayNotes: string[] = [];
       if (blocked.has("10:00")) dayNotes.push(halfLeave?.half !== "PM" && halfLeave ? "เช้า: ลาครึ่งวัน" : "เช้า: วันออฟฟิศ");
       if (blocked.has("14:00")) dayNotes.push(halfLeave?.half === "PM" ? "บ่าย: ลาครึ่งวัน" : "บ่าย: วันออฟฟิศ");
-      if (isFieldTracked(s.name)) { const st = streakBefore(s.id, dateStr, s.office_overrides); if (st >= streakWarnAt) dayNotes.push(`⚠ ${s.name} ออกหน้างานติดกันมาแล้ว ${st} วันทำงาน (ถึงวันก่อนหน้า) — พิจารณาให้พักหรือลงออฟฟิศ`); }
+      const blockTxt = dayNotes.join(" · ");   // เฉพาะช่องที่ถูกกัน (ก่อนเติมคำเตือนออกหน้างานติดกัน)
+      if (isFieldTracked(s.name)) { const st = streakBefore(s.id, dateStr, s.office_overrides, s.name); if (st >= streakWarnAt) dayNotes.push(`⚠ ${s.name} ออกหน้างานติดกันมาแล้ว ${st} วันทำงาน (ถึงวันก่อนหน้า) — พิจารณาให้พักหรือลงออฟฟิศ`); }
       let slots = ["10:00", "14:00"].filter((t) => !blocked.has(t));
       if (body.job_size === "MULTI")
         slots = [...slots].sort((a, b) => (a === "14:00" ? -1 : 1) - (b === "14:00" ? -1 : 1));
       if (body.fixed_time && body.job_size !== "FULLDAY")
         slots = slots.filter((t) => t === body.fixed_time);
-      if (slots.length === 0) continue;
+      if (slots.length === 0) {
+        skip((blockTxt || "ไม่มีช่องให้ลง") + (body.fixed_time && body.job_size !== "FULLDAY" ? ` (เลือกเวลา ${body.fixed_time} ไว้)` : ""));
+        continue;
+      }
 
       //   คิวถ่ายผลงานที่เซลล์คนนี้ไปถ่าย (จับจากชื่อคนไปถ่าย) นับเป็นคิวของเซลล์ด้วย — กันเสนอทับ + ใช้จับคู่ระยะทาง (เจ้าของ 4 ธ.ค.69)
       const dayEntries = entries.filter((e) => e.queue_date === dateStr && queueOfSales(e, s.id, s.name));
@@ -303,14 +347,24 @@ export async function computeSuggestion(sb: Sb, params: SuggestParams): Promise<
             reason: `งานเต็มวัน → ${s.name} ว่างทั้งวัน ${DOW_TH[dow]} ${dateStr}`,
             day_plan: [],
             day_notes: geoNote ? [...dayNotes, geoNote] : dayNotes,
+            skipped: skippedBefore(dateStr).lines,
           };
         }
+        skip(usedSlots.size > 0 ? "งานเต็มวันต้องว่างทั้งวัน แต่วันนี้มีคิวแล้ว" : `งานเต็มวันต้องว่างทั้งวัน แต่${blockTxt || "ไม่ว่างทั้งวัน"}`);
         continue;
       }
 
       // R-2slot: slot ว่างแรก (ตามลำดับที่จัด — MULTI=บ่ายก่อน)
       const freeSlot = slots.find((t) => !usedSlots.has(t));
-      if (!freeSlot) continue;
+      if (!freeSlot) {
+        if (usedSlots.has("10:00") && usedSlots.has("14:00")) skip("คิวเต็มทั้งเช้าและบ่าย");
+        else {
+          const parts = ["10:00", "14:00"].map((t) =>
+            blocked.has(t) ? "" : usedSlots.has(t) ? `${halfTh(t)}มีคิวแล้ว` : slots.includes(t) ? "" : `${halfTh(t)}ว่าง แต่เลือกเวลา ${body.fixed_time} ไว้`);
+          skip([...parts, blockTxt].filter(Boolean).join(" · ") || "ไม่มีช่องว่าง");
+        }
+        continue;
+      }
 
       // R-45min + R-Km: ถ้ามีคิวอื่นในวันเดียวกันอยู่แล้ว → หน้างานใหม่ต้อง "ใกล้" ทุกคิวในวันนั้น
       //   ชั้น 1 ระยะเส้นตรง ≤ max_pair_km (ไม่ต้องพึ่ง ORS) · ชั้น 2 เวลาขับ ORS × traffic_factor ≤ max_pair_min
@@ -318,12 +372,14 @@ export async function computeSuggestion(sb: Sb, params: SuggestParams): Promise<
       let pairNote = "";
       const dist = new Map<string, { km: number | null; min: number | null }>();
       if (dayEntries.length > 0) {
-        if (!hasNewCoords) continue;
+        if (!hasNewCoords) { skip(`${halfTh(freeSlot)}ว่าง แต่วันนี้มีคิวอื่นอยู่แล้ว และงานใหม่ไม่มีพิกัด เลยเทียบระยะไม่ได้`); continue; }
         const b = { lat: body.lat as number, lng: body.lng as number };
         let ok = true;
+        let failWhy = "";
         for (const existing of dayEntries) {
+          const who = `คิว ${String(existing.queue_time ?? "").slice(0, 5)} ${existing.customer_name ?? ""}`.replace(/\s+/g, " ").trim();
           const co = await coordsOf(existing);
-          if (!co) { ok = false; break; }
+          if (!co) { failWhy = `${who} ไม่มีพิกัด เลยเทียบระยะไม่ได้`; ok = false; break; }
           const a = { lat: co.lat, lng: co.lng };
           const km = haversineKm(a, b);
           const approxTxt = co.approx ? " (พิกัดคิวเดิมประมาณจากที่อยู่)" : "";
@@ -332,6 +388,7 @@ export async function computeSuggestion(sb: Sb, params: SuggestParams): Promise<
             if (km > NEAR_MISS_KM) return;
             misses.set(existing.id, {
               km,
+              date: dateStr,
               text: `${DOW_TH[dow]} ${dateStr} ${s.name} มีคิว ${String(existing.queue_time ?? "").slice(0, 5)} ${existing.customer_name ?? ""} ห่าง ${km.toFixed(1)} กม.${min != null ? ` ขับ ~${Math.round(min)} นาที` : ""}${approxTxt} — ${why}`,
             });
           };
@@ -340,7 +397,7 @@ export async function computeSuggestion(sb: Sb, params: SuggestParams): Promise<
           //   maxPairKm–2× (8–16 กม.) = "ไกลแต่ถนนเร็ว" → ต้องขับถึงไวกว่า = 2/3 ของเกณฑ์ (30 นาที) และต้องมี ORS ยืนยัน (ไม่ใช้ประมาณการ)
           //   > 2× (16 กม.)          = ไม่จับคู่
           //   เคส 3 พ.ย. นนทบุรี→สาทร 11 กม. ORS 30 นาที ×1.5 = 45 > 30 → ยังไม่จับคู่ (ถูกต้องตามที่เจ้าของต้องการ)
-          if (km > maxPairKm * 2) { miss(null, `เส้นตรงเกิน ${maxPairKm * 2} กม. ไม่จับคู่`); ok = false; break; }
+          if (km > maxPairKm * 2) { miss(null, `เส้นตรงเกิน ${maxPairKm * 2} กม. ไม่จับคู่`); failWhy = `${who} อยู่ห่างงานใหม่ ${km.toFixed(1)} กม. (เกิน ${maxPairKm * 2} กม.)`; ok = false; break; }
           //   ชานเมืองทั้งคู่ (เจ้าของ 16 พ.ย.69 — บางบัวทอง ↔ ศาลากลาง บางกรวย เส้นตรง 14.8 กม. "ใกล้กันอยู่นะ"):
           //     ถนนวงแหวน/ชานเมืองรถไม่ติดแบบในเมือง → คูณรถติดเบากว่า (SUBURB_TRAFFIC) และช่วง 8–16 กม. ใช้เกณฑ์เวลาปกติ (45 นาที)
           //     ในเมือง (จุดใดจุดหนึ่งอยู่ในรัศมี SUBURB_KM จากใจกลาง) = กติกาเดิมทุกอย่าง
@@ -351,11 +408,11 @@ export async function computeSuggestion(sb: Sb, params: SuggestParams): Promise<
           const ck = `${a.lat},${a.lng}`;
           let orsMin: number | null;
           if (driveCache.has(ck)) orsMin = driveCache.get(ck) ?? null;
-          else { orsMin = await drivingMinutes(a, b); driveCache.set(ck, orsMin); }
+          else { orsMin = await drivingMinutes(a, b); driveCache.set(ck, orsMin); if (orsMin == null) orsDown = orsLastError() ?? "ไม่ตอบ"; }
           let travelMin: number;
           if (orsMin == null) {
             // ไกลเส้นตรง + ไม่มีเวลาขับจริงยืนยัน → ไม่เสี่ยงจับคู่
-            if (farButFast) { miss(null, "ไกลเส้นตรงและหาเวลาขับจริงไม่ได้ ไม่จับคู่"); ok = false; break; }
+            if (farButFast) { miss(null, "ไกลเส้นตรงและหาเวลาขับจริงไม่ได้ ไม่จับคู่"); failWhy = `${who} อยู่ห่างงานใหม่ ${km.toFixed(1)} กม. และหาเวลาขับจริงไม่ได้`; ok = false; break; }
             // ORS ใช้ไม่ได้ → ประมาณการแบบ "ระมัดระวัง" (เมืองรถติดช้ากว่า 40 km/h มาก)
             travelMin = estimateMinutes(a, b, { avgSpeedKmh: Math.min(avgSpeedKmh, 24), detourFactor: Math.max(detourFactor, 1.45) });
             console.warn("[queue/suggest] ORS ใช้ไม่ได้ — ใช้ประมาณการระยะแบบระมัดระวัง (กันจับคู่ไกล)");
@@ -363,10 +420,10 @@ export async function computeSuggestion(sb: Sb, params: SuggestParams): Promise<
             travelMin = orsMin * tf;   // ORS = เวลาถนนโล่ง → คูณรถติดก่อนเทียบเกณฑ์ (ชานเมืองคูณเบากว่า)
           }
           dist.set(existing.id, { km: Math.round(km * 10) / 10, min: Math.round(travelMin) });
-          if (travelMin > minCap) { miss(travelMin, `เกินเกณฑ์ ${minCap} นาที ไม่จับคู่`); ok = false; break; }
+          if (travelMin > minCap) { miss(travelMin, `เกินเกณฑ์ ${minCap} นาที ไม่จับคู่`); failWhy = `${who} อยู่ห่างงานใหม่ ${km.toFixed(1)} กม. ขับ ~${Math.round(travelMin)} นาที (เกิน ${minCap} นาที)`; ok = false; break; }
           pairNote = ` · คู่กับคิว ${String(existing.queue_time ?? "").slice(0, 5)} ${existing.customer_name ?? ""} ห่าง ${km.toFixed(1)} กม. ~${Math.round(travelMin)} นาที${farButFast ? (suburb ? " (ชานเมือง ถนนเร็ว)" : " (ไกลเส้นตรงแต่ถนนเร็ว)") : ""}${approxTxt}`;
         }
-        if (!ok) continue;
+        if (!ok) { skip(`${halfTh(freeSlot)}ว่าง แต่${failWhy} — ไกลเกินจะไปวันเดียวกัน`); continue; }
       }
 
       const paired = dayEntries.length > 0;
@@ -379,6 +436,7 @@ export async function computeSuggestion(sb: Sb, params: SuggestParams): Promise<
           reason: "",
           day_plan: toPlan(dayEntries, dist),
           day_notes: dayNotes,
+          skipped: [],
         },
         paired, dow, pairNote,
       });
@@ -404,11 +462,15 @@ export async function computeSuggestion(sb: Sb, params: SuggestParams): Promise<
       ? `${f.sales_name} ก็ว่างวันนี้ แต่เลือก ${p.sales_name} เพราะมีคิวใกล้กันอยู่แล้ว ไปทางเดียวกันได้`
       : `วันว่างเร็วสุดจริงคือ ${DOW_TH[first.dow]} ${f.queue_date} ${f.queue_time.slice(0, 5)} (${f.sales_name}) — ระบบเลือกวันนี้แทนเพราะมีคิวใกล้กัน เซลล์ไปทางเดียวกันได้ · ลูกค้ารีบ เปลี่ยนวันเองได้`);
   }
+  // วันที่เร็วกว่าวันว่างเร็วสุด ลงไม่ได้เพราะอะไร (วันว่างเร็วสุดเอง ถ้าไม่ได้เลือก มีบอกใน notes แล้ว)
+  const skippedInfo = skippedBefore(first.res.queue_date);
   if (!pick.paired) {
     // ไม่ได้จับคู่กับใคร → บอกคิวใกล้ ๆ ที่เกือบได้ (ไม่เกิน 2 คิว ใกล้สุดก่อน) พร้อมตัวเลข ให้เจ้าของตัดสินเองได้
-    [...misses.values()].sort((a, b) => a.km - b.km).slice(0, 2)
+    //   วันที่บอกเหตุผลไว้ในรายการ "วันที่เร็วกว่านี้" แล้ว ไม่ต้องบอกซ้ำ
+    [...misses.values()].filter((m) => !skippedInfo.days.has(m.date)).sort((a, b) => a.km - b.km).slice(0, 2)
       .forEach((m) => notes.push(`มีคิวใกล้ ๆ: ${m.text}`));
   }
   if (geoNote) notes.push(geoNote);
-  return { ...p, reason, day_notes: notes };
+  if (orsDown) notes.push(`⚠ ตัวหาเวลาขับรถจริงใช้ไม่ได้ตอนนี้ (${orsDown}) — นาทีที่เห็นเป็นค่าประมาณ และคิวที่ห่างกันเกิน ${maxPairKm} กม. จะไม่ถูกจับคู่ให้`);
+  return { ...p, reason, day_notes: notes, skipped: skippedInfo.lines };
 }

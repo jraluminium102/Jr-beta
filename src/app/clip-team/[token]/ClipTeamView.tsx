@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  CLIP_RULES, CLIP_EDITORS_DEFAULT, CLIP_STATUS_LABEL, CLIP_STATUS_CLS,
+  CLIP_RULES, CLIP_EDITORS_DEFAULT, CLIP_STATUS_LABEL, CLIP_STATUS_CLS, CLIP_REVIEWER, isReviewer,
   clipCode, dueInfo, thaiDay, clipSort, inEditorHands,
   type Clip, type DueTone,
 } from "@/lib/clips";
@@ -71,7 +71,7 @@ export default function ClipTeamView({ token }: { token: string }) {
       }
       const nc = j.data as TeamClip;
       setData((d) => d ? { ...d, clips: d.clips.map((x) => (x.id === nc.id ? nc : x)) } : d);
-      setToast({ text: action === "start" ? `${clipCode(c.clip_no)} เริ่มตัดแล้ว` : `${clipCode(c.clip_no)} ส่งตรวจแล้ว — รอเจ้าของตรวจ` });
+      setToast({ text: action === "start" ? `${clipCode(c.clip_no)} เริ่มตัดแล้ว` : `${clipCode(c.clip_no)} ส่งตรวจแล้ว — รอ${CLIP_REVIEWER}ตรวจ` });
       return true;
     } catch (e) {
       setToast({ text: e instanceof Error ? e.message : "บันทึกไม่สำเร็จ", bad: true });
@@ -80,13 +80,12 @@ export default function ClipTeamView({ token }: { token: string }) {
   }
 
   const today = data?.today ?? "";
-  const names = useMemo(() => Array.from(new Set([...CLIP_EDITORS_DEFAULT, ...(data?.clips ?? []).map((c) => (c.editor ?? "").trim()).filter(Boolean)])), [data]);
+  const names = useMemo(() => Array.from(new Set([...CLIP_EDITORS_DEFAULT, ...(data?.clips ?? []).map((c) => (c.editor ?? "").trim()).filter(Boolean)])).filter((n) => !isReviewer(n)), [data]);
   const sorted = useMemo(() => (data && today ? [...data.clips].sort(clipSort(today) as (a: TeamClip, b: TeamClip) => number) : []), [data, today]);
   const mineOrAll = (c: TeamClip) => showAll || !name || (c.editor ?? "").trim() === name;
   const todo = sorted.filter((c) => inEditorHands(c.status) && mineOrAll(c) && (c.editor ?? "").trim());
   const unassigned = sorted.filter((c) => inEditorHands(c.status) && !(c.editor ?? "").trim());
   const waiting = sorted.filter((c) => c.status === "review" && mineOrAll(c));
-  const done = sorted.filter((c) => ["approved", "scheduled", "posted"].includes(c.status) && mineOrAll(c));
 
   return (
     <div className="min-h-screen bg-[#F1F5F9] text-slate-900">
@@ -125,14 +124,10 @@ export default function ClipTeamView({ token }: { token: string }) {
                 {unassigned.map((c) => <TeamCard key={c.id} c={c} today={today} onAct={act} />)}
               </Group>
             )}
-            <Group title="ส่งแล้ว รอเจ้าของตรวจ" count={waiting.length} empty="—">
+            <Group title={`ส่งแล้ว รอ${CLIP_REVIEWER}ตรวจ`} count={waiting.length} empty="—">
               {waiting.map((c) => <TeamCard key={c.id} c={c} today={today} onAct={act} />)}
             </Group>
-            {done.length > 0 && (
-              <Group title="ผ่านแล้ว / โพสต์แล้ว (7 วันล่าสุด)" count={done.length}>
-                {done.map((c) => <TeamCard key={c.id} c={c} today={today} onAct={act} />)}
-              </Group>
-            )}
+            <p className="text-sm text-slate-600">คลิปที่ผ่านแล้วจะหายจากหน้านี้ — {CLIP_REVIEWER}เอาไปลงโพสต์ต่อ</p>
           </>
         )}
 

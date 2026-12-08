@@ -11,7 +11,7 @@ type Sb = { from: (t: string) => any };
 
 /**
  * แก้สมุดบัญชี (ยอดมัดจำ) ในหน้าสถิติด้วยมือ (เจ้าของ 24 พ.ย.69) — เก็บใน app_config.stats_ledger_adjust
- *   PATCH  { job_id, net?, deposit?, onsite?, excluded? }  แก้ค่าของงานในระบบ (null = กลับไปใช้ค่าที่ระบบคิด)
+ *   PATCH  { job_id, net?, deposit?, onsite?, excluded?, sales?, fee? }  แก้ค่าของงานในระบบ (null = กลับไปใช้ค่าที่ระบบคิด)
  *   POST   { ...รายการใหม่ }                                เพิ่มรายการที่ไม่มีในระบบ
  *   PUT    { id, ...ช่องที่แก้ }                             แก้รายการที่เพิ่มเอง
  *   DELETE ?id=                                            ลบรายการที่เพิ่มเอง
@@ -26,6 +26,8 @@ const jobPatch = z.object({
   deposit: money.nullable().optional(),
   onsite: z.boolean().nullable().optional(),
   excluded: z.boolean().optional(),
+  sales: z.string().trim().max(80).nullable().optional(),   // "" / null = กลับไปใช้ชื่อตามระบบ
+  fee: money.nullable().optional(),
 });
 const manualFields = {
   customer_name: z.string().trim().min(1, "กรอกชื่อลูกค้า").max(200),

@@ -8,7 +8,7 @@ import DateField from "@/components/ui/DateField";
 // pure JS generator (ไม่มี type) — ใช้ร่วมกับ scripts/verify-floor-queue.mjs (golden test)
 import { buildLineExport } from "@/lib/floor-queue/line-export.mjs";
 // ช่วงวันทำงาน (วันเริ่ม → วันเสร็จงาน · 0176)
-import { rangeDays, rangeEnd, isMultiDay, dayShort } from "@/lib/floor-queue/range.mjs";
+import { rangeDays, rangeEnd, isMultiDay, dayShort, rangeLabel } from "@/lib/floor-queue/range.mjs";
 import { useFitScale } from "@/components/FitScale";
 import type {
   FloorQueueEntry, FloorQueueStatus, FloorQueueBucket, FloorQueueKind,
@@ -199,12 +199,12 @@ export default function FloorQueuePage() {
   const afterJr = useMemo(() => entries.filter((e) => e.bucket === "after_jr" && matchQ(e)), [entries, q]);
   const depositWait = useMemo(() => entries.filter((e) => e.bucket === "deposit_wait" && matchQ(e)), [entries, q]);
 
-  // คิวที่ทำหลายวัน (มีวันเสร็จงาน) → ขึ้นชื่อซ้ำทุกวันในช่วง (เจ้าของ 1 ธ.ค.69 "ใส่ชื่อซ้ำ ๆ ลงปฏิทินตามวันเลย มันดูง่าย")
-  //   idx 0 = วันเริ่ม (แถวจริง กดแก้ได้) · idx > 0 = วันต่อเนื่อง (แถวบาง กดแล้วเลื่อนไปแถวจริง)
-  const dayItems = useMemo(() => scheduled.flatMap((e) => {
-    const days = rangeDays(e) as string[];
-    return days.map((day, idx) => ({ entry: e, day, idx, total: days.length }));
-  }), [scheduled]);
+  // หน้ารายการคิว: ขึ้นครั้งเดียวที่วันเริ่ม แล้วบอกช่วง "4 - 10 ธ.ค." ในแถว
+  //   (เจ้าของ 4 ธ.ค.69 "หน้ารายการคิว ไม่อยากให้ขึ้นซ้ำๆแบบปฏิทิน เอาเปนแค่วันแรกที่ลง แล้วเขียนบอกเอา วันไหนถึงวันไหน")
+  //   ชื่อซ้ำทุกวันยังมีที่หน้าปฏิทินนัด (/schedule-calendar) ตามเดิม
+  const dayItems = useMemo(() => scheduled.map((e) => (
+    { entry: e, day: e.scheduled_date as string, idx: 0, total: (rangeDays(e) as string[]).length }
+  )), [scheduled]);
 
   const monthGroups = useMemo(() => {
     const byMonth = new Map<string, DayItem[]>();
@@ -326,10 +326,8 @@ export default function FloorQueuePage() {
                           <span className="text-[14px] font-semibold text-slate-900">{thaiDateFull(d)}</span>
                         </div>
                         <div className="space-y-1.5">
-                          {dayList.map((it) => it.idx === 0 ? (
+                          {dayList.map((it) => (
                             <ScheduledRow key={it.entry.id} entry={it.entry} canWrite={canWrite} onPatch={patch} onDelete={remove} highlight={it.entry.id === justAddedId} />
-                          ) : (
-                            <ContinueRow key={`${it.entry.id}-${it.day}`} item={it} onJump={() => setJustAddedId(it.entry.id)} />
                           ))}
                         </div>
                       </div>
@@ -417,7 +415,7 @@ function ScheduledRow({ entry, canWrite, onPatch, onDelete, highlight }: {
         </span>
         {multi && (
           <span className="shrink-0 text-[12px] font-medium px-1.5 py-0.5 rounded-md bg-[#E6EEF5] border border-[#C9D8E6] text-[#1F4E78] whitespace-nowrap">
-            ถึง {dayShort(endIso)} · {(rangeDays(e) as string[]).length} วัน
+            ทำ {rangeLabel(e) as string} · {(rangeDays(e) as string[]).length} วัน
           </span>
         )}
         {statusLabel && (
@@ -456,7 +454,7 @@ function ScheduledRow({ entry, canWrite, onPatch, onDelete, highlight }: {
             </div>
           </div>
           <p className="text-[12.5px] text-slate-600 -mt-0.5">
-            {multi ? `ทำ ${(rangeDays(e) as string[]).length} วัน — ชื่อจะขึ้นซ้ำทุกวันจนถึง ${dayShort(endIso)} · เลื่อนวันเริ่ม วันเสร็จงานเลื่อนตามให้` : "ทำวันเดียว — ถ้าทำหลายวัน ใส่วันเสร็จงานในช่อง “ถึงวันที่”"}
+            {multi ? `ทำ ${(rangeDays(e) as string[]).length} วัน ถึง ${dayShort(endIso)} — หน้านี้ขึ้นแค่วันเริ่ม · หน้าปฏิทินนัดขึ้นชื่อทุกวัน · เลื่อนวันเริ่ม วันเสร็จงานเลื่อนตามให้` : "ทำวันเดียว — ถ้าทำหลายวัน ใส่วันเสร็จงานในช่อง “ถึงวันที่”"}
           </p>
           <div className="grid grid-cols-2 gap-2 items-center">
             <div className="relative">
@@ -491,28 +489,6 @@ function ScheduledRow({ entry, canWrite, onPatch, onDelete, highlight }: {
         </div>
       )}
     </div>
-  );
-}
-
-// ── แถว "ทำต่อเนื่อง" ของคิวที่ทำหลายวัน — ขึ้นชื่อซ้ำในวันที่ 2, 3, … ของช่วง ──────
-//   แถวบาง ไม่มีช่องแก้ (แก้ที่แถวของวันเริ่มที่เดียว กันแก้ 2 ที่แล้วไม่ตรงกัน) · กดแล้วเลื่อนไปแถวจริง
-
-function ContinueRow({ item, onJump }: { item: DayItem; onJump: () => void }) {
-  const e = item.entry;
-  const last = item.idx === item.total - 1;
-  return (
-    <button type="button" onClick={onJump} title="กดเพื่อไปที่วันเริ่มงานของคิวนี้ (แก้ไขได้ที่นั่น)"
-      className="focusable w-full flex items-center gap-2.5 px-3 py-2 min-h-[40px] text-left rounded-xl border border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 transition-colors">
-      <span className="text-[15px] shrink-0" aria-hidden="true">{kindEmoji(e.kind)}</span>
-      <span className="tabular-nums text-[13.5px] text-slate-600 shrink-0 w-11">{(e.start_time || "").slice(0, 5) || "--:--"}</span>
-      <span className="flex-1 min-w-0 truncate">
-        <span className="text-slate-900 font-semibold text-[15px]">{e.customer_name || "(ไม่มีชื่อ)"}</span>
-        {e.work_desc && <span className="text-slate-700 text-[14px]"> · {e.work_desc}</span>}
-      </span>
-      <span className={`shrink-0 text-[12px] font-medium px-1.5 py-0.5 rounded-md border whitespace-nowrap ${last ? "bg-emerald-100 border-emerald-300 text-emerald-900" : "bg-white border-slate-300 text-slate-700"}`}>
-        {last ? "วันเสร็จงาน" : "ทำต่อ"} · วันที่ {item.idx + 1}/{item.total}
-      </span>
-    </button>
   );
 }
 

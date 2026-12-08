@@ -19,6 +19,8 @@ export type LedgerJobAdj = {
   deposit?: number;    // ยอดมัดจำ (ก่อน VAT แบบที่บัญชีจด)
   onsite?: boolean;    // มัดจำหน้างาน ใช่/ไม่ใช่
   excluded?: boolean;  // เอาออกจากยอดมัดจำ/ยอดขาย
+  sales?: string;      // ชื่อคนประเมิน/เซลล์ (เจ้าของ 4 ธ.ค.69 "ขอแก้ไขชื่อคนประเมินได้")
+  fee?: number;        // ค่าประเมิน/3D (เจ้าของ 4 ธ.ค.69 "แก้ไขยอดค่าประเมินได้")
   at?: string; by?: string;
 };
 /** รายการที่เพิ่มเอง (งานที่ไม่มีในระบบ) */
@@ -58,6 +60,8 @@ export function parseLedgerAdjust(raw: unknown): LedgerAdjust {
       const dep = money(a.deposit); if (dep !== undefined) adj.deposit = dep;
       if (typeof a.onsite === "boolean") adj.onsite = a.onsite;
       if (a.excluded === true) adj.excluded = true;
+      const sales = str(a.sales, 80); if (sales) adj.sales = sales;
+      const fee = money(a.fee); if (fee !== undefined) adj.fee = fee;
       if (!Object.keys(adj).length) continue;
       if (typeof a.at === "string") adj.at = a.at;
       if (typeof a.by === "string") adj.by = a.by;
@@ -98,12 +102,14 @@ export async function saveLedgerAdjust(sb: Sb, adj: LedgerAdjust): Promise<void>
 }
 
 /** รวมค่าที่ส่งมาเข้ากับของเดิมของงานหนึ่ง: undefined = ไม่แตะ · null/false(excluded) = ลบ key (กลับไปใช้ค่าระบบ) */
-export function mergeJobAdj(cur: LedgerJobAdj | undefined, patch: { net?: number | null; deposit?: number | null; onsite?: boolean | null; excluded?: boolean }): LedgerJobAdj | null {
+export function mergeJobAdj(cur: LedgerJobAdj | undefined, patch: { net?: number | null; deposit?: number | null; onsite?: boolean | null; excluded?: boolean; sales?: string | null; fee?: number | null }): LedgerJobAdj | null {
   const next: LedgerJobAdj = { ...(cur ?? {}) };
   if (patch.net !== undefined) { if (patch.net === null) delete next.net; else next.net = patch.net; }
   if (patch.deposit !== undefined) { if (patch.deposit === null) delete next.deposit; else next.deposit = patch.deposit; }
   if (patch.onsite !== undefined) { if (patch.onsite === null) delete next.onsite; else next.onsite = patch.onsite; }
   if (patch.excluded !== undefined) { if (patch.excluded) next.excluded = true; else delete next.excluded; }
-  const has = next.net !== undefined || next.deposit !== undefined || next.onsite !== undefined || next.excluded === true;
+  if (patch.sales !== undefined) { const v = String(patch.sales ?? "").trim(); if (!v) delete next.sales; else next.sales = v.slice(0, 80); }
+  if (patch.fee !== undefined) { if (patch.fee === null) delete next.fee; else next.fee = patch.fee; }
+  const has = next.net !== undefined || next.deposit !== undefined || next.onsite !== undefined || next.excluded === true || next.sales !== undefined || next.fee !== undefined;
   return has ? next : null;
 }

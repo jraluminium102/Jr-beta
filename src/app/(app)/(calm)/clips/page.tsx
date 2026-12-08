@@ -9,13 +9,14 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Link2, ExternalLink, X, AlertTriangle, Clock, CheckCircle2, ChevronDown, Trash2 } from "lucide-react";
+import { Plus, Link2, ExternalLink, X, AlertTriangle, Clock, CheckCircle2, ChevronDown, Trash2, Copy, PencilLine } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import DateField from "@/components/ui/DateField";
 import {
   CLIP_STATUS_LABEL, CLIP_STATUS_CLS, CLIP_RULES, ACTION_LABEL, MAX_REVISE_ROUNDS, REVISE_WORKDAYS,
   clipCode, dueInfo, postRisk, waitingReviewDays, editorLoads, editorNames, postPlan, clipSort,
   addWorkdays, addDays, thaiToday, thaiDay, newClipDefaults, isSunday,
+  CLIP_REVIEWER, REVIEW_SLOW_DAYS, reviewerDesk, reviseMessage, type ReviewerDesk,
   type Clip, type ClipStatus, type ClipAction, type DueTone, type ClipEvent,
 } from "@/lib/clips";
 
@@ -37,17 +38,19 @@ const DUE_CLS: Record<DueTone, string> = {
 
 type ListData = { clips: Clip[]; today: string; needsMigration: boolean; dbMsg?: string };
 
-// คอลัมน์กระดาน (ผ่าน + ตั้งเวลาแล้ว รวมคอลัมน์เดียว)
+// คอลัมน์กระดาน = งานของคนตัดเท่านั้น · ผ่านแล้ว/ตั้งเวลา/โพสต์แล้ว ไม่ขึ้นกระดาน ไปอยู่แท็บ "งานของนาว" ที่เดียว (เจ้าของ 7 ธ.ค.69)
 const COLUMNS: { key: string; title: string; hint: string; statuses: ClipStatus[] }[] = [
   { key: "todo", title: "รอตัด", hint: "สั่งแล้ว ยังไม่เริ่ม", statuses: ["todo"] },
   { key: "editing", title: "กำลังตัด", hint: "อยู่ในมือคนตัด", statuses: ["editing"] },
-  { key: "review", title: "รอคุณตรวจ", hint: "คนตัดส่งมาแล้ว", statuses: ["review"] },
+  { key: "review", title: "รอตรวจ", hint: `${CLIP_REVIEWER}ตรวจ`, statuses: ["review"] },
   { key: "revise", title: "รอแก้", hint: "สั่งแก้แล้ว มีกำหนดส่ง", statuses: ["revise"] },
-  { key: "ready", title: "ผ่านแล้ว", hint: "รอตั้งเวลา / ตั้งเวลาแล้ว", statuses: ["approved", "scheduled"] },
 ];
 
 /** ลิงก์ที่กดเปิดได้ (กันค่าแปลก ๆ เช่น javascript:) */
 const safeHref = (u: string | null | undefined) => (u && /^https?:\/\//i.test(u.trim()) ? u.trim() : undefined);
+const TAB_KEYS = ["desk", "board", "post", "plan", "rules"] as const;
+type TabKey = (typeof TAB_KEYS)[number];
+const TAB_KEY = "clips.tab";
 const errMsg = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : "บันทึกไม่สำเร็จ");
 
 export default function ClipsPage() {
@@ -57,7 +60,16 @@ export default function ClipsPage() {
     queryFn: async () => (await api.get<ListData>("/clips")).data,
     refetchInterval: 60_000,
   });
-  const [tab, setTab] = useState<"board" | "post" | "plan" | "rules">("board");
+  // แท็บ "desk" = โต๊ะงานของนาว (ตรวจ · ส่งแก้ · ลงโพสต์) — เจ้าของ 7 ธ.ค.69 · จำแท็บล่าสุดไว้ในเครื่อง · เปิดตรงได้ด้วย /clips?tab=desk
+  const [tab, setTabRaw] = useState<TabKey>("board");
+  useEffect(() => {
+    try {
+      const fromUrl = new URLSearchParams(window.location.search).get("tab");
+      const saved = fromUrl || localStorage.getItem(TAB_KEY);
+      if (saved && (TAB_KEYS as readonly string[]).includes(saved)) setTabRaw(saved as TabKey);
+    } catch { /* ignore */ }
+  }, []);
+  const setTab = (t: TabKey) => { setTabRaw(t); try { localStorage.setItem(TAB_KEY, t); } catch { /* ignore */ } };
   const [who, setWho] = useState<string>("ทั้งหมด");
   const [openId, setOpenId] = useState<string | null>(null);
   const [reviseFor, setReviseFor] = useState<string | null>(null);   // เปิดหน้าต่างพร้อมฟอร์มสั่งแก้
@@ -79,7 +91,9 @@ export default function ClipsPage() {
   const shown = useMemo(() => clips.filter((c) =>
     who === "ทั้งหมด" ? true : who === "ยังไม่มีคนตัด" ? !(c.editor ?? "").trim() : (c.editor ?? "").trim() === who), [clips, who]);
   const sorted = useMemo(() => (today ? [...shown].sort(clipSort(today)) : shown), [shown, today]);
-  const reviewCount = clips.filter((c) => c.status === "review").length;
+  const desk = useMemo(() => reviewerDesk(clips, today), [clips, today]);
+  const passedCount = clips.filter((c) => c.status === "approved" || c.status === "scheduled").length;
+  const postedList = useMemo(() => clips.filter((c) => c.status === "posted").sort((a, b) => String(b.posted_at ?? "").localeCompare(String(a.posted_at ?? ""))), [clips]);
   const needSchedule = clips.filter((c) => c.status === "approved").length;   // ผ่านแล้วแต่ยังไม่ลงเวลาโพสต์
   const riskCount = today ? clips.filter((c) => postRisk(c, today).risk).length : 0;
   // นับจากทุกคลิป (รวมคลิปที่ยังไม่มีคนตัด — ไม่อยู่ในสรุปรายคน)
@@ -132,6 +146,16 @@ export default function ClipsPage() {
     }
   }
 
+  // ก๊อปข้อความส่งแก้ไปวางไลน์ให้คนตัด
+  async function copyRevise(c: Clip) {
+    try {
+      await navigator.clipboard.writeText(reviseMessage(c));
+      setToast({ text: `คัดลอกข้อความส่งแก้ ${clipCode(c.clip_no)} แล้ว — วางในไลน์ให้${c.editor || "คนตัด"}ได้เลย` });
+    } catch {
+      setToast({ text: "คัดลอกไม่สำเร็จ ลองใหม่", bad: true });
+    }
+  }
+
   async function copyTeamLink() {
     try {
       const r = await api.get<{ url: string }>("/clips/link");
@@ -159,7 +183,7 @@ export default function ClipsPage() {
       <div className="flex flex-wrap items-end gap-3 justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">ระบบตัดคลิป</h1>
-          <p className="text-sm text-slate-600">สั่งงาน · ตรวจ · สั่งแก้ มีกำหนดส่ง · แผนโพสต์ — คนตัดกดเริ่ม/ส่งตรวจผ่านลิงก์ทีมตัด</p>
+          <p className="text-sm text-slate-600">สั่งงาน · ตรวจ · สั่งแก้ มีกำหนดส่ง · แผนโพสต์ — คนตัดกดเริ่ม/ส่งตรวจผ่านลิงก์ทีมตัด · {CLIP_REVIEWER}ตรวจ ส่งแก้ และลงโพสต์</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button className={`${btnBase} ${btnPlain}`} onClick={copyTeamLink} disabled={q.data?.needsMigration}><Link2 size={16} />คัดลอกลิงก์ทีมตัด</button>
@@ -179,11 +203,27 @@ export default function ClipsPage() {
       {/* สรุป */}
       {!q.data?.needsMigration && (
         <div className="grid gap-3 grid-cols-2 lg:grid-cols-4 xl:grid-cols-5">
-          <button onClick={() => { setTab("board"); setWho("ทั้งหมด"); document.getElementById("col-review")?.scrollIntoView({ behavior: "smooth", block: "center" }); }}
-            className={`text-left rounded-2xl p-4 border shadow-sm ${reviewCount ? "bg-violet-50 border-violet-300" : "bg-white border-slate-200"}`}>
-            <div className="text-[13px] text-slate-700">รอคุณตรวจ</div>
-            <div className={`text-3xl font-bold tabular-nums ${reviewCount ? "text-violet-800" : "text-slate-400"}`}>{reviewCount}</div>
-            <div className="text-xs text-slate-600">{reviewCount ? "กดเพื่อไปที่คอลัมน์" : "ไม่มีค้าง"}</div>
+          {/* นาว = คนตรวจ · ส่งแก้ · ลงโพสต์ (ไม่ใช่คนตัด) → การ์ดงานของนาว กดเข้าโต๊ะงาน */}
+          <button onClick={() => setTab("desk")}
+            className={`col-span-2 text-left rounded-2xl p-4 border shadow-sm ${tab === "desk" ? "border-[#1F4E78] ring-2 ring-[#1F4E78]/25" : desk.counts.urgent ? "border-rose-300" : "border-slate-200"} ${desk.counts.waiting ? "bg-violet-50" : "bg-white"}`}>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+              <div className="text-[13px] text-slate-700"><b className="text-slate-900 text-sm">{CLIP_REVIEWER}</b> · ตรวจ · ส่งแก้ · ลงโพสต์</div>
+              <span className="text-xs font-semibold text-[#1F4E78]">เปิดงานของ{CLIP_REVIEWER} →</span>
+            </div>
+            <div className="grid grid-cols-4 gap-2 mt-2">
+              {([
+                ["รอตรวจ", desk.counts.review, desk.counts.reviewSlow ? `ค้างเกิน ${REVIEW_SLOW_DAYS} วัน ${desk.counts.reviewSlow}` : ""],
+                ["รอคนตัดแก้", desk.counts.revise, desk.counts.reviseLate ? `เลยกำหนด ${desk.counts.reviseLate}` : ""],
+                ["รอลงเวลาโพสต์", desk.counts.toSchedule, desk.counts.scheduleDue ? `ถึงวันแล้ว ${desk.counts.scheduleDue}` : ""],
+                ["รอขึ้นโพสต์", desk.counts.scheduled, desk.counts.postDue ? `ถึงวันแล้ว ${desk.counts.postDue}` : ""],
+              ] as const).map(([label, n, bad]) => (
+                <div key={label} className="min-w-0">
+                  <div className={`text-2xl font-bold tabular-nums leading-tight ${n ? "text-slate-900" : "text-slate-400"}`}>{n}</div>
+                  <div className="text-xs text-slate-700 leading-tight">{label}</div>
+                  {bad && <div className="text-[11px] font-semibold text-rose-700 leading-tight mt-0.5">{bad}</div>}
+                </div>
+              ))}
+            </div>
           </button>
           <div className={`rounded-2xl p-4 border shadow-sm ${lateCount ? "bg-rose-50 border-rose-300" : "bg-white border-slate-200"}`}>
             <div className="text-[13px] text-slate-700">เลยกำหนดส่ง</div>
@@ -209,7 +249,7 @@ export default function ClipsPage() {
       {!q.data?.needsMigration && (
         <div className="flex flex-wrap items-center gap-2 justify-between">
           <div className="inline-flex rounded-xl border border-slate-300 bg-white p-1" role="tablist">
-            {([["board", "กระดานงาน"], ["post", `เช็คลิสต์โพสต์${needSchedule ? ` (${needSchedule})` : ""}`], ["plan", "แผนโพสต์ 14 วัน"], ["rules", "กติกา"]] as const).map(([k, t]) => (
+            {([["desk", `งานของ${CLIP_REVIEWER}${desk.counts.waiting ? ` (${desk.counts.waiting})` : ""}`], ["board", "กระดานงาน"], ["post", `เช็คลิสต์โพสต์${needSchedule ? ` (${needSchedule})` : ""}`], ["plan", "แผนโพสต์ 14 วัน"], ["rules", "กติกา"]] as const).map(([k, t]) => (
               <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
                 className={`px-3 py-1.5 rounded-lg text-sm font-semibold ${tab === k ? "bg-[#1F4E78] text-white" : "text-slate-700 hover:bg-slate-100"}`}>{t}</button>
             ))}
@@ -227,16 +267,14 @@ export default function ClipsPage() {
 
       {!q.data?.needsMigration && tab === "board" && (
         <>
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5 items-start">
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4 items-start">
             {COLUMNS.map((col) => {
               const items = sorted.filter((c) => col.statuses.includes(c.status));
               return (
                 <section key={col.key} id={`col-${col.key}`} className="rounded-2xl bg-slate-200/60 border border-slate-300/70 p-2.5">
                   <header className="flex items-baseline justify-between px-1 pb-2">
                     <h2 className="font-bold text-slate-900">{col.title} <span className="text-slate-500 font-semibold tabular-nums">{items.length}</span></h2>
-                    {col.key === "ready"
-                      ? <button onClick={() => setTab("post")} className="text-[11px] font-semibold text-[#1F4E78] hover:underline">เช็คลิสต์โพสต์ →</button>
-                      : <span className="text-[11px] text-slate-600">{col.hint}</span>}
+                    <span className="text-[11px] text-slate-600">{col.hint}</span>
                   </header>
                   <div className="space-y-2">
                     {items.length === 0 && <div className="text-sm text-slate-500 px-1 py-3 text-center">— ว่าง —</div>}
@@ -252,11 +290,17 @@ export default function ClipsPage() {
           <Collapsible title="พักไว้" count={sorted.filter((c) => c.status === "hold").length} open={showHold} setOpen={setShowHold}>
             {sorted.filter((c) => c.status === "hold").map((c) => <ClipCard key={c.id} c={c} today={today} onOpen={() => { setReviseFor(null); setOpenId(c.id); }} onSet={doSet} onRevise={() => openRevise(c.id)} />)}
           </Collapsible>
-          <Collapsible title="โพสต์แล้ว (45 วันล่าสุด)" count={sorted.filter((c) => c.status === "posted").length} open={showPosted} setOpen={setShowPosted}>
-            {sorted.filter((c) => c.status === "posted").sort((a, b) => String(b.posted_at ?? "").localeCompare(String(a.posted_at ?? "")))
-              .map((c) => <ClipCard key={c.id} c={c} today={today} onOpen={() => { setReviseFor(null); setOpenId(c.id); }} onSet={doSet} onRevise={() => openRevise(c.id)} />)}
-          </Collapsible>
+          {/* ผ่านแล้ว = จบงานคนตัด → ไม่ขึ้นกระดาน บอกไว้ว่าไปอยู่ไหน */}
+          <button onClick={() => setTab("desk")} className="w-full text-left rounded-2xl bg-white border border-slate-200 px-4 py-3 text-sm text-slate-700 hover:bg-slate-50">
+            คลิปที่ผ่านแล้ว <b className="tabular-nums text-slate-900">{passedCount}</b> คลิป ไม่ขึ้นกระดานนี้ (จบงานคนตัดแล้ว) — อยู่ที่ <span className="font-semibold text-[#1F4E78]">งานของ{CLIP_REVIEWER} →</span>
+          </button>
         </>
+      )}
+
+      {!q.data?.needsMigration && tab === "desk" && (
+        <ReviewerDeskView desk={desk} today={today} onSet={doSet} onSaveDate={saveDate} onCopy={copyRevise}
+          onOpen={(id) => { setReviseFor(null); setOpenId(id); }} onRevise={openRevise}
+          posted={postedList} showPosted={showPosted} setShowPosted={setShowPosted} />
       )}
 
       {!q.data?.needsMigration && tab === "post" && <PostChecklist clips={clips} today={today} onSet={doSet} onSaveDate={saveDate} onOpen={(id) => { setReviseFor(null); setOpenId(id); }} />}
@@ -271,7 +315,7 @@ export default function ClipsPage() {
             {CLIP_RULES.map((r) => <li key={r}>{r}</li>)}
           </ol>
           <h3 className="font-bold text-slate-900 mt-5 mb-1">ทางเดินของคลิป</h3>
-          <p className="text-[15px] text-slate-800">รอตัด → กำลังตัด → รอคุณตรวจ → (ผ่าน หรือ สั่งแก้ → รอแก้ → ส่งตรวจใหม่) → ตั้งเวลาโพสต์ → โพสต์แล้ว</p>
+          <p className="text-[15px] text-slate-800">รอตัด → กำลังตัด → รอตรวจ ({CLIP_REVIEWER}) → (ผ่าน หรือ สั่งแก้ → รอแก้ → ส่งตรวจใหม่) → ตั้งเวลาโพสต์ → โพสต์แล้ว</p>
         </div>
       )}
 
@@ -464,7 +508,8 @@ function PostRow({ c, today, onSet, onSaveDate, onOpen }: {
   const checked = c.status === "scheduled";
   const noDate = !c.post_date;
   const tone = !c.post_date ? "none" : c.post_date < today ? "past" : c.post_date === today ? "today" : "later";
-  const rowCls = !checked && (tone === "past" || tone === "today") ? "bg-rose-50/60" : "";
+  const duePost = checked && (tone === "past" || tone === "today");   // ลงเวลาไว้ ถึงวันแล้ว → รอกด "โพสต์แล้ว"
+  const rowCls = !checked && (tone === "past" || tone === "today") ? "bg-rose-50/60" : duePost ? "bg-amber-50/70" : "";
   async function tick() {
     if (busy || noDate) return;
     setBusy(true);
@@ -499,15 +544,137 @@ function PostRow({ c, today, onSet, onSaveDate, onOpen }: {
         {c.editor && <span className="text-xs text-slate-600 ml-2">· {c.editor}</span>}
       </button>
       <div className="flex items-center gap-2">
-        <span className="text-xs text-slate-600">วันโพสต์</span>
+        <span className="text-xs text-slate-600 whitespace-nowrap shrink-0">วันโพสต์</span>
         <DateField value={date} onChange={changeDate} className={`${fieldCls} !w-40 !min-h-[36px] !py-1 ${noDate ? "!border-amber-400" : ""}`} aria-label={`วันโพสต์ ${clipCode(c.clip_no)}`} />
-        <span className={`text-xs w-20 ${tone === "past" && !checked ? "text-rose-700 font-semibold" : tone === "today" ? "text-orange-700 font-semibold" : "text-slate-600"}`}>
+        <span className={`text-xs whitespace-nowrap min-w-[5rem] ${tone === "past" && !checked ? "text-rose-700 font-semibold" : tone === "today" ? "text-orange-700 font-semibold" : "text-slate-600"}`}>
           {noDate ? "ใส่วันก่อนติ๊ก" : tone === "today" ? "วันนี้" : tone === "past" ? (checked ? thaiDay(c.post_date) : "เลยวันแล้ว") : thaiDay(c.post_date)}
         </span>
       </div>
       <div className="flex items-center gap-1.5">
         {safeHref(c.draft_link) && <a href={safeHref(c.draft_link)} target="_blank" rel="noopener noreferrer" className={`${btnBase} ${btnPlain} !px-2 !py-1 text-xs`}><ExternalLink size={14} />คลิป</a>}
-        {checked && <button disabled={busy} onClick={markPosted} className={`${btnBase} ${btnPlain} !px-2 !py-1 text-xs`}>โพสต์แล้ว</button>}
+        {checked && <button disabled={busy} onClick={markPosted} title={duePost ? "ถึงวันโพสต์แล้ว — เช็คว่าขึ้นจริง แล้วกดปุ่มนี้" : undefined}
+          className={`${btnBase} ${duePost ? btnPrimary : btnPlain} !px-2 !py-1 text-xs`}>{duePost ? "ขึ้นแล้ว กดโพสต์แล้ว" : "โพสต์แล้ว"}</button>}
+      </div>
+    </li>
+  );
+}
+
+// ── โต๊ะงานของนาว (เจ้าของ 7 ธ.ค.69 "นาวไม่ใช่คนตัดคลิป แต่เป็นคนลงโพสต์ คนตรวจ และส่งแก้ ออกแบบหน้านาวใหม่ให้ตรงงาน") ──
+//   ซ้าย = ตรวจคลิป + งานที่ส่งแก้ไปแล้ว (ตามงาน) · ขวา = ลงเวลาโพสต์ + รอขึ้นโพสต์ · ทุกอย่างกดจบในแถว
+function ReviewerDeskView({ desk, today, onSet, onSaveDate, onOpen, onRevise, onCopy, posted, showPosted, setShowPosted }: {
+  desk: ReviewerDesk<Clip>; today: string;
+  posted: Clip[]; showPosted: boolean; setShowPosted: (v: boolean) => void;
+  onSet: (c: Clip, to: ClipStatus) => Promise<boolean>;
+  onSaveDate: (c: Clip, date: string) => Promise<boolean>;
+  onOpen: (id: string) => void;
+  onRevise: (id: string) => void;
+  onCopy: (c: Clip) => void;
+}) {
+  const k = desk.counts;
+  const alerts: string[] = [];
+  if (k.reviewSlow) alerts.push(`รอตรวจค้างเกิน ${REVIEW_SLOW_DAYS} วัน ${k.reviewSlow} คลิป`);
+  if (k.reviseLate) alerts.push(`งานแก้เลยกำหนดส่ง ${k.reviseLate} คลิป`);
+  if (k.scheduleDue) alerts.push(`ถึงวันโพสต์แล้วแต่ยังไม่ลงเวลา ${k.scheduleDue} คลิป`);
+  if (k.postDue) alerts.push(`ถึงวันโพสต์แล้ว รอกด “โพสต์แล้ว” ${k.postDue} คลิป`);
+  return (
+    <div className="space-y-4">
+      <div className={`rounded-2xl border px-4 py-3 shadow-sm ${alerts.length ? "bg-rose-50 border-rose-300" : "bg-white border-slate-200"}`}>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h2 className="font-bold text-lg text-slate-900">งานของ{CLIP_REVIEWER}</h2>
+          <span className="text-sm text-slate-700">ตรวจคลิป → ส่งแก้ / ให้ผ่าน → ลงเวลาโพสต์ → กดโพสต์แล้ว</span>
+        </div>
+        {alerts.length > 0
+          ? <ul className="mt-1.5 flex flex-wrap gap-1.5">{alerts.map((a) => <li key={a} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-300 bg-white text-sm font-semibold text-rose-800"><AlertTriangle size={14} />{a}</li>)}</ul>
+          : <div className="mt-1 text-sm text-slate-600">{k.waiting ? `มีงานรอ ${k.waiting} คลิป · ไม่มีอะไรเลยกำหนด` : "ไม่มีงานค้าง"}</div>}
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-2 items-start">
+        <div className="space-y-4">
+          <PostGroup title="ตรวจคลิป" hint="เปิดดู แล้วกด ผ่าน หรือ สั่งแก้" empty="ไม่มีคลิปรอตรวจ">
+            {desk.review.map((c) => <ReviewRow key={c.id} c={c} today={today} onSet={onSet} onOpen={onOpen} onRevise={onRevise} />)}
+          </PostGroup>
+          <PostGroup title="ส่งแก้แล้ว รอคนตัดส่งกลับ" hint="ส่งกลับมาแล้วจะขึ้นไปอยู่ช่อง ตรวจคลิป เอง" empty="ไม่มีงานแก้ค้าง">
+            {desk.revise.map((c) => <ReviseRow key={c.id} c={c} today={today} onOpen={onOpen} onCopy={onCopy} />)}
+          </PostGroup>
+        </div>
+        <div className="space-y-4">
+          <PostGroup title="ลงเวลาโพสต์" hint="ใส่วันโพสต์ → ตั้งเวลาในเพจ → ติ๊ก" empty="ลงเวลาครบทุกคลิปแล้ว">
+            {desk.toSchedule.map((c) => <PostRow key={c.id} c={c} today={today} onSet={onSet} onSaveDate={onSaveDate} onOpen={onOpen} />)}
+          </PostGroup>
+          <PostGroup title="ลงเวลาแล้ว รอขึ้นโพสต์" hint="ถึงวันแล้วเช็คว่าขึ้นจริง แล้วกด “โพสต์แล้ว”" empty="—">
+            {desk.scheduled.map((c) => <PostRow key={c.id} c={c} today={today} onSet={onSet} onSaveDate={onSaveDate} onOpen={onOpen} />)}
+          </PostGroup>
+        </div>
+      </div>
+
+      <Collapsible title="โพสต์แล้ว (45 วันล่าสุด)" count={posted.length} open={showPosted} setOpen={setShowPosted}>
+        {posted.map((c) => (
+          <button key={c.id} onClick={() => onOpen(c.id)} className="text-left rounded-xl border border-slate-200 bg-white px-3 py-2 hover:bg-slate-50">
+            <div className="text-sm font-semibold text-slate-900 leading-snug"><span className="font-mono text-xs font-normal text-slate-500 mr-1">{clipCode(c.clip_no)}</span>{c.title}</div>
+            <div className="text-xs text-slate-600 mt-0.5">โพสต์ {thaiDay(c.post_date ?? (c.posted_at ? thaiToday(new Date(c.posted_at)) : null))}{c.editor ? ` · ตัดโดย ${c.editor}` : ""}</div>
+          </button>
+        ))}
+      </Collapsible>
+    </div>
+  );
+}
+
+function ReviewRow({ c, today, onSet, onOpen, onRevise }: {
+  c: Clip; today: string;
+  onSet: (c: Clip, to: ClipStatus) => Promise<boolean>;
+  onOpen: (id: string) => void;
+  onRevise: (id: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const wait = waitingReviewDays(c, today);
+  const slow = wait != null && wait >= REVIEW_SLOW_DAYS;
+  const risk = postRisk(c, today);
+  const href = safeHref(c.draft_link);
+  const pass = async () => { if (busy) return; setBusy(true); await onSet(c, "approved"); setBusy(false); };
+  return (
+    <li className={`px-4 py-3 space-y-2 ${slow || risk.risk ? "bg-rose-50/60" : ""}`}>
+      <button onClick={() => onOpen(c.id)} className="block w-full text-left hover:underline">
+        <span className="font-mono text-xs text-slate-500 mr-1">{clipCode(c.clip_no)}</span>
+        <span className="font-semibold text-slate-900">{c.title}</span>
+      </button>
+      <div className="flex flex-wrap gap-1 text-xs">
+        <span className={`px-1.5 py-0.5 rounded border ${c.editor ? "bg-sky-50 text-sky-900 border-sky-200" : "bg-white text-slate-500 border-dashed border-slate-300"}`}>{c.editor ? `ตัดโดย ${c.editor}` : "ยังไม่มีคนตัด"}</span>
+        {wait != null && <span className={`px-1.5 py-0.5 rounded border ${slow ? "bg-rose-100 text-rose-800 border-rose-300 font-semibold" : "bg-violet-50 text-violet-800 border-violet-200"}`}>{wait === 0 ? "ส่งมาวันนี้" : `รอตรวจมา ${wait} วัน`}</span>}
+        {c.revise_count > 0 && <span className={`px-1.5 py-0.5 rounded border ${c.revise_count >= MAX_REVISE_ROUNDS ? "bg-rose-50 text-rose-800 border-rose-200" : "bg-amber-50 text-amber-900 border-amber-200"}`}>แก้มาแล้ว {c.revise_count} รอบ</span>}
+        {c.post_date && <span className={`px-1.5 py-0.5 rounded border ${risk.risk ? "bg-rose-100 text-rose-800 border-rose-300 font-semibold" : "bg-white text-slate-700 border-slate-200"}`}>โพสต์ {thaiDay(c.post_date)}{risk.risk ? ` · ${risk.text}` : ""}</span>}
+      </div>
+      {c.revise_count > 0 && c.revise_note && <div className="text-xs text-amber-900 bg-amber-50 rounded px-2 py-1 whitespace-pre-wrap">สั่งแก้รอบก่อน: {c.revise_note}</div>}
+      <div className="flex flex-wrap items-center gap-2">
+        {href
+          ? <a href={href} target="_blank" rel="noopener noreferrer" className={`${btnBase} ${btnPlain}`}><ExternalLink size={16} />ดูคลิป</a>
+          : <span className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5">ยังไม่มีลิงก์คลิป — ขอจากคนตัด</span>}
+        <button disabled={busy} onClick={pass} className={`${btnBase} bg-emerald-700 hover:bg-emerald-800 text-white`}><CheckCircle2 size={16} />ผ่าน</button>
+        <button disabled={busy} onClick={() => onRevise(c.id)} className={`${btnBase} bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300`}><PencilLine size={16} />สั่งแก้</button>
+      </div>
+    </li>
+  );
+}
+
+function ReviseRow({ c, today, onOpen, onCopy }: { c: Clip; today: string; onOpen: (id: string) => void; onCopy: (c: Clip) => void }) {
+  const due = dueInfo(c, today);
+  return (
+    <li className={`px-4 py-3 space-y-2 ${due.tone === "late" ? "bg-rose-50/60" : ""}`}>
+      <button onClick={() => onOpen(c.id)} className="block w-full text-left hover:underline">
+        <span className="font-mono text-xs text-slate-500 mr-1">{clipCode(c.clip_no)}</span>
+        <span className="font-semibold text-slate-900">{c.title}</span>
+      </button>
+      <div className="flex flex-wrap gap-1 text-xs">
+        <span className={`px-1.5 py-0.5 rounded border ${c.editor ? "bg-sky-50 text-sky-900 border-sky-200" : "bg-white text-slate-500 border-dashed border-slate-300"}`}>{c.editor ? `อยู่ที่ ${c.editor}` : "ยังไม่มีคนตัด"}</span>
+        {due.tone !== "none"
+          ? <span className={`px-1.5 py-0.5 rounded border font-semibold ${DUE_CLS[due.tone]}`}>{due.text}</span>
+          : <span className="px-1.5 py-0.5 rounded border bg-amber-50 text-amber-900 border-amber-300 font-semibold">ยังไม่ได้กำหนดวันส่ง</span>}
+        <span className="px-1.5 py-0.5 rounded border bg-amber-50 text-amber-900 border-amber-200">แก้รอบ {c.revise_count || 1}</span>
+        {c.post_date && <span className="px-1.5 py-0.5 rounded border bg-white text-slate-700 border-slate-200">โพสต์ {thaiDay(c.post_date)}</span>}
+      </div>
+      {c.revise_note && <div className="text-sm text-amber-950 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 whitespace-pre-wrap">จุดที่แก้: {c.revise_note}</div>}
+      <div className="flex flex-wrap items-center gap-2">
+        <button onClick={() => onCopy(c)} className={`${btnBase} ${btnPlain} !py-1.5`}><Copy size={15} />คัดลอกข้อความส่งแก้</button>
+        <button onClick={() => onOpen(c.id)} className={`${btnBase} ${btnPlain} !py-1.5`}>แก้โน้ต / วันส่ง</button>
       </div>
     </li>
   );

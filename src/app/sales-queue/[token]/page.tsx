@@ -20,7 +20,9 @@ function prevMonthStart(iso: string): string { const y = Number(iso.slice(0, 4))
 const AHEAD_DAYS = 60;
 const COLS =
   "id, status, queue_date, queue_time, job_type, sales_id, assistant_id, line_contact, contact_channel, " +
-  "customer_name, tel, address, location_url, lat, lng, job_size, job_count, assess_fee, fee_paid, note_admin";
+  "customer_name, tel, address, location_url, lat, lng, job_size, job_count, assess_fee, fee_paid, note_admin, note_ai";
+// note_ai ส่งออกไปเฉพาะคิวถ่ายผลงาน (= รายชื่อคนไปถ่าย · ใช้ดูว่าเซลล์ไม่อยู่ออฟฟิศ) — คิวอื่นตัดทิ้ง ไม่ส่งโน้ตภายในออกลิงก์
+const forLink = (e: SqEntry): SqEntry => (isPhotoQueue(e) ? e : { ...e, note_ai: null });
 
 // วันที่ไทย (UTC+7) — server Vercel เป็น UTC ห้ามใช้ new Date() ตรง ๆ
 function thaiIso(offsetDays = 0): string {
@@ -68,9 +70,9 @@ export default async function SalesQueuePage({ params }: { params: { token: stri
         id: s.id, name: s.name, team: s.team, role: s.role, parent_sales_id: s.parent_sales_id ?? null,
         office_overrides: s.office_overrides ?? null, office_days_required: s.office_days_required ?? null,
       }))}
-      entries={entries.filter((e) => !isPhotoQueue(e))}
+      entries={entries.filter((e) => !isPhotoQueue(e)).map(forLink)}
       avail={(availRes.data ?? []) as SqAvail[]}
-      statsEntries={[...olderEntries, ...entries].filter((e) => !isPhotoQueue(e))}
+      statsEntries={[...olderEntries, ...entries].map(forLink)}
       settings={{ office_days_required: Number(settingsRes?.data?.office_days_required ?? 4) || 4, field_streak_warn: Number(settingsRes?.data?.field_streak_warn ?? 6) || 6 }}
     />
   );
