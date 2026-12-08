@@ -35,7 +35,13 @@ export function loadPB(stockFile?: string | null): any {
   if (!stockFile) return pb;
   const raw = JSON.parse(fs.readFileSync(stockFile, "utf8"));
   // รับได้ทั้ง { rows } · ผลดิบของ /api/stock { success, data } · หรือ array ตรง ๆ
-  const rows = (raw.rows ?? raw.data ?? raw).filter((r: any) => r.is_active !== false);
+  // ⚠ ต้องส่งแถวสโตร์ "แบบเดียวกับที่หน้าเว็บดึง" (calculator40/page.tsx: เรียงตาม id · คอลัมน์ name, sku, color, supplier, is_weight_based, unit_cost, price_per_kg)
+  //   /api/stock เรียงแถวคนละลำดับ → ของที่มีหลายแถวชื่อ/ขนาดเดียวกัน หยิบแถวคนละตัว = ราคากล่องสีบางบรรทัดไม่เท่าหน้าเว็บ
+  //   (เจอ 8 ธ.ค.69: หลังคาเลื่อน เทาซาฮาร่า — จันทัน 1.6×4 หน้าเว็บ 1,303.74 แต่ลำดับของ /api/stock ได้ 1,220 · ทดสอบแล้วตัวต้นเหตุคือลำดับแถว ไม่ใช่คอลัมน์)
+  const PAGE_COLS = ["name", "sku", "color", "supplier", "is_weight_based", "unit_cost", "price_per_kg"];
+  const rows = (raw.rows ?? raw.data ?? raw).filter((r: any) => r.is_active !== false)
+    .sort((a: any, b: any) => (Number(a.id) || 0) - (Number(b.id) || 0))
+    .map((r: any) => Object.fromEntries(PAGE_COLS.map((k) => [k, r[k]])));
   return applyPriceOverride(pb, buildPriceOverride(rows, PB0));
 }
 

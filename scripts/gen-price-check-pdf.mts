@@ -25,8 +25,10 @@ const DEBUG = process.argv.includes("--debug");
 const STOCK = arg("--stock");
 // --set 2 = ชุดขนาดใหญ่ (เจ้าของสั่ง 2 ธ.ค.69: "อีกชุด ขนาดใหญ่กว่าชุดแรก 2 ขนาด รวมแล้วเช็ค 4 ขนาด") · รายการ/ออปชั่นชุดเดียวกับชุด 1
 const SET = Number(arg("--set") || 1) === 2 ? 2 : 1;
-const SET_TXT = SET === 2 ? "ชุดที่ 2 · ขนาดใหญ่" : "ชุดที่ 1";
-const OUT = arg("--out") || (SET === 2 ? "docs/ใบตรวจราคาขาย-คิดราคา4.0-ชุด2-ขนาดใหญ่.pdf" : "docs/ใบตรวจราคาขาย-คิดราคา4.0-ชุด1.pdf");
+// --batch 2 = ชุดที่ 3: 20 ประเภทใหม่ × 4 ขนาด ในไฟล์เดียว (เจ้าของสั่ง 8 ธ.ค.69) · ไม่ใช้ --set
+const BATCH = Number(arg("--batch") || 1) === 2 ? 2 : 1;
+const SET_TXT = BATCH === 2 ? "ชุดที่ 3 · 20 ประเภท × 4 ขนาด" : SET === 2 ? "ชุดที่ 2 · ขนาดใหญ่" : "ชุดที่ 1";
+const OUT = arg("--out") || (BATCH === 2 ? "docs/ใบตรวจราคาขาย-คิดราคา4.0-ชุด3-20ประเภท-4ขนาด.pdf" : SET === 2 ? "docs/ใบตรวจราคาขาย-คิดราคา4.0-ชุด2-ขนาดใหญ่.pdf" : "docs/ใบตรวจราคาขาย-คิดราคา4.0-ชุด1.pdf");
 const DATE = arg("--date") || new Date().toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "2-digit" });
 const pb = loadPB(STOCK);
 
@@ -42,10 +44,14 @@ const GRP_ORDER: Grp[] = ["spec", "add", "mat", "color", "glass", "auto"];
 type OptDef = { g: Grp; name: string; detail?: string; grid?: { nh: number; nv: number }; patch: Patch | ((p: number) => Patch) };
 type SizeDef = { tag: string; patch: Patch & { w: number; h: number } };
 type CaseDef = {
-  prodId: string; title: string; kind: "slide" | "swing" | "awning" | "fixed" | "fold" | "louver" | "roof";
+  prodId: string; title: string; kind: "slide" | "swing" | "awning" | "fixed" | "fold" | "louver" | "roof" | "plain";   // plain = กรอบสี่เหลี่ยมเปล่า + ป้ายด้าน (รั้ว ราว ฝ้า ผนัง พื้น ม่าน)
   base: Patch; sizes: [SizeDef, SizeDef]; sizes2: [SizeDef, SizeDef]; opts: OptDef[];   // sizes = ชุด 1 (เล็ก·กลาง) · sizes2 = ชุด 2 (ใหญ่·ใหญ่มาก)
   note?: string;                       // คำอธิบายสั้นใต้หัว (ภาษาง่าย)
   hideSpec?: string[];                 // คีย์สเปกที่ไม่เกี่ยวกับแบบที่ตรวจ (ไม่พิมพ์)
+  dims?: [string, string];             // ชื่อด้าน แทน กว้าง / สูง (เช่น ยาว / สูง · กว้างพื้น / ยาวพื้น)
+  noPane?: boolean;                    // ไม่พิมพ์ "N บาน" (รุ่นที่ช่องจำนวนไม่ใช่บาน)
+  labelDiff?: boolean;                 // สเปคที่ต่างกันระหว่าง 2 ขนาด: พิมพ์ "ชื่อช่อง ค่า" (ไม่ใช่ค่าเปล่า ๆ)
+  no?: number; part?: 1 | 2;           // ชุด 3: ลำดับประเภท + หน้าที่ (1 = เล็ก·กลาง · 2 = ใหญ่·ใหญ่มาก)
 };
 
 const merge = (a: Patch, b: Patch): Patch => ({ ...a, ...b, spec: { ...(a.spec || {}), ...(b.spec || {}) }, addons: { ...(a.addons || {}), ...(b.addons || {}) }, cut: { ...(a.cut || {}), ...(b.cut || {}) } });
@@ -204,7 +210,281 @@ const CASES: CaseDef[] = [
   },
 ];
 
-if (SET === 2) for (const c of CASES) c.sizes = c.sizes2;
+// ───────────────────────── ชุดที่ 3 (--batch 2) ─────────────────────────
+// เจ้าของสั่ง 8 ธ.ค.69 "ส่งที่เหลือมา 20 ประเภท 4 ขนาด" — 20 ประเภทที่ยังไม่เคยอยู่ในใบ · ประเภทละ 2 หน้า (เล็ก·กลาง / ใหญ่·ใหญ่มาก) ในไฟล์เดียว
+const sz = (tag: string, w: number, h: number, more: Patch = {}): SizeDef => ({ tag, patch: { w, h, ...more } as any });
+const S4 = (a: [number, number, Patch?], b: [number, number, Patch?], c: [number, number, Patch?], d: [number, number, Patch?]) => ({
+  sizes: [sz("เล็ก", a[0], a[1], a[2]), sz("กลาง", b[0], b[1], b[2])] as [SizeDef, SizeDef],
+  sizes2: [sz("ใหญ่", c[0], c[1], c[2]), sz("ใหญ่มาก", d[0], d[1], d[2])] as [SizeDef, SizeDef],
+});
+const sp = (g: Grp, name: string, spec: Record<string, string>, detail?: string): OptDef => ({ g, name, detail, patch: { spec } });
+const ad = (name: string, addons: Record<string, any>, detail?: string, g: Grp = "add"): OptDef => ({ g, name, detail, patch: { addons } });
+const mat = (name: string, material: string, detail?: string, g: Grp = "mat"): OptDef => ({ g, name, detail, patch: { material } });
+const G_TEMP12 = glassOpt("เทมเปอร์ใส หนา 12 มม.");
+const NO_SILL: OptDef = { g: "spec", name: "ไม่มีธรณี", patch: { form: "ไม่มีธรณี" } };
+const CORR_H = sp("spec", "ลูกฟูกวางแนวนอน", { corrDir: "แนวนอน" }, "แทนแนวตั้ง");
+const CORR_D = sp("spec", "ลูกฟูกวางเฉียง 45 องศา", { corrDir: "เฉียง", corrDeg: "45" }, "แทนแนวตั้ง");
+
+const CASES_B: CaseDef[] = [
+  {
+    prodId: "bansolid", title: "บานโซลิด", kind: "swing",
+    note: "บานทึบ ลูกฟูก 2 ทาง + เส้นคาดตาราง · ไม่มีกระจก",
+    base: { form: "มีธรณี" },
+    ...S4([80, 200, { p: 1 }], [90, 220, { p: 1 }], [160, 220, { p: 2 }], [180, 240, { p: 2 }]),
+    opts: [
+      NO_SILL,
+      sp("spec", "โซลิด 1 ชั้น", { solidLayer: "โซลิด 1 ชั้น" }, "ลูกฟูกฝั่งเดียว"),
+      CORR_H, CORR_D,
+      sp("spec", "เส้นคาดตาราง ฝั่งนอกฝั่งเดียว", { gridSide: "ฝั่งนอก" }, "แทน 2 ฝั่ง"),
+      DIGI_JR, WRAP3, C_SAHARA, C_TEAK,
+    ],
+  },
+  {
+    prodId: "fold_euro", title: "บานเฟี้ยม ยูโร", kind: "fold",
+    base: {},
+    ...S4([120, 200, { p: 2, form: "2บาน: รวบเปิดซ้าย (2-0)" }], [240, 240, { p: 3, form: "3บาน: รวบเปิดซ้าย (3-0)" }],
+      [320, 250, { p: 4, form: "4บาน: รวบเปิดซ้าย (4-0)" }], [480, 260, { p: 6, form: "6บาน: รวบเปิดซ้าย (6-0)" }]),
+    hideSpec: ["lock"],
+    opts: [
+      sp("spec", "รางยู", { threshf: "รางยู" }, "แทนธรณีกันน้ำ"),
+      ad("ซ่อนราง", { hide_track: "yes" }),
+      GRID11, MQ_PLEAT, WRAP3, C_SAHARA, C_TEAK, G_TEMP6, G_LAMI44,
+    ],
+  },
+  {
+    prodId: "topslide", title: "บานเลื่อนรางบน", kind: "slide",
+    note: "บานเลื่อนแขวนรางบน ไม่มีรางล่าง",
+    base: {},
+    ...S4([160, 200, { p: 2 }], [240, 240, { p: 2 }], [360, 240, { p: 3 }], [480, 260, { p: 4 }]),
+    hideSpec: ["lock"],
+    opts: [
+      ad("Soft Close (หน่วงบาน)", { soft_close: "yes" }),
+      ad("สลิงเปิดซ้อน", { sling: "yes" }),
+      ad("ซ่อนราง", { inner_track: "yes" }),
+      GRID11, WRAP3, C_SAHARA, C_TEAK, G_TEMP6, G_TEMP8,
+      { g: "auto", name: "ชุดออโต้บานเลื่อน Evecca", detail: "รวมสายพาน · รีโมท", patch: { addons: { slide_auto: { brand: "evecca" } } } },
+    ],
+  },
+  {
+    prodId: "pcdoor", title: "ประตูบานเปิด PC Door", kind: "fixed",
+    note: "แบ่ง 2 = บานเปิด 1 + บานเลื่อน 1 · แบ่ง 4 = บานเปิด 2 + บานเลื่อน 2",
+    base: { form: "แบ่ง 2" },
+    ...S4([150, 200, { p: 2 }], [180, 220, { p: 2 }], [300, 220, { p: 4, form: "แบ่ง 4" }], [360, 240, { p: 4, form: "แบ่ง 4" }]),
+    hideSpec: ["lock"],
+    opts: [
+      sp("spec", "ไม่มีธรณี", { pcsill: "ไม่มีธรณี" }),
+      sp("spec", "ไม่ใส่ล้อ + ซอฟต์โคลส", { pcsoft: "ไม่ใส่" }),
+      GRID11, MQ_SMALL, WRAP3, C_SAHARA, C_TEAK, G_TEMP6,
+    ],
+  },
+  {
+    prodId: "banyok", title: "บานยก", kind: "fixed",
+    base: { form: "เดี่ยว" },
+    ...S4([80, 100], [100, 150], [120, 180], [150, 200]),
+    opts: [
+      { g: "spec", name: "แบบถ่วง", detail: "แทนแบบเดี่ยว", patch: { form: "ถ่วง" } },
+      GRID11, MQ_SMALL, WRAP4, C_SAHARA, C_TEAK, G_TEMP6,
+      { g: "auto", name: "ชุดออโต้บานยก", detail: "เว็บเลือกมอเตอร์ตามน้ำหนักบาน", patch: { addons: { motor: "auto" } } },
+    ],
+  },
+  {
+    prodId: "banklet", title: "บานเกล็ด", kind: "fixed",
+    note: "บานเกล็ดอลู ใบนอน ปรับเปิด-ปิดได้",
+    base: {},
+    ...S4([60, 100, { p: 1 }], [100, 120, { p: 1 }], [200, 150, { p: 2 }], [300, 150, { p: 3 }]),
+    opts: [
+      MQ_SMALL, WRAP4, C_SAHARA, C_TEAK,
+      { g: "auto", name: "มอเตอร์บานเกล็ด", patch: { addons: { banklet_motor: "yes" } } },
+    ],
+  },
+  {
+    prodId: "shower", title: "ห้องอาบน้ำ Shower", kind: "fixed", labelDiff: true,
+    note: "ขนาดบนการ์ด = บานตาย · ประตูกับช่องปูนเขียนไว้ใต้ขนาด",
+    base: { form: "บานตาย+บานเปิด", material: "สแตนเลส" },
+    ...S4([30, 200, { spec: { dw: "60", dh: "200", cw: "90" } }], [60, 200, { spec: { dw: "60", dh: "200", cw: "120" } }],
+      [90, 200, { spec: { dw: "70", dh: "200", cw: "160" } }], [120, 210, { spec: { dw: "80", dh: "210", cw: "200" } }]),
+    opts: [
+      { g: "spec", name: "บานตายอย่างเดียว", detail: "ไม่มีประตู", patch: { form: "บานตาย" } },
+      { g: "spec", name: "บานตาย + บานเลื่อน", detail: "แทนบานเปิด", patch: { form: "บานตาย+บานเลื่อน" } },
+      mat("ชุดอลูมิเนียม", "อลูมิเนียม", "แทนชุดสแตนเลส", "spec"),
+      sp("spec", "ไม่มีราวกลมด้านบน", { rail: "ไม่มี" }),
+      ad("เข้ามุม (รูปตัว L)", { shower_corner: "yes" }),
+      ad("อุปกรณ์สีดำ", { shower_hw: "black" }, "แทนสีเงิน"),
+      ad("อุปกรณ์สีทอง", { shower_hw: "gold" }, "แทนสีเงิน"),
+    ],
+  },
+  {
+    prodId: "frameless_door", title: "บานเปลือย (กระจกไม่มีเฟรม)", kind: "swing",
+    base: { material: "สวิง (ประตู)" },
+    ...S4([90, 200, { p: 1 }], [100, 220, { p: 1 }], [180, 220, { p: 2 }], [200, 240, { p: 2 }]),
+    opts: [
+      mat("แบบติดตาย", "ติดตาย", "แทนสวิง", "spec"),
+      mat("แบบเลื่อน", "เลื่อน", "แทนสวิง", "spec"),
+      G_TEMP12,
+    ],
+  },
+  {
+    prodId: "pivot", title: "บานหมุน (Pivot)", kind: "swing",
+    base: { form: "มีธรณี" },
+    ...S4([100, 220, { p: 1 }], [120, 240, { p: 1 }], [150, 260, { p: 1 }], [240, 260, { p: 2 }]),
+    opts: [NO_SILL, GRID11, DIGI_JR, WRAP3, C_SAHARA, C_TEAK, G_TEMP6, G_TEMP8],
+  },
+  {
+    prodId: "gate", title: "ประตูรั้วบานเลื่อน", kind: "plain", noPane: true,
+    note: "ราคารวมมอเตอร์ 1 ตัว + รีโมท 1 ตัว + รางใหม่",
+    base: { form: "ตั้ง", material: "1x1.6" },
+    ...S4([300, 150], [400, 180], [500, 200], [600, 200]),
+    hideSpec: ["gaterailLen"],
+    opts: [
+      sp("spec", "มือผลัก (ไม่มีมอเตอร์)", { drive: "มือผลัก (ไม่มีมอเตอร์)" }),
+      { g: "spec", name: "ระแนงนอน", detail: "แทนระแนงตั้ง", patch: { form: "นอน" } },
+      sp("spec", "แบบแปะนอก", { gfit: "แปะนอก" }, "แทนยัดใน"),
+      sp("spec", "เว้นห่าง 2 ซม.", { rnGap: "2" }, "แทน 5 ซม."),
+      { g: "spec", name: "กล่อง 1×4 นิ้ว โชว์หน้า 4 นิ้ว", detail: "แทนกล่อง 1×1.6 นิ้ว", patch: { material: "1x4", spec: { rnFace: "10.16" } } },
+      sp("spec", "ใช้รางเดิม", { gaterail: "ใช้รางเดิม" }, "แทนรางใหม่"),
+      sp("add", "เดินไฟ (เหมา)", { gwire: "มี" }),
+      sp("add", "รีโมทเพิ่ม 1 ตัว", { gremote: "2" }, "รวมเป็น 2 ตัว"),
+      ad("มอเตอร์เพิ่ม 1 ตัว", { gate_motor: 1 }),
+      ad("บานโค้ง (รางโค้ง)", { gate_curve: "yes" }),
+      C_SAHARA, C_TEAK,
+    ],
+  },
+  {
+    prodId: "handrail", title: "ราวกันตก กระจก", kind: "plain", dims: ["ยาว", "สูง"], noPane: true,
+    note: "ในเว็บ: ความยาวราวกรอกที่ช่อง กว้าง",
+    base: { material: "ตรง|ยูเหล็ก+ครอบอลู" },
+    hideSpec: ["glassThick"],
+    ...S4([200, 110], [300, 110], [500, 110], [800, 110]),
+    opts: [
+      mat("ยึดแบบหมุดแปะข้าง", "ตรง|หมุดแปะข้าง", "แทนยูเหล็ก + ครอบอลู", "spec"),
+      mat("ยึดแบบเสาตั้ง + ราวจับอลู", "ตรง|เสาตั้ง+ราวจับอลู", "แทนยูเหล็ก + ครอบอลู", "spec"),
+      mat("ทรงเฉียง (ราวบันได)", "เฉียง|ยูเหล็ก+ครอบอลู", "แทนทรงตรง", "spec"),
+      G_TEMP12,
+      ad("ราวจับด้านบน ยู 5 หุน", { handrail_grip: "u5" }),
+      ad("ราวจับด้านบน กล่อง 1×2 นิ้ว", { handrail_grip: "box" }),
+    ],
+  },
+  {
+    prodId: "bar_slide", title: "ระแนงเลื่อน (ลูกฟูก)", kind: "slide",
+    note: "บานเลื่อนทึบ ใส่ลูกฟูกแทนกระจก",
+    base: { form: "ภายนอก", material: "อิสระ" },
+    ...S4([200, 220, { p: 2 }], [300, 240, { p: 2 }], [400, 240, { p: 3, material: "ลากจูง" }], [480, 260, { p: 4, material: "เปิดคู่กลาง" }]),
+    opts: [
+      { g: "spec", name: "รางล่างแบบภายใน", detail: "แทนภายนอก", patch: { form: "ภายใน" } },
+      CORR_H, CORR_D, MQ_SMALL, WRAP3, C_SAHARA, C_TEAK,
+      { g: "auto", name: "ชุดออโต้บานเลื่อน Evecca", detail: "รวมสายพาน · รีโมท", patch: { addons: { slide_auto: { brand: "evecca" } } } },
+    ],
+  },
+  {
+    prodId: "roof_gable", title: "หลังคาจั่ว ไวนิล", kind: "plain", dims: ["กว้าง", "ยื่น"],
+    note: "ในเว็บ: G3 หลังคา → ทรงหลังคา เลือก จั่ว สโลป 2 ทาง · ราคานี้ยังไม่รวมเสา",
+    base: { material: "ไวนิล" },
+    ...S4([300, 300], [400, 400], [500, 500], [600, 600]),
+    hideSpec: ["roofglass"],
+    opts: [
+      ad("เสา 4×8 นิ้ว 4 ต้น", { roof_pole: { pole4: 4 } }),
+      sp("spec", "ปลายหลังคา รางน้ำอลู", { roofend: "รางน้ำอลู" }, "แทนยื่นปลาย"),
+      sp("spec", "ปลายหลังคา ปิดปลาย", { roofend: "ปิดปลาย" }, "แทนยื่นปลาย"),
+      sp("spec", "แปคู่", { batten: "แปคู่" }, "แทนแปเดี่ยว"),
+      { g: "mat", name: "ไวนิล สีเทา / สีน้ำตาล", detail: "ช่อง สีวัสดุมุง = สีเทา หรือ สีน้ำตาล", patch: { sheetColor: "สีเทา" } },
+      mat("โพลีตัน", "โพลีตัน"), mat("เมทัลชีท EPS 1 นิ้ว PVC", "เมทัลชีท EPS 1 นิ้ว PVC"), mat("ชินโคร์ HC", "ชินโคร์ HC"),
+      C_SAHARA,
+    ],
+  },
+  {
+    prodId: "roof_slide", title: "หลังคาเลื่อน ไวนิล", kind: "roof",
+    note: "ในเว็บ: G3 หลังคา → ทรงหลังคา เลือก หลังคาเลื่อน · ราคานี้ยังไม่รวมมอเตอร์และเสา",
+    base: { form: "เลื่อนยื่น", material: "ไวนิล" },
+    ...S4([300, 300], [400, 300], [500, 400], [600, 500]),
+    hideSpec: ["roofglass"],
+    opts: [
+      sp("spec", "มีส่วนติดตาย 100 ซม.", { fixw: "100" }, "ช่อง ส่วนติดตาย"),
+      sp("spec", "แปคู่", { batten: "แปคู่" }, "แทนแปเดี่ยว"),
+      ad("เสา 4×8 นิ้ว 2 ต้น", { roof_pole: { pole4: 2 } }),
+      mat("โพลีตัน", "โพลีตัน"), mat("ชินโคร์ HC", "ชินโคร์ HC"),
+      C_SAHARA,
+      { g: "auto", name: "มอเตอร์หลังคาเลื่อน 300 กก.", patch: { addons: { slide_motor: { kw: "300", count: 1, sensor: false } } } },
+      { g: "auto", name: "มอเตอร์หลังคาเลื่อน 1,500 กก.", detail: "ไม่รวมเซนเซอร์", patch: { addons: { slide_motor: { kw: "1500", count: 1, sensor: false } } } },
+    ],
+  },
+  {
+    prodId: "ceil_gypsum", title: "ฝ้ายิปซัม ฉาบเรียบ", kind: "plain", dims: ["กว้าง", "ยาว"],
+    note: "ในเว็บ: ความยาวฝ้ากรอกที่ช่อง สูง",
+    base: { form: "ไม่ใส่ฉนวน" },
+    ...S4([300, 300], [400, 500], [500, 600], [600, 800]),
+    opts: [
+      { g: "spec", name: "ใส่ฉนวน rockwool 3 นิ้ว", patch: { form: 'ใส่ฉนวน rockwool 3"' } },
+      sp("spec", "ไม่ทาสี", { ceilfinish: "ไม่ทาสี" }, "แทนทาสีขาว"),
+      sp("spec", "ฝ้าเฉียงตามหลังคา", { ceilslope: "ฝ้าเฉียงตามหลังคา" }, "แทนฝ้าตรง"),
+      sp("spec", "โครงอลูมิเนียม", { ceilframe: "อลูมิเนียม" }, "แทนเหล็กชุบซิงค์"),
+    ],
+  },
+  {
+    prodId: "wall_smartboard", title: "ผนังสมาร์ทบอร์ด 12 มม. 2 หน้า", kind: "plain",
+    base: { form: 'ใส่ฉนวน 3"' },
+    ...S4([200, 260], [300, 270], [400, 280], [600, 300]),
+    hideSpec: ["wallpaintcolor", "wallpaintprice"],
+    opts: [
+      { g: "spec", name: "ไม่ใส่ฉนวน", patch: { form: "ไม่ใส่ฉนวน" } },
+      sp("spec", "ไม่ทาสี", { wallpaint: "ไม่ทาสี" }, "แทนทาสีขาว"),
+      sp("spec", "โครงอลูมิเนียม", { wallframe: "อลูมิเนียม" }, "แทนเหล็กชุบซิงค์"),
+    ],
+  },
+  {
+    prodId: "floor_wpc", title: "พื้นไม้เทียม WPC", kind: "plain", dims: ["กว้างพื้น", "ยาวพื้น"],
+    note: "โครงเหล็กกล่อง 2×4 นิ้ว · รุ่นพื้น Entrée",
+    base: { material: "Entrée" },
+    ...S4([200, 300], [300, 400], [400, 500], [500, 600]),
+    opts: [
+      sp("spec", "สูงพื้น 10 ซม.", { wpcH: "10" }, "แทนสูง 30 ซม. (ไม่มีค่าขา)"),
+      sp("spec", "ระยะตงซอย 40 ซม.", { wpcJoist: "40" }, "แทน 30 ซม."),
+      sp("spec", "ไม่มีตงขวาง", { wpcCross: "0" }, "แทนระยะ 100 ซม."),
+      sp("spec", "ไม่ปิดขอบ", { wpcEdgeW: "0", wpcEdgeL: "0" }, "แทนปิดขอบ 4 ด้าน"),
+      mat("รุ่น DuraTECH+", "DuraTECH+"), mat("รุ่น DuraTECH+ Anti-Slip", "DuraTECH+ Anti-Slip"), mat("รุ่น DuraLIGHT+", "DuraLIGHT+"),
+    ],
+  },
+  {
+    prodId: "screen", title: "มุ้งเฟรมเล็ก", kind: "slide",
+    note: "มุ้งบานเลื่อน ผ้าไฟเบอร์",
+    base: { form: "อิสระ", material: "ไฟเบอร์" },
+    ...S4([100, 100, { p: 2 }], [250, 240, { p: 2 }], [360, 240, { p: 3 }], [480, 260, { p: 4 }]),
+    opts: [
+      mat("ผ้าไนล่อน", "ไนล่อน"), mat("ผ้าสแตนเลส", "สแตนเลส"), mat("ผ้ากันแมว", "กันแมว"), mat("ผ้ากันหนู", "กันหนู"),
+      ad("รื้อมุ้งเดิม", { screen_demo: "yes" }),
+      C_SAHARA, C_TEAK,
+    ],
+  },
+  {
+    prodId: "screen_big", title: "มุ้งเฟรมใหญ่", kind: "slide",
+    note: "มุ้งบานเลื่อน ผ้าไฟเบอร์",
+    base: { form: "อิสระ", material: "ไฟเบอร์" },
+    ...S4([100, 100, { p: 2 }], [250, 240, { p: 2 }], [360, 240, { p: 3 }], [480, 260, { p: 4 }]),
+    opts: [
+      mat("ผ้าไนล่อน", "ไนล่อน"), mat("ผ้าสแตนเลส", "สแตนเลส"), mat("ผ้ากันแมว", "กันแมว"), mat("ผ้านิรภัยสแตน 304", "นิรภัยสแตน 304"),
+      ad("รื้อมุ้งเดิม", { screen_demo: "yes" }),
+      C_SAHARA, C_TEAK,
+    ],
+  },
+  {
+    prodId: "zipscreen", title: "ม่านซิป (Zip Screen)", kind: "plain",
+    note: "รุ่น = อัตโนมัติ (เว็บเลือกรุ่นตามขนาด) · ผ้า F05 5% · รวมมอเตอร์ + รีโมท 1 ตัว",
+    base: { form: "อัตโนมัติ", material: "5" },
+    ...S4([200, 200], [300, 240], [400, 300], [500, 300]),
+    opts: [
+      mat("ผ้า F00 ทึบ 99%", "0", "แทน F05 5%"), mat("ผ้า PET ใส", "PET", "แทน F05 5%"),
+      ad("Smart Module (Wi-Fi / เสียง)", { zip_smart: "yes" }),
+      ad("รีโมทเพิ่ม 1 ตัว", { zip_remote: 1 }),
+      ad("ก้านดึงมือ 1 ชุด", { pullrod: 1 }, "สำรองไฟดับ"),
+      ad("ไม่เอารีโมทในชุด", { zip_noremote: "yes" }),
+    ],
+  },
+];
+
+// หน้าที่จะพิมพ์: ชุด 1/2 = รายการเดิม 1 หน้า/รายการ · ชุด 3 = 20 ประเภทใหม่ ประเภทละ 2 หน้า (เล็ก·กลาง แล้วต่อด้วย ใหญ่·ใหญ่มาก)
+const RUN: CaseDef[] = BATCH === 2
+  ? CASES_B.flatMap((c, i) => [{ ...c, no: i + 1, part: 1 as const }, { ...c, no: i + 1, part: 2 as const, sizes: c.sizes2 }])
+  : CASES;
+if (SET === 2 && BATCH !== 2) for (const c of CASES) c.sizes = c.sizes2;
 
 // ───────────────────────── คิดราคา ─────────────────────────
 const patchOf = (o: OptDef | undefined, p: number): Patch => (!o ? {} : typeof o.patch === "function" ? o.patch(p) : o.patch);
@@ -241,10 +521,10 @@ const shortVal = (s: string) => String(s).replace(/\s*·\s*[\d,]+$/, "").replace
 /** สเปคของ 1 ขนาด — ไล่ตามช่องที่มีบนหน้าเว็บ (ไม่รวม กว้าง/สูง/จำนวนบาน ที่อยู่บนการ์ดขนาดแล้ว) */
 function specItems(c: CaseDef, r: any, handleMatters: boolean): Item[] {
   const f = r.__input, prod = f.prod, out: Item[] = [];
-  if (prod.forms?.length) out.push({ k: c.kind === "louver" ? "แนวระแนง" : isRoof(prod) ? "ทรงหลังคา" : "รูปแบบ", v: c.kind === "louver" ? (f.form === "ตั้ง" ? "ตั้ง (ใบแนวตั้ง)" : "นอน (ใบแนวนอน)") : f.form });
+  if (prod.forms?.length && !(prod.forms.length === 1 && f.form === "มาตรฐาน")) out.push({ k: c.kind === "louver" ? "แนวระแนง" : isRoof(prod) ? "ทรงหลังคา" : "รูปแบบ", v: c.kind === "louver" ? (f.form === "ตั้ง" ? "ตั้ง (ใบแนวตั้ง)" : "นอน (ใบแนวนอน)") : f.form });
   if (!prod.noAluColor) out.push({ k: isRoof(prod) ? "สีโครงอลู" : "สีอลู", v: resolveAluColor(f.color).label });
   if (prod.defGlass) out.push({ k: "กระจก", v: glassDisplayName(f.glassType) });
-  if (prod.materials) out.push({ k: shortLabel(prod.materialLabel || "วัสดุ"), v: prod.materialLabels?.[f.material] ?? f.material });
+  if (prod.materials) out.push({ k: shortLabel(prod.materialLabel || "วัสดุ"), v: shortVal(String(prod.materialLabels?.[f.material] ?? f.material)).split("|").join(" · ") });
   if (f.sheetColor) out.push({ k: "สีวัสดุมุง", v: f.sheetColor });
   for (const o of prod.specOpts ?? []) {
     if ((c.hideSpec || []).includes(o.key)) continue;
@@ -264,6 +544,8 @@ function specItems(c: CaseDef, r: any, handleMatters: boolean): Item[] {
       if (o.key === "rnFrame") lb = "โครงดาม";
     }
     if (o.key === "roofdrop") { lb = "ตกสโลป"; vt = v + " ซม."; }
+    if (o.key === "fixw") lb = "ส่วนติดตาย";
+    if (o.type === "number" && String(o.label).includes("(ซม.")) vt = v + " ซม.";   // ช่องตัวเลขที่ป้ายบอกหน่วย ซม. (สูงสัน · ประตู · ช่องปูน · สูงพื้น)
     out.push({ k: lb, v: vt });
   }
   if (c.kind === "louver") { const L = louverLayout(f); out.push({ k: "จำนวนใบ", v: `${L.n} ใบ (เว้นจริง ${n2(L.gapReal)} ซม.)` }); }
@@ -300,7 +582,7 @@ function build(c: CaseDef): Built {
   return { c, prod, sz, opts };
 }
 
-const built = CASES.map(build);
+const built = RUN.map(build);
 
 if (DEBUG) {
   for (const b of built) {
@@ -367,7 +649,9 @@ function sketch(c: CaseDef, r: any): string {
     return `<svg viewBox="0 0 58 46" class="sk">${inner}</svg>`;
   }
   inner += `<rect x="${x0}" y="${y0}" width="${rw}" height="${rh}" class="box"/>`;
-  if (c.kind === "louver") {
+  if (c.kind === "plain") {
+    // กรอบเปล่า — ไม่วาดบาน
+  } else if (c.kind === "louver") {
     const Lz = louverLayout(f), nDraw = Math.min(Lz.n, 16);
     for (let i = 0; i < nDraw; i++) {
       const t = (i + 0.5) / nDraw;
@@ -390,8 +674,10 @@ function sketch(c: CaseDef, r: any): string {
       if (c.kind === "fold") inner += L(px + 1, y0 + 1, px + pw - 1, y0 + rh - 1, "dash");
     }
   }
-  inner += `<text x="${x0 + rw / 2}" y="${y0 + rh + 4.6}" class="d c">กว้าง ${n0(f.w)} ซม.</text>`;
-  inner += `<text x="${x0 + rw + 3.4}" y="${y0 + rh / 2}" class="d c" transform="rotate(90 ${x0 + rw + 3.4} ${y0 + rh / 2})">สูง ${n0(f.h)} ซม.</text>`;
+  const [dw, dh] = c.dims ?? ["กว้าง", "สูง"];
+  const dv = (v: number) => (isRoof(f.prod) ? n2(v / 100) + " ม." : n0(v) + " ซม.");
+  inner += `<text x="${x0 + rw / 2}" y="${y0 + rh + 4.6}" class="d c">${dw} ${dv(f.w)}</text>`;
+  inner += `<text x="${x0 + rw + 3.4}" y="${y0 + rh / 2}" class="d c" transform="rotate(90 ${x0 + rw + 3.4} ${y0 + rh / 2})">${dh} ${dv(f.h)}</text>`;
   return `<svg viewBox="0 0 58 46" class="sk">${inner}</svg>`;
 }
 
@@ -406,11 +692,12 @@ function gridIcon(g: { nh: number; nv: number }): string {
 
 // ───────────────────────── HTML ─────────────────────────
 const TOTAL_PG = built.length + 1;
+const N_TYPES = BATCH === 2 ? CASES_B.length : built.length;
 const pgHead = (n: number) => `<div class="ph"><div class="pt">ใบตรวจราคาขาย · คิดราคา 4.0 <span class="set">${SET_TXT}</span></div>
   <div class="who">ผู้ตรวจ ............................ วันที่ ................ <span class="pn">หน้า ${n}/${TOTAL_PG}</span></div></div>`;
 
-const sizeTxt = (r: any) => { const f = r.__input; return isRoof(f.prod) ? `กว้าง ${n2(f.w / 100)} × ยื่น ${n2(f.h / 100)} ม.` : `${n0(f.w)} × ${n0(f.h)} ซม.`; };
-const paneTxt = (r: any) => { const f = r.__input; return hasPanes(f.prod) ? `${f.p} บาน` : ""; };
+const sizeTxt = (r: any, c?: CaseDef) => { const f = r.__input; return isRoof(f.prod) ? `กว้าง ${n2(f.w / 100)} × ยื่น ${n2(f.h / 100)} ม.` : c?.dims ? `${c.dims[0]} ${n0(f.w)} × ${c.dims[1]} ${n0(f.h)} ซม.` : `${n0(f.w)} × ${n0(f.h)} ซม.`; };
+const paneTxt = (r: any, c?: CaseDef) => { const f = r.__input; return hasPanes(f.prod) && !c?.noPane ? `${f.p} บาน` : ""; };
 const perSqm = (r: any) => { const f = r.__input, a = (f.w * f.h) / 10000; return a > 0 ? `${n2(a)} ตร.ม. · ${n0(r.sell.withInstall / a)} บาท/ตร.ม.` : ""; };
 
 function casePage(b: Built, idx: number): string {
@@ -425,12 +712,12 @@ function casePage(b: Built, idx: number): string {
   const cells = yes.map((k) => `<div class="cell"><span class="ck">${esc(k)}</span><span class="cv">${esc(val(0, k))}</span></div>`).join("");
 
   const card = (i: number) => {
-    const r = sz[i].r, extra = diffKeys.map((k) => val(i, k)).filter((v) => v && !NONE.test(v));
+    const r = sz[i].r, extra = diffKeys.map((k) => [k, val(i, k)]).filter(([, v]) => v && !NONE.test(v)).map(([k, v]) => (c.labelDiff ? k + " " + v : v));
     return `<div class="card s${i}">
       <div class="ct">ขนาด${esc(sz[i].tag)}</div>
       <div class="cb"><div class="csk">${sketch(c, r)}</div>
         <div class="ci">
-          <div class="csz">${esc(sizeTxt(r))}${paneTxt(r) ? ` <span>· ${esc(paneTxt(r))}</span>` : ""}</div>
+          <div class="csz">${esc(sizeTxt(r, c))}${paneTxt(r, c) ? ` <span>· ${esc(paneTxt(r, c))}</span>` : ""}</div>
           ${extra.length ? `<div class="cdf">${esc(extra.join(" · "))}</div>` : ""}
           <div class="cpr"><b>${n0(r.sell.withInstall)}</b> บาท</div>
           <div class="cpm">${esc(perSqm(r))}</div>
@@ -443,7 +730,7 @@ function casePage(b: Built, idx: number): string {
   let lastG: Grp | null = null, no_ = 0;
   const optTr = b.opts.map((x) => {
     let head = "";
-    if (x.o.g !== lastG) { lastG = x.o.g; head = `<tr class="grp"><td colspan="6">${esc(GRP_LABEL[x.o.g])}</td></tr>`; }
+    if (x.o.g !== lastG) { lastG = x.o.g; head = `<tr class="grp"><td colspan="6">${esc(x.o.g === "mat" && !isRoof(prod) ? "เปลี่ยนวัสดุ / รุ่น" : GRP_LABEL[x.o.g])}</td></tr>`; }
     no_++;
     const warn = [...new Set(x.cells.map((cc) => cc.warn).filter(Boolean))].join(" · ").replace(/⚠️?\s*/g, "");
     return `${head}<tr><td class="c no">${no_}</td>
@@ -453,7 +740,7 @@ function casePage(b: Built, idx: number): string {
   }).join("");
 
   return `<section class="pg"><div class="in">${pgHead(idx + 2)}
-  <div class="jh"><span class="jn">${idx + 1}</span><h2>${esc(c.title)}</h2>
+  <div class="jh"><span class="jn">${c.no ?? idx + 1}</span><h2>${esc(c.title)}${c.part ? ` <span class="part">${c.part === 1 ? "ขนาดเล็ก · กลาง" : "ขนาดใหญ่ · ใหญ่มาก"}</span>` : ""}</h2>
     <span class="path">ในเว็บ: ${esc(GROUP_LABEL[prod.group] || "")} → ${esc(prod.name)}</span></div>
   ${c.note ? `<p class="note">${esc(c.note)}</p>` : ""}
 
@@ -471,7 +758,28 @@ function casePage(b: Built, idx: number): string {
 </div></section>`;
 }
 
+/** หน้าปกชุด 3: 1 แถว = 1 ประเภท · 4 ขนาดเรียงซ้ายไปขวา */
+function coverPage4(): string {
+  const cell = (b: Built, i: number) => `<td class="s${i} c4"><div class="c4z">${esc(sizeTxt(b.sz[i].r, b.c))}${paneTxt(b.sz[i].r, b.c) ? " · " + esc(paneTxt(b.sz[i].r, b.c)) : ""}</div><b>${n0(b.sz[i].r.sell.withInstall)}</b></td>`;
+  const rows = CASES_B.map((c, i) => { const a = built[i * 2], b = built[i * 2 + 1];
+    return `<tr><td class="c">${i + 1}</td><td><b>${esc(c.title)}</b></td>${cell(a, 0)}${cell(a, 1)}${cell(b, 0)}${cell(b, 1)}<td class="c">${i * 2 + 2}–${i * 2 + 3}</td></tr>`; }).join("");
+  return `<section class="pg cover"><div class="in">${pgHead(1)}
+  <h1>ใบตรวจราคาขาย เว็บคิดราคา 4.0</h1>
+  <p class="lead">ชุดที่ 3 · ${N_TYPES} ประเภทใหม่ ประเภทละ 4 ขนาด (เล็ก · กลาง · ใหญ่ · ใหญ่มาก) · ราคาจากเว็บ ณ วันที่ ${esc(DATE)}</p>
+  <div class="how">
+    <div class="step"><span class="sn">1</span><div><b>ดูขนาดกับสเปค</b> แล้วเทียบ "ราคาเว็บ" กับราคาที่ใช้ขายจริง</div></div>
+    <div class="step"><span class="sn">2</span><div><b>ติ๊ก ตรง หรือ ไม่ตรง</b> ถ้าไม่ตรง เขียนราคาที่ใช้จริงลงไป</div></div>
+    <div class="step"><span class="sn">3</span><div><b>ออปชั่น</b> คือราคาที่บวกเพิ่มเมื่อเลือกอย่างนั้นอย่างเดียว ตรวจแบบเดียวกัน</div></div>
+  </div>
+  <p class="rule">ทุกราคา = ราคาขายรวมค่าติดตั้ง · ยังไม่รวม VAT · 1 ชุด · สีอลูอบขาว · ประเภทละ 2 หน้า (เล็ก · กลาง แล้วต่อด้วย ใหญ่ · ใหญ่มาก)</p>
+  <table class="sumt s4"><colgroup><col class="c1"><col><col class="c4w"><col class="c4w"><col class="c4w"><col class="c4w"><col class="co"></colgroup>
+    <thead><tr><th class="c">#</th><th>รายการ</th><th class="s0">เล็ก</th><th class="s1">กลาง</th><th class="s0">ใหญ่</th><th class="s1">ใหญ่มาก</th><th class="c">หน้า</th></tr></thead>
+    <tbody>${rows}</tbody></table>
+</div></section>`;
+}
+
 function coverPage(): string {
+  if (BATCH === 2) return coverPage4();
   const rows = built.map((b, i) => `<tr><td class="c">${i + 1}</td><td><b>${esc(b.c.title)}</b></td>
     <td class="s0">${esc(sizeTxt(b.sz[0].r))}${paneTxt(b.sz[0].r) ? " · " + esc(paneTxt(b.sz[0].r)) : ""}</td><td class="n s0"><b>${n0(b.sz[0].r.sell.withInstall)}</b></td>
     <td class="s1">${esc(sizeTxt(b.sz[1].r))}${paneTxt(b.sz[1].r) ? " · " + esc(paneTxt(b.sz[1].r)) : ""}</td><td class="n s1"><b>${n0(b.sz[1].r.sell.withInstall)}</b></td>
@@ -559,6 +867,9 @@ thead th.s0 { background-color: #d5e4f5; } thead th.s1 { background-color: #f8e3
 .sn { flex: none; width: 7.5mm; height: 7.5mm; border-radius: 50%; background: #111827; color: #fff; font-weight: 700; font-size: 11pt; display: inline-flex; align-items: center; justify-content: center; }
 .rule { font-size: 9.6pt; color: #374151; background: #f3f4f6; padding: 2mm 3mm; border-radius: 1.2mm; margin: 0 0 8mm; }
 .sumt td, .sumt th { padding: 2mm 2mm; font-size: 10pt; }
+h2 .part { font-size: 11pt; font-weight: 600; color: #4b5563; margin-left: 2mm; }
+.sumt.s4 td, .sumt.s4 th { padding: 1.1mm 1.6mm; font-size: 9.4pt; } .sumt.s4 col.c4w { width: 31mm; } .sumt.s4 col.co { width: 13mm; }
+.sumt.s4 td.c4 { text-align: right; line-height: 1.2; } .sumt.s4 td.c4 b { font-size: 11pt; } .c4z { font-size: 7.4pt; color: #4b5563; }
 .sumt col.c1 { width: 8mm; } .sumt col.cz { width: 40mm; } .sumt col.cp { width: 20mm; } .sumt col.co { width: 12mm; }
 `;
 
@@ -594,5 +905,5 @@ if (!DEBUG || process.argv.includes("--pdf")) {
   }
   await browser.close();
   if (!process.argv.includes("--keep-html")) fs.unlinkSync(tmp);
-  console.log(`${OUT} · ${built.length} รายการ · ${TOTAL_PG} หน้า` + (STOCK ? "" : " · ⚠ ไม่ได้ทับราคาสโตร์ (--stock)"));
+  console.log(`${OUT} · ${N_TYPES} รายการ · ${TOTAL_PG} หน้า` + (STOCK ? "" : " · ⚠ ไม่ได้ทับราคาสโตร์ (--stock)"));
 }
