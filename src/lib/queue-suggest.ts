@@ -50,6 +50,9 @@ export type SuggestParams = {
   fixed_time?: "10:00" | "14:00" | null;
   /** id คิวที่กำลังแก้ไขอยู่ — ไม่นับตัวเองเป็นคิวเดิม (ไม่งั้นช่องของตัวเองถูกมองว่าไม่ว่าง/จับคู่กับตัวเอง) */
   exclude_id?: string | null;
+  /** ช่วงที่ลูกค้าไม่สะดวก = ตัวเลือกที่เสนอไปแล้ว → ไม่เสนอซ้ำ ไม่ว่าเซลล์คนไหน (ลูกค้าไม่ว่างเวลานั้น) · time ว่าง = ไม่สะดวกทั้งวัน
+   *  เจ้าของ 8 ธ.ค.69 "เสนอรอบแรกลูกค้าไม่สะดวก ก็เสนอตัวเลือกที่ 2 3 ต่อไป" */
+  exclude_slots?: { date: string; time?: "10:00" | "14:00" | null }[] | null;
 };
 
 /** คิวที่เซลล์คนนั้นมีอยู่แล้วในวันที่เสนอ — ให้เจ้าของเช็คเองได้โดยไม่ต้องไปเปิดตารางวันนั้น (เจ้าของ 3 พ.ย.69) */
@@ -269,6 +272,16 @@ export async function computeSuggestion(sb: Sb, params: SuggestParams): Promise<
     return { lines, days: new Set(shown) };
   };
 
+  // ช่วงที่ลูกค้าไม่สะดวก (ตัวเลือกที่เสนอไปแล้ว) แยกตามวัน — ครบ 2 ช่วง = ไม่สะดวกทั้งวัน
+  const exByDate = new Map<string, Set<string>>();
+  for (const x of body.exclude_slots ?? []) {
+    if (!x || !x.date) continue;
+    let g = exByDate.get(x.date);
+    if (!g) { g = new Set(); exByDate.set(x.date, g); }
+    if (x.time === "10:00" || x.time === "14:00") g.add(x.time); else { g.add("10:00"); g.add("14:00"); }
+  }
+  const hasEx = exByDate.size > 0;
+
   outer:
   for (let d = 1; d <= 70; d++) {
     const day = new Date(base.getTime() + d * 86400000);
@@ -279,6 +292,13 @@ export async function computeSuggestion(sb: Sb, params: SuggestParams): Promise<
     // R-Sunday: skip Sunday
     if (dow === 0) continue;
     const dateStr = iso(day);
+
+    // ลูกค้าไม่สะดวกทั้งวัน (หรืองานเต็มวัน แต่ลูกค้าไม่สะดวกไปครึ่งวันแล้ว) → ข้ามวันนี้ทุกเซลล์
+    const ex = exByDate.get(dateStr);
+    if (ex && (ex.size >= 2 || body.job_size === "FULLDAY")) {
+      if (firstMs == null) skips.push({ date: dateStr, dow, sales: "ลูกค้า", why: ex.size >= 2 ? "ไม่สะดวกวันนี้" : "ไม่สะดวกช่วง" + halfTh([...ex][0]) + " (งานเต็มวันต้องว่างทั้งวัน)" });
+      continue;
+    }
 
     // R-Balance: sort by load ascending
     const ordered = [...sales].sort((a, b) => (load[a.id] ?? 0) - (load[b.id] ?? 0));
@@ -318,8 +338,13 @@ export async function computeSuggestion(sb: Sb, params: SuggestParams): Promise<
         slots = [...slots].sort((a, b) => (a === "14:00" ? -1 : 1) - (b === "14:00" ? -1 : 1));
       if (body.fixed_time && body.job_size !== "FULLDAY")
         slots = slots.filter((t) => t === body.fixed_time);
+      // ช่วงที่ลูกค้าไม่สะดวก — ถึงตรงนี้เหลือได้ครึ่งวันเดียว (ไม่สะดวกทั้งวัน ข้ามไปแล้วข้างบน)
+      const exHalf = ex ? [...ex][0] : null;
+      const openBeforeEx = slots.length;
+      if (exHalf) slots = slots.filter((t) => t !== exHalf);
+      const exTxt = exHalf && openBeforeEx > slots.length ? halfTh(exHalf) + "ลูกค้าไม่สะดวก" : "";
       if (slots.length === 0) {
-        skip((blockTxt || "ไม่มีช่องให้ลง") + (body.fixed_time && body.job_size !== "FULLDAY" ? ` (เลือกเวลา ${body.fixed_time} ไว้)` : ""));
+        skip(([exTxt, blockTxt].filter(Boolean).join(" · ") || "ไม่มีช่องให้ลง") + (body.fixed_time && body.job_size !== "FULLDAY" ? ` (เลือกเวลา ${body.fixed_time} ไว้)` : ""));
         continue;
       }
 
@@ -360,7 +385,7 @@ export async function computeSuggestion(sb: Sb, params: SuggestParams): Promise<
         if (usedSlots.has("10:00") && usedSlots.has("14:00")) skip("คิวเต็มทั้งเช้าและบ่าย");
         else {
           const parts = ["10:00", "14:00"].map((t) =>
-            blocked.has(t) ? "" : usedSlots.has(t) ? `${halfTh(t)}มีคิวแล้ว` : slots.includes(t) ? "" : `${halfTh(t)}ว่าง แต่เลือกเวลา ${body.fixed_time} ไว้`);
+            blocked.has(t) ? "" : usedSlots.has(t) ? `${halfTh(t)}มีคิวแล้ว` : t === exHalf ? halfTh(t) + "ลูกค้าไม่สะดวก" : slots.includes(t) ? "" : `${halfTh(t)}ว่าง แต่เลือกเวลา ${body.fixed_time} ไว้`);
           skip([...parts, blockTxt].filter(Boolean).join(" · ") || "ไม่มีช่องว่าง");
         }
         continue;
@@ -454,13 +479,13 @@ export async function computeSuggestion(sb: Sb, params: SuggestParams): Promise<
   const notes = [...p.day_notes];
   let reason: string;
   if (pick === first) {
-    reason = `${p.sales_name} ว่างเร็วสุด ${DOW_TH[pick.dow]} ${p.queue_date} ${p.queue_time.slice(0, 5)}${pick.pairNote}`;
+    reason = `${p.sales_name} ${hasEx ? "ว่างถัดไป" : "ว่างเร็วสุด"} ${DOW_TH[pick.dow]} ${p.queue_date} ${p.queue_time.slice(0, 5)}${pick.pairNote}`;
   } else {
     reason = `${p.sales_name} ${DOW_TH[pick.dow]} ${p.queue_date} ${p.queue_time.slice(0, 5)} — ลงวันเดียวกับคิวที่อยู่ใกล้กัน${pick.pairNote}`;
     const f = first.res;
     notes.push(f.queue_date === p.queue_date
       ? `${f.sales_name} ก็ว่างวันนี้ แต่เลือก ${p.sales_name} เพราะมีคิวใกล้กันอยู่แล้ว ไปทางเดียวกันได้`
-      : `วันว่างเร็วสุดจริงคือ ${DOW_TH[first.dow]} ${f.queue_date} ${f.queue_time.slice(0, 5)} (${f.sales_name}) — ระบบเลือกวันนี้แทนเพราะมีคิวใกล้กัน เซลล์ไปทางเดียวกันได้ · ลูกค้ารีบ เปลี่ยนวันเองได้`);
+      : `${hasEx ? "วันว่างที่เร็วกว่านี้คือ" : "วันว่างเร็วสุดจริงคือ"} ${DOW_TH[first.dow]} ${f.queue_date} ${f.queue_time.slice(0, 5)} (${f.sales_name}) — ระบบเลือกวันนี้แทนเพราะมีคิวใกล้กัน เซลล์ไปทางเดียวกันได้ · ลูกค้ารีบ เปลี่ยนวันเองได้`);
   }
   // วันที่เร็วกว่าวันว่างเร็วสุด ลงไม่ได้เพราะอะไร (วันว่างเร็วสุดเอง ถ้าไม่ได้เลือก มีบอกใน notes แล้ว)
   const skippedInfo = skippedBefore(first.res.queue_date);

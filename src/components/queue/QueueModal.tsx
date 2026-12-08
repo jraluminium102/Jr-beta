@@ -313,12 +313,32 @@ export function QueueModal({
     } catch { alert("คัดลอกไม่สำเร็จ ลองใหม่"); }
   }
   // ตารางของเซลล์ในวันที่ระบบเสนอ — ให้เจ้าของเช็คได้ทันทีว่าเสนอถูกไหม (เจ้าของ 3 พ.ย.69 "ปกติเช็ค 2 รอบ")
-  const [suggestPlan, setSuggestPlan] = useState<{
+  //   8 ธ.ค.69: เก็บเป็นรายการตัวเลือก (ตัวเลือกที่ 1, 2, 3 …) — ลูกค้าไม่สะดวก → กดขอตัวเลือกถัดไป · ย้อนกลับไปใช้ตัวเลือกเก่าได้
+  type SuggestOpt = {
     date: string; time: string; sales: string;
+    sales_id: string; reason: string;
+    rejected: null | "slot" | "day";   // ลูกค้าไม่สะดวก: เฉพาะช่วงนั้น / ทั้งวัน
     items: { queue_time: string | null; customer_name: string; address: string | null; job_type: string | null; job_size: string | null; km: number | null; min: number | null }[];
     notes: string[];
     skipped: string[];   // วันที่เร็วกว่านี้ + เหตุผลที่ลงไม่ได้ (เจ้าของ 7 ธ.ค.69 "ทำไมข้ามวันนี้ไป")
-  } | null>(null);
+  };
+  const [suggestOpts, setSuggestOpts] = useState<SuggestOpt[]>([]);
+  const [suggestIdx, setSuggestIdx] = useState(0);
+  const suggestPlan: SuggestOpt | null = suggestOpts[suggestIdx] ?? null;
+  // ค่าที่เจ้าของเลือกเองไว้ตอนกดเสนอรอบแรก (เซลล์/เวลา/วันเริ่มหา) — รอบถัดไปใช้ค่าเดิม ไม่ใช่ค่าที่ระบบเติมลงฟอร์มจากรอบก่อน
+  const suggestBaseRef = useRef<{ sales_id: string | null; time: string | null; from_date: string | null } | null>(null);
+  const optDayShort = (d: string) => {
+    const [y, m, dd] = d.split("-").map(Number);
+    return ["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."][new Date(Date.UTC(y, m - 1, dd)).getUTCDay()] + " " + dd + "/" + m;
+  };
+  // กดที่ตัวเลือกเก่า → เอาวัน/เวลา/เซลล์ของตัวเลือกนั้นกลับมาลงฟอร์ม
+  function pickSuggestOpt(i: number) {
+    const o = suggestOpts[i];
+    if (!o) return;
+    setSuggestIdx(i);
+    setF((s) => ({ ...s, queue_date: o.date, queue_time: o.time, sales_id: suggestBaseRef.current?.sales_id || o.sales_id }));
+    setSuggestMsg("✓ ตัวเลือกที่ " + (i + 1) + ": " + o.reason);
+  }
 
   // แกะลิงก์แผนที่ผ่าน server (รองรับ maps.app.goo.gl) เมื่อ parse ตรงๆ ไม่ได้
   async function resolveLink() {
@@ -818,15 +838,21 @@ export function QueueModal({
   // ref กันกดบันทึกรัว (synchronous ก่อน state busy re-render)
   const savingRef = useRef(false);
 
-  async function suggestAuto() {
-    // ถ้ามีวันนัดอยู่แล้ว ถามก่อนเขียนทับ (กันเผลอกดทับวันที่ตกลงกับลูกค้า)
-    if (f.queue_date && !window.confirm("มีวันนัดอยู่แล้ว จะให้ระบบเสนอวัน/เวลาใหม่ทับไหม?")) return;
+  // next = ลูกค้าไม่สะดวกตัวเลือกที่กำลังดูอยู่ ("slot" เฉพาะช่วงนั้น · "day" ทั้งวัน) → ขอตัวเลือกถัดไป ไม่ซ้ำกับที่เสนอไปแล้ว
+  async function suggestAuto(next?: "slot" | "day") {
+    const isNext = (next === "slot" || next === "day") && suggestOpts.length > 0 && !!suggestBaseRef.current;
+    // ถ้ามีวันนัดอยู่แล้ว ถามก่อนเขียนทับ (กันเผลอกดทับวันที่ตกลงกับลูกค้า) — ขอตัวเลือกถัดไป = ตั้งใจเปลี่ยนอยู่แล้ว ไม่ต้องถาม
+    if (!isNext && f.queue_date && !window.confirm("มีวันนัดอยู่แล้ว จะให้ระบบเสนอวัน/เวลาใหม่ทับไหม?")) return;
+    // ตัวเลือกที่กำลังดู = ลูกค้าไม่สะดวก (ตามปุ่มที่กด) · ตัวเลือกอื่นที่เสนอไปแล้ว = ไม่เสนอช่วงนั้นซ้ำ
+    const prevOpts: SuggestOpt[] = isNext
+      ? suggestOpts.map((o, i): SuggestOpt => ({ ...o, rejected: i === suggestIdx ? (next === "day" || o.rejected === "day" ? "day" : "slot") : (o.rejected ?? "slot") }))
+      : [];
     // ยกเลิก request เก่าถ้ายังค้างอยู่
     suggestAbortRef.current?.abort();
     const controller = new AbortController();
     suggestAbortRef.current = controller;
 
-    setSuggesting(true); setSuggestMsg(""); setSuggestPlan(null);
+    setSuggesting(true); setSuggestMsg(""); if (!isNext) { setSuggestOpts([]); setSuggestIdx(0); }
     // timeout 10 วินาที
     const timeoutId = setTimeout(() => controller.abort(), 10000);
     try {
@@ -841,6 +867,10 @@ export function QueueModal({
         fromDate = firstDay >= todayStr ? firstDay : todayStr;
       }
 
+      const base = isNext && suggestBaseRef.current ? suggestBaseRef.current
+        : { sales_id: f.sales_id || null, time: (f.queue_time || "").slice(0, 5) || null, from_date: fromDate };
+      suggestBaseRef.current = base;
+
       const r = await api.post<{
         queue_date: string; queue_time: string;
         sales_id: string; sales_name: string; reason: string;
@@ -848,20 +878,21 @@ export function QueueModal({
         day_notes?: string[];
         skipped?: string[];
       }>("/queue/suggest", {
-        sales_id: f.sales_id || null,
+        sales_id: base.sales_id,
         job_size: f.job_size || null,
         address: f.address || null,
         location_url: f.location_url || null,
         lat: coords?.lat ?? null,
         lng: coords?.lng ?? null,
-        from_date: fromDate,
+        from_date: base.from_date,
+        exclude_slots: prevOpts.map((o) => ({ date: o.date, time: o.rejected === "day" ? null : (o.time.slice(0, 5) as "10:00" | "14:00") })),
         exclude_id: entry?.id ?? null,   // แก้คิวเดิมแล้วกดเสนอ → ไม่นับช่องของตัวเอง
         // (ข้อ 12) ถ้าเลือกเวลาเอง (10:00/14:00) → ล็อกเวลานั้น ให้ระบบหาแค่วัน+โลเคชั่นใกล้
         // ไม่ส่งกับงานหลายจุด/เต็มวัน (MULTI ต้องจัดบ่ายก่อน, FULLDAY ต้องใช้ 2 slot)
         fixed_time:
           f.job_size === "MULTI" || f.job_size === "FULLDAY"
             ? null
-            : (((f.queue_time || "").slice(0, 5) || null) as "10:00" | "14:00" | null),
+            : (base.time as "10:00" | "14:00" | null),
       });
       clearTimeout(timeoutId);
       if (controller.signal.aborted) return;
@@ -869,10 +900,11 @@ export function QueueModal({
         ...s,
         queue_date: r.data.queue_date,
         queue_time: r.data.queue_time,
-        sales_id: s.sales_id || r.data.sales_id,
+        sales_id: isNext ? (base.sales_id || r.data.sales_id) : (s.sales_id || r.data.sales_id),
       }));
-      setSuggestMsg("✓ " + r.data.reason);
-      setSuggestPlan({ date: r.data.queue_date, time: r.data.queue_time, sales: r.data.sales_name, items: r.data.day_plan ?? [], notes: r.data.day_notes ?? [], skipped: r.data.skipped ?? [] });
+      setSuggestMsg("✓ " + (isNext ? "ตัวเลือกที่ " + (prevOpts.length + 1) + ": " : "") + r.data.reason);
+      setSuggestOpts([...prevOpts, { date: r.data.queue_date, time: r.data.queue_time, sales: r.data.sales_name, sales_id: r.data.sales_id, reason: r.data.reason, rejected: null, items: r.data.day_plan ?? [], notes: r.data.day_notes ?? [], skipped: r.data.skipped ?? [] }]);
+      setSuggestIdx(prevOpts.length);
     } catch (e) {
       clearTimeout(timeoutId);
       if (controller.signal.aborted) {
@@ -1873,7 +1905,7 @@ export function QueueModal({
 
           {!readOnly && (
             <Field label="จัดวันอัตโนมัติ (เสนอวันว่างเร็วสุดตามกฎ)" wide>
-              <button type="button" onClick={suggestAuto} disabled={suggesting}
+              <button type="button" onClick={() => suggestAuto()} disabled={suggesting}
                 className="press inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold text-white disabled:opacity-60"
                 style={{ background: "#1F4E78" }}>
                 <Icon name="calendar" size={15} />
@@ -1885,6 +1917,18 @@ export function QueueModal({
               {suggestMsg && <p className="text-[11px] mt-1 text-ink-2">{suggestMsg}</p>}
               {suggestPlan && (
                 <div className="mt-2 rounded-xl border border-sky-200 bg-sky-50/70 px-3 py-2.5">
+                  {/* ตัวเลือกที่เสนอไปแล้ว (เจ้าของ 8 ธ.ค.69) — กดเพื่อย้อนกลับไปใช้ตัวเลือกนั้น */}
+                  {suggestOpts.length > 1 && (
+                    <div className="flex flex-wrap gap-1.5 mb-2">
+                      {suggestOpts.map((o, i) => (
+                        <button key={i} type="button" onClick={() => pickSuggestOpt(i)}
+                          className={"press rounded-lg border px-2 py-1 text-[11.5px] leading-tight text-left " + (i === suggestIdx ? "border-sky-700 bg-sky-700 text-white" : "border-slate-300 bg-white text-ink-2")}>
+                          <span className="font-semibold">ตัวเลือก {i + 1}</span> · {optDayShort(o.date)} {f.job_size === "FULLDAY" ? "ทั้งวัน" : o.time === "14:00" ? "บ่าย" : "เช้า"} · {o.sales}
+                          {o.rejected && <span className={"block " + (i === suggestIdx ? "text-white/85" : "text-rose-700")}>{o.rejected === "day" ? "ลูกค้าไม่สะดวกทั้งวัน" : "ลูกค้าไม่สะดวก"}</span>}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <div className="text-[12px] font-semibold text-sky-800">
                     ตารางของ {suggestPlan.sales} วัน {suggestPlan.date.split("-").reverse().join("/")} — {suggestPlan.items.length ? `มีคิวอยู่แล้ว ${suggestPlan.items.length} คิว` : "ยังไม่มีคิวอื่น (ว่างทั้งวัน)"}
                   </div>
@@ -1920,6 +1964,23 @@ export function QueueModal({
                       </ul>
                     </div>
                   )}
+                  {/* ลูกค้าไม่สะดวก → ขอตัวเลือกถัดไป (ไม่ซ้ำกับที่เสนอไปแล้ว) */}
+                  <div className="mt-2 rounded-lg border border-sky-300 bg-white px-2.5 py-2">
+                    <div className="text-[11.5px] font-semibold text-ink-1">ลูกค้าไม่สะดวกตัวเลือกนี้?</div>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      <button type="button" disabled={suggesting} onClick={() => suggestAuto("slot")}
+                        className="press rounded-lg px-2.5 py-1.5 text-[12px] font-semibold text-white disabled:opacity-60" style={{ background: "#1F4E78" }}>
+                        {suggesting ? "กำลังหา…" : (f.job_size === "FULLDAY" ? "ไม่สะดวกวันนี้" : "ไม่สะดวกช่วงนี้") + " → เสนอตัวเลือกที่ " + (suggestOpts.length + 1)}
+                      </button>
+                      {f.job_size !== "FULLDAY" && (
+                        <button type="button" disabled={suggesting} onClick={() => suggestAuto("day")}
+                          className="press rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[12px] font-semibold text-ink-1 disabled:opacity-60">
+                          ไม่สะดวกทั้งวันนี้ → ข้ามไปวันอื่น
+                        </button>
+                      )}
+                    </div>
+                    <div className="text-[10.5px] text-ink-3 mt-1">ตัวเลือกที่เสนอไปแล้วจะไม่ถูกเสนอซ้ำ{suggestOpts.length > 1 ? " · กดที่ตัวเลือกด้านบนเพื่อย้อนกลับไปใช้ได้" : ""}</div>
+                  </div>
                   <p className="text-[10.5px] text-ink-3 mt-1.5">ไม่ถูกใจ → เปลี่ยนวัน/เวลา/เซลล์เองได้เลยด้านล่าง</p>
                 </div>
               )}
