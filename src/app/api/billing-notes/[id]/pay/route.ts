@@ -4,6 +4,7 @@ import { can } from "@/lib/rbac";
 import { ok, fail, UNAUTHORIZED, FORBIDDEN } from "@/lib/bff";
 import { applyInstallmentPayment } from "@/lib/billing";
 import { setJobOnsiteDeposit } from "@/lib/onsite-deposit";
+import { audit } from "@/lib/bff/handler";
 
 // PATCH /api/billing-notes/[id]/pay  → บันทึกรับชำระงวด + recompute สถานะใบวางบิล
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
@@ -43,5 +44,15 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
     await setJobOnsiteDeposit(bn?.job_id, body.onsite_deposit, true); // มีบิล = มีใบเสนอแล้ว → ตั้งวันส่งใบด้วยถ้าว่าง
   }
 
-  return ok({ ok: true });
+  // รับมัดจำของออเดอร์ที่ไปผูกงานของออเดอร์อื่น → ระบบแยกเป็นงานใหม่ให้ (หรือบอกวิธีแยกมือ) — ลงร่องรอย + แจ้งคนกด
+  if (res.split) {
+    await audit({
+      jobId: res.split.oldJobId, userId: profile.id, action: "JOB_SPLIT_ORDER_AUTO",
+      table: "jobs", recordId: res.split.oldJobId,
+      oldValue: { quotation_id: res.split.quotationId, old_job_id: res.split.oldJobId, billing_note_id: params.id },
+      newValue: { new_job_id: res.split.newJobId, new_job_code: res.split.newJobCode, trigger: "pay_installment_1" },
+    });
+  }
+
+  return ok({ ok: true, ...(res.notice ? { notice: res.notice } : {}) });
 }

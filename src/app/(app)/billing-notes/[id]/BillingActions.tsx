@@ -27,7 +27,11 @@ export default function BillingActions({
     });
     const j = await res.json().catch(() => null);
     setBusy(false);
-    if (res.ok) { setOpen(false); router.refresh(); return; }
+    if (res.ok) {
+      // ระบบแยกออเดอร์เป็นงานใหม่ให้ / หรือแยกเองไม่ได้ → บอกคนกดให้รู้ (เดิมเงียบ = "จ่ายแล้วไม่เด้งเข้าผลิต")
+      if (j?.data?.notice) alert(j.data.notice);
+      setOpen(false); router.refresh(); return;
+    }
     // มัดจำ token เดิมน้อยกว่ายอดงวด → ถามยืนยันว่ารับเงินจริง แล้วส่ง force ปิดได้
     if (j?.needs_confirm) {
       if (window.confirm(`${j.error ?? ""}\n\nยืนยันว่าลูกค้าจ่ายยอดนี้จริง? (ระบบจะปรับมัดจำเดิมเป็นยอดนี้ให้)`)) {
