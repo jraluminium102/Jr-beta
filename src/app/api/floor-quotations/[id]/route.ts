@@ -75,6 +75,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   // ── รายการ: ส่งมา = แทนที่ทั้งชุด + นับ Rev ขึ้น 1 ──
   //    เจ้าของสั่ง 6 ส.ค.69: rev = "จำนวนครั้งที่แก้" → ชื่อไฟล์ต่อท้าย rev1, rev2, ...
   //    (สร้างใหม่ = rev 0 ไม่มีท้าย · ส่ง skip_rev=true เมื่อไม่อยากให้นับ เช่นแก้คำผิดเล็กน้อย)
+  //    9 ธ.ค.69: หน้าแก้ไขมี 2 ปุ่ม "บันทึกทับ" (skip_rev=true) / "บันทึกเป็น Rev ใหม่" (ไม่ส่ง skip_rev)
   let newTotal: number | null = null;
   if (Array.isArray(body?.items)) {
     if (!body?.skip_rev) patch.rev = (Number(cu.rev) || 0) + 1;
@@ -112,7 +113,12 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
     userId: profile.id, action: "EDIT_FLOOR_QUOTATION", table: "floor_quotations",
     recordId: String(params.id),
     oldValue: { total: cu.total, rev: cu.rev },
-    newValue: { ...patch, items: Array.isArray(body?.items) ? body.items.length : undefined },
+    newValue: {
+      ...patch,
+      items: Array.isArray(body?.items) ? body.items.length : undefined,
+      // บันทึกทับ (ไม่ขึ้น rev) — ลงร่องรอยไว้ให้รู้ว่าเนื้อหาเปลี่ยนแต่เลข rev เท่าเดิม (9 ธ.ค.69)
+      overwrite_same_rev: Array.isArray(body?.items) && !!body?.skip_rev ? true : undefined,
+    },
   });
 
   return ok({ id: Number(params.id), total: newTotal ?? cu.total, rev: patch.rev ?? cu.rev });
