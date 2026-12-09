@@ -791,6 +791,12 @@ export default function Calculator40Client({ customers = [], priceOverride, line
     if (np != null && (!Number.isInteger(np) || np < minP || np > maxP)) return `จำนวน${prod.pLabel || "บาน"}ต้องเป็นจำนวนเต็ม ${minP}–${maxP}`;
     return "";
   })();
+  // พิมพ์เมตรในช่อง ซม. (เลข < 30 ในรุ่นหลังคา/กลาสเฮ้าส์/พื้นไม้เทียม) → เสนอแก้ ×100 ให้กดทีเดียว (เจ้าของ 9 ธ.ค.69 เซลล์พิมพ์ 6.74 แล้วราคาไม่ขึ้น)
+  const unitFix = (() => {
+    if (!prod || prod.composite || !(prod.roofShape || prod.spanMeters || prod.dimLabels?.meters)) return null;
+    const mk = (v: string, set: (x: string) => void) => { const n = Number(v); return v !== "" && n > 0 && n < 30 ? { n, cm: Math.round(n * 1000) / 10, set } : null; };
+    return mk(w, setW) ?? mk(h, setH);
+  })();
   const ok = result && !("error" in result) && !inputErr;
   // ราคาที่ "กำลังเลือกอยู่" — ต้องเป็นสูตรเดียวกับตอนกดเพิ่มเข้ารายการ (pushQuoteItem)
   //   ขายส่ง (ผลิตอย่างเดียว) ใช้ยอดหลังลด mfgOnlyNet · รวมบานย่อย (ผสมบาน/หลังคาหลายช่วง) ด้วย
@@ -1617,17 +1623,17 @@ export default function Calculator40Client({ customers = [], priceOverride, line
                   {/* ทุกรุ่นกรอก ซม. (เจ้าของ 2 ธ.ค.69 "แก้หน่วยให้เป็น ซม. ทั้งหมด" · เดิมหลังคากรอกเมตร) · หลังคาใช้ป้าย "ยื่น" แทน "สูง" */}
                   {prod.multiSide === "d" ? (
                     // จั่วหลายด้าน: ยาวช่วงกรอกรายด้าน แต่ "ลึก 2 สโลป" ใช้ค่าเดียวทั้งหลัง = ช่องกว้างนี้
-                    <Field label="กว้าง — ลึก 2 สโลป (ซม.)" value={w} onChange={setW} />
+                    <Field label="กว้าง — ลึก 2 สโลป (ซม.)" value={w} onChange={setW} fixM />
                   ) : prod.multiSide ? null : (prod.roofShape || prod.spanMeters) ? (
                     <>
-                      <Field label="ความกว้าง (ซม.)" value={w} onChange={setW} />
-                      <Field label="ยื่น (ซม.)" value={h} onChange={setH} />
+                      <Field label="ความกว้าง (ซม.)" value={w} onChange={setW} fixM />
+                      <Field label="ยื่น (ซม.)" value={h} onChange={setH} fixM />
                     </>
                   ) : prod.dimLabels?.meters ? (
                     // รุ่นที่ไฟล์ถอดทุนกรอกเป็นเมตร + ใช้ชื่อช่องของตัวเอง (พื้นไม้เทียม: กว้างพื้น/ยาวพื้น)
                     <>
-                      <Field label={prod.dimLabels.w} value={w} onChange={setW} />
-                      <Field label={prod.dimLabels.h} value={h} onChange={setH} />
+                      <Field label={prod.dimLabels.w} value={w} onChange={setW} fixM />
+                      <Field label={prod.dimLabels.h} value={h} onChange={setH} fixM />
                     </>
                   ) : (
                     <>
@@ -2387,7 +2393,15 @@ export default function Calculator40Client({ customers = [], priceOverride, line
                   )}
                 </div>
               ) : (
-                <p className="mt-5 text-sm text-red-700 bg-red-50 rounded-xl px-4 py-3">คิดราคาไม่ได้: {inputErr || (result as any)?.error || "ตรวจอินพุต"}</p>
+                <div className="mt-5 text-sm text-red-700 bg-red-50 rounded-xl px-4 py-3">
+                  <p>คิดราคาไม่ได้: {inputErr || (result as any)?.error || "ตรวจอินพุต"}</p>
+                  {unitFix && (
+                    <button type="button" onClick={() => unitFix.set(String(unitFix.cm))}
+                      className="press mt-2 rounded-lg border border-amber-400 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900">
+                      ถ้าหมายถึง {unitFix.n} เมตร กดตรงนี้ → แก้เป็น {unitFix.cm.toLocaleString("th-TH")} ซม.
+                    </button>
+                  )}
+                </div>
               ))}
 
               {/* สรุปบานย่อย/ช่วงเพิ่ม (ผสมบาน G1 + หลังคาหลายช่วง G3) — บวกรวมยอดขาย+ทุน แยกจาก main แต่รวมเป็นรายการเดียวตอนขึ้นใบ */}
@@ -2953,13 +2967,27 @@ export default function Calculator40Client({ customers = [], priceOverride, line
   );
 }
 
-function Field({ label, value, onChange, narrow, placeholder }: { label: string; value: string; onChange: (v: string) => void; narrow?: boolean; placeholder?: string }) {
+function Field({ label, value, onChange, narrow, placeholder, fixM }: {
+  label: string; value: string; onChange: (v: string) => void; narrow?: boolean; placeholder?: string;
+  /** ช่อง ซม. ที่คนชินพิมพ์เมตร (หลังคา ฯลฯ) — เลข < 30 ขึ้นปุ่มแก้ ×100 ใต้ช่อง */
+  fixM?: boolean;
+}) {
+  const n = Number(value);
+  const fix = fixM && value !== "" && n > 0 && n < 30 ? Math.round(n * 1000) / 10 : null;
   return (
-    <label className={`block ${narrow ? "w-28" : ""}`}>
-      <span className="text-xs font-medium text-ink-3">{label}</span>
-      <input type="number" value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)}
-        className="w-full glass-soft rounded-lg px-3 py-2 mt-1 outline-none tabular-nums" />
-    </label>
+    <div className={narrow ? "w-28" : ""}>
+      <label className="block">
+        <span className="text-xs font-medium text-ink-3">{label}</span>
+        <input type="number" value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)}
+          className={"w-full glass-soft rounded-lg px-3 py-2 mt-1 outline-none tabular-nums" + (fix != null ? " ring-2 ring-amber-400" : "")} />
+      </label>
+      {fix != null && (
+        <button type="button" onClick={() => onChange(String(fix))}
+          className="press mt-1 w-full rounded-lg border border-amber-400 bg-amber-50 px-2 py-1.5 text-left text-[11.5px] font-semibold leading-snug text-amber-900">
+          ⚠ ช่องนี้เป็น ซม. — ถ้าหมายถึง {n} เมตร กดตรงนี้ = {fix.toLocaleString("th-TH")} ซม.
+        </button>
+      )}
+    </div>
   );
 }
 
