@@ -48,7 +48,12 @@ export default async function ReceiptPrintPage({ params }: { params: { id: strin
 
   // เอกสาร A4 1 ชุด — copyLabel = "ต้นฉบับ"/"สำเนา" (มุมขวา) · cls คุมการพิมพ์ · itemCell = ช่องรายการ (ต้นฉบับแก้ได้ · สำเนาอ่านอย่างเดียว)
   const Doc = (copyLabel: string, cls: string, itemCell: React.ReactNode) => (
-    <div className={`rc-doc ${cls} mx-auto my-6 bg-white shadow-lg print:shadow-none print:my-0`} style={{ width: "210mm", minHeight: "297mm", padding: "16mm", boxSizing: "border-box" }}>
+    <div className={`rc-doc ${cls} relative mx-auto my-6 bg-white shadow-lg print:shadow-none print:my-0`} style={{ width: "210mm", minHeight: "297mm", padding: "16mm", boxSizing: "border-box" }}>
+      {(rc as { is_voided?: boolean }).is_voided && (
+        <div aria-hidden className="pointer-events-none absolute inset-0 flex items-center justify-center" style={{ zIndex: 5 }}>
+          <span style={{ transform: "rotate(-24deg)", fontSize: "88pt", fontWeight: 800, lineHeight: 1, color: "rgba(200,30,30,0.28)", border: "6px solid rgba(200,30,30,0.28)", borderRadius: "6mm", padding: "6mm 14mm" }}>ยกเลิก</span>
+        </div>
+      )}
       <PrintLetterhead
         docTitle="ใบเสร็จรับเงิน/ใบกำกับภาษี"
         docColor={DOC_COLORS.receipt}

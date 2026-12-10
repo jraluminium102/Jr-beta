@@ -2,13 +2,15 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getProfile, canWrite } from "@/lib/auth";
+import { can } from "@/lib/rbac";
 import { Card, Badge } from "@/components/ui";
 import Icon from "@/components/Icon";
-import { baht } from "@/lib/money";
+import { baht, receiptRegrossFix } from "@/lib/money";
 import { ddmy } from "@/lib/format";
 import VoidReceiptButton from "./VoidReceiptButton";
 import EditReceiptDateButton from "./EditReceiptDateButton";
 import EditReceiptAmountsButton from "./EditReceiptAmountsButton";
+import ReissueReceiptButton from "./ReissueReceiptButton";
 import { EditDocHeaderModal } from "@/components/finance/EditDocHeaderModal";
 import type { Receipt } from "@/lib/types";
 
@@ -51,6 +53,26 @@ export default async function ReceiptDetail({ params }: { params: { id: string }
     refCode = bn?.code ?? null;
   }
 
+  // ยอดบนใบเสร็จ "เกินเงินที่รับของงวด" (คิดย้อนขึ้นผิดตอนติ๊กหัก ณ ที่จ่าย · บั๊กก่อน 10 ธ.ค.69) → แถบเตือน + ปุ่มออกใหม่แทน
+  //   ตรวจเฉพาะใบที่มีหัก + ผูกใบวางบิล (ใบส่วนใหญ่ไม่เข้า = ไม่มี query เพิ่ม) · อ่านอะไรไม่ได้ = ไม่ขึ้นแถบ (ไม่เดา)
+  let fixWith: ReturnType<typeof receiptRegrossFix> = null;
+  let fixNo: ReturnType<typeof receiptRegrossFix> = null;
+  let settledAmt = 0;
+  if (!rc.is_voided && rc.billing_note_id && rcWht > 0) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const sbAny = supabase as any;
+    const { data: bnW } = await sbAny.from("billing_notes").select("wht_rate").eq("id", rc.billing_note_id).maybeSingle();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const instId = (rc as any).installment_id;
+    const { data: instW } = instId ? await sbAny.from("billing_installments").select("*").eq("id", instId).maybeSingle() : { data: null };
+    const { data: feW, error: feErr } = await sbAny.from("finance_entries").select("amount").eq("receipt_id", rc.id).eq("is_voided", false);
+    if (bnW && !feErr && (!instId || instW) && (feW ?? []).length <= 1) {
+      settledAmt = (feW ?? []).length === 1 ? Number(feW[0].amount) || 0 : Number(rc.amount) || 0;
+      fixWith = receiptRegrossFix(rcAny, bnW, instW, settledAmt);
+      fixNo = fixWith ? receiptRegrossFix(rcAny, bnW, instW, settledAmt, 0) : null;
+    }
+  }
+
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between flex-wrap gap-2">
@@ -80,6 +102,20 @@ export default async function ReceiptDetail({ params }: { params: { id: string }
           )}
         </div>
       </div>
+
+      {fixWith && fixNo && (
+        <div className="bg-amber-50 border border-amber-300 rounded-2xl px-5 py-3 text-sm text-amber-900 flex items-center justify-between gap-3 flex-wrap">
+          <div>
+            <b>ยอดบนใบเสร็จนี้ไม่ตรงใบวางบิล</b> — รวมทั้งสิ้นบนใบ {baht(rcGross)} บาท แต่ยอดที่รับของงวดนี้ {baht(settledAmt)} บาท
+            <div className="text-xs text-amber-800 mt-0.5">กดออกใหม่ ระบบจะยกเลิกใบนี้แล้วออกใบใหม่ให้ยอดตรง · เงินที่รับไว้ไม่เปลี่ยน</div>
+          </div>
+          {profile && can(profile.role, "finance", "void") && (
+            <ReissueReceiptButton receiptId={rc.id} code={rc.code}
+              old={{ base_amt: rcBase, vat_rate: Number(rc.vat_rate) || 0, vat_amt: Number(rc.vat_amt) || 0, wht_rate: rcWhtRate, wht_amt: rcWht, net: Number(rc.net) || 0 }}
+              withWht={fixWith} noWht={fixNo} />
+          )}
+        </div>
+      )}
 
       {rc.is_voided && (
         <div className="bg-red-50 border border-red-200 rounded-2xl px-5 py-3 text-sm text-red-800">

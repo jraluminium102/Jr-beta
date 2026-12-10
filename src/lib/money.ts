@@ -206,6 +206,37 @@ export function splitReceiptAmounts(
   return splitGrossLessWht(amount, vatRate, whtRate);
 }
 
+/**
+ * ใบเสร็จที่ "รวมทั้งสิ้นเกินเงินที่รับของงวด" เพราะถูกคิดย้อนขึ้นผิด (บั๊กก่อน 10 ธ.ค.69: บิลยอดเต็ม + ติ๊กหัก ณ ที่จ่าย)
+ *   → คืนยอดที่ถูก (สูตรเดียวกับออกใบเสร็จปกติ) สำหรับ "ออกใหม่แทนใบเดิม" · ไม่เข้าเคส = null
+ *   ใช้ทั้งหน้าใบเสร็จ (ขึ้นแถบเตือน + ปุ่ม) และ POST /api/receipts/[id]/reissue — ตัดสินที่เดียว
+ *   settled = เงินที่รับจริงของงวด (รายการรับเงินที่ผูกใบเสร็จ) · whtRateOverride = 0 เมื่อลูกค้าโอนเต็มไม่หัก
+ *   ตั้งใจแคบ: ไม่แตะบิลหักระดับใบ / งวดบิลค่าแรง / ใบที่ไม่มีหัก / ใบที่ยอดรวมไม่เกินเงินที่รับ (เช่น แก้ยอดเองตั้งใจ)
+ */
+export function receiptRegrossFix(
+  rc: { base_amt?: number | null; amount?: number | null; vat_rate?: number | null; vat_amt?: number | null; wht_rate?: number | null; wht_amt?: number | null },
+  bill: { wht_rate?: number | null } | null | undefined,
+  inst: { base_amt?: number | null; wht_rate?: number | null; amount?: number | null } | null | undefined,
+  settled: number,
+  whtRateOverride?: number,
+): { amount: number; base_amt: number; vat_rate: number; vat_amt: number; wht_rate: number; wht_amt: number; net: number } | null {
+  if (inst && inst.base_amt != null) return null;
+  if (amountIsNetOfWht(bill, inst)) return null;
+  if (!((Number(rc.wht_amt) || 0) > 0)) return null;
+  const S = round2(Number(settled) || 0);
+  if (!(S > 0)) return null;
+  // (นักบัญชี 10 ธ.ค.69) เงินที่รับต้อง = ยอดงวดบนใบวางบิล — ถ้ารายการรับเงินถูกลงเป็น "เงินหลังหัก" (25,272 ทั้งที่งวด 26,001)
+  //   จะถอด VAT จากยอดต่ำ → ฐานภาษีต่ำกว่าจริง → ไม่ออกใหม่อัตโนมัติ ให้คนตรวจเอง
+  if (inst && inst.amount != null && Math.abs(S - round2(Number(inst.amount) || 0)) > 0.01) return null;
+  const oldVat = Number(rc.vat_amt) || 0;
+  const oldBase = rc.base_amt != null ? Number(rc.base_amt) || 0 : (Number(rc.amount) || 0) - oldVat;
+  if (!(round2(oldBase + oldVat) > S + 0.01)) return null;
+  const vr = Number(rc.vat_rate) || 0;
+  const wr = whtRateOverride != null ? Math.max(0, Number(whtRateOverride) || 0) : Number(rc.wht_rate) || 0;
+  const s = splitReceiptAmounts(S, vr, wr, false);
+  return { amount: S, base_amt: s.base, vat_rate: vr, vat_amt: s.vat, wht_rate: wr, wht_amt: s.wht, net: s.cash };
+}
+
 // อัตราหัก ณ ที่จ่าย — ปรับที่จุดเดียวนี้
 // ✅ เจ้าของยืนยัน 15 ก.ค.69: "หักทั้งยอดที่ตั้งไว้ — ดึงงวด 1 แล้วเลือกหัก 3 ก็หักทั้งยอดที่ดึง"
 //    = สัญญาเป็น "จ้างทำของ" → หัก 3% ทั้งก้อน (ของ+แรง) ไม่แยกค่าแรง/ค่าของ · ตรง ท.ป.4/2528 ข้อ 8
