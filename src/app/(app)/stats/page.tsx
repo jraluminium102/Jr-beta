@@ -92,6 +92,10 @@ function rangeFor(key: string, period: "calendar" | "acct" = "calendar"): { from
     if (key.startsWith("m:")) return acctRange(key.slice(2));
     if (key === "this_month") return { from: acctRange(curKey).from, to: ymd(now) };
     if (key === "last_month") { const [y, m] = curKey.split("-").map(Number); return acctRange(ymd(new Date(y, m - 2, 1)).slice(0, 7)); }
+    const [cy, cm] = curKey.split("-").map(Number);
+    if (key === "last_year") return { from: acctRange(`${cy - 1}-01`).from, to: acctRange(`${cy - 1}-12`).to };
+    if (key === "12m") return { from: acctRange(ymd(new Date(cy, cm - 12, 1)).slice(0, 7)).from, to: ymd(now) };
+    return { from: acctRange(`${cy}-01`).from, to: ymd(now) }; // ytd
   }
   if (key.startsWith("m:")) { const [y, m] = key.slice(2).split("-").map(Number); return { from: `${key.slice(2)}-01`, to: ymd(new Date(y, m, 0)) }; }
   if (key === "this_month") return { from: ymd(new Date(now.getFullYear(), now.getMonth(), 1)), to: ymd(now) };
@@ -120,7 +124,6 @@ type ModalState = { title: string; rows: Row[]; kind: "money" | "quoted" | "coho
 
 export default function StatsPage() {
   const [sel, setSel] = useState("this_month");
-  const period = "calendar" as const; // ปุ่ม "รอบบัญชี 29–28" เอาออก (เจ้าของสั่ง 10 ธ.ค.69 — ไม่ตรงวันตัดยอดจริง) · ใช้เดือนปฏิทินอย่างเดียว
   const [tab, setTab] = useState<TabKey>("stats");
   const [data, setData] = useState<Stats | null>(null);
   const [loading, setLoading] = useState(true);
@@ -140,6 +143,10 @@ export default function StatsPage() {
     if (m === "kpi") u.searchParams.set("v", "kpi"); else u.searchParams.delete("v");
     window.history.replaceState(null, "", u.toString());
   };
+
+  // รอบเดือน: ยอดขายจริง = เดือนปฏิทิน (ปุ่มสลับ "รอบบัญชี 29–28" เอาออก 10 ธ.ค.69) · ยอดขาย KPI = ตัดยอดค่าคอมวันที่ 28
+  //   ยอดวันที่ 29–31 ยกไปรวมเดือนถัดไป → เดือน M = 29 ของเดือนก่อน → 28 ของเดือน M (เจ้าของสั่ง 10 ธ.ค.69)
+  const period: "calendar" | "acct" = mode === "kpi" ? "acct" : "calendar";
 
   const load = useCallback(async (key: string, per: "calendar" | "acct", md: "actual" | "kpi") => {
     const my = ++seq.current; // กันคำตอบเก่ามาทับเมื่อกดเปลี่ยนช่วงเร็ว ๆ
@@ -202,7 +209,7 @@ export default function StatsPage() {
         </div>
         <span className="text-[12.5px] text-ink-3">
           {mode === "kpi"
-            ? "ยอดงาน ณ ตอนมัดจำ — แก้ใบหรือ Rev หลังมัดจำ ยอดไม่เปลี่ยน (แบบสมุดจดมือ · ใช้คิดค่าคอม)"
+            ? "ยอดงาน ณ ตอนมัดจำ — แก้ใบหรือ Rev หลังมัดจำ ยอดไม่เปลี่ยน · ตัดยอดวันที่ 28 ยอดวันที่ 29–31 ยกไปเดือนถัดไป (แบบสมุดจดมือ · ใช้คิดค่าคอม)"
             : "ยอดงานปัจจุบัน — แก้ใบหรือ Rev หลังมัดจำ ยอดเปลี่ยนตาม"}
         </span>
       </div>
@@ -1013,7 +1020,7 @@ function LedgerTable({ rows, canFin, onChanged, title, period, kpi, canEdit, sal
                         <div className="text-[12px] text-ink-3 mt-0.5 truncate max-w-[260px]" title={r.line}>{r.line || "–"}{r.job_code && <span> · {r.job_code}</span>}</div>
                       </td>
                       <td className={`${td} text-center tabular-nums text-ink-3`}>{r.kind === "ADDON" ? <span className="text-[12px]">ไม่ผ่านประเมิน</span> : fmtDate(r.assess_date)}</td>
-                      <td className={`${td} text-center tabular-nums font-medium`}>{fmtDate(r.date)}</td>
+                      <td className={`${td} text-center tabular-nums font-medium`}>{fmtDate(r.date)}{period === "acct" && r.date && Number(r.date.slice(8, 10)) >= 29 && <div className="text-[11px] font-normal text-emerald-800" title="มัดจำวันที่ 29–31 ของเดือนก่อน ยกมารวมเดือนนี้">ยกมา</div>}</td>
                       {canFin && <td className={`${td} text-right tabular-nums`} title={r.vat ? `รับจริงรวม VAT ${baht(r.deposit_gross ?? 0)} บาท` : undefined}>{baht(r.deposit ?? 0)}
                         {r.adj.deposit && <div className="text-[11px] text-sky-800" title={`ระบบคิดได้ ${baht(r.deposit_auto ?? 0)} บาท`}><span className="rounded bg-sky-100 px-1">แก้เอง</span> เดิม {baht(r.deposit_auto ?? 0)}</div>}</td>}
                       {canFin && <td className={`${td} text-right tabular-nums text-ink-3`}>{(r.fee ?? 0) ? baht(r.fee ?? 0) : "–"}
