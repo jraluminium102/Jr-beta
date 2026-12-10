@@ -3,7 +3,7 @@ import { getProfile } from "@/lib/auth";
 import { can } from "@/lib/rbac";
 import { ok, fail, UNAUTHORIZED, FORBIDDEN } from "@/lib/bff";
 import { applyInstallmentPayment } from "@/lib/billing";
-import { effectiveBillVat, splitCashReceived, billVatDecision } from "@/lib/money";
+import { effectiveBillVat, splitReceiptAmounts, billVatDecision, amountIsNetOfWht } from "@/lib/money";
 import { getDocCutoff } from "@/lib/doc-cutoff";
 import { nextDocumentCode } from "@/lib/doc-code";
 import { businessDateIssue } from "@/lib/date-guard";
@@ -132,6 +132,7 @@ export async function POST(req: Request) {
   //   งวดเก่า/ทั้งใบ → splitCashReceived gross-up ระดับใบเหมือนเดิม (amount เป็นยอดหลัง WHT · ฐาน=A/(1+r−w))
   //   ⚠ WHT ไม่ลดฐาน VAT (ม.50/69 ทวิ) · หน้าพิมพ์ห้ามคิดเอง (เอกสารภาษีต้องนิ่ง)
   let vat_amt: number, base_amt: number, wht_amt: number, wht_rate: number, vatRateUsed: number;
+  let cashNet = amount; // เงินสดที่รับจริง (ค่าตั้งต้น = ยอดที่ลงรับ)
   if (bookedTax) {
     base_amt = bookedTax.base; vat_amt = bookedTax.vat; wht_amt = bookedTax.wht;
     wht_rate = bookedTax.wht_rate; vatRateUsed = bookedTax.vat_rate;
@@ -142,10 +143,17 @@ export async function POST(req: Request) {
     const clientWht = [0, 1, 2, 3, 5].includes(Number(body.wht_rate)) ? Number(body.wht_rate) : null;
     wht_rate = clientWht != null ? clientWht : (instBookedRates ? instBookedRates.wht_rate : (Number(bn.wht_rate) || 0));
     const effVat = clientVat != null ? clientVat : (instBookedRates ? instBookedRates.vat_rate : vat_rate);
-    const split = splitCashReceived(amount, effVat, wht_rate);
+    // ยอดงวดถูกหัก ณ ที่จ่ายมาแล้วหรือยัง? (เจ้าของแจ้ง 10 ธ.ค.69 · INV2569120008 ยอดไม่ตรงใบวางบิล)
+    //   บิลมีหักระดับใบ (bn.wht_rate>0 → total/ยอดงวด = หลังหัก) หรืองวด booked ที่มีหัก → ยอดงวด = เงินสดหลังหัก → gross-up เหมือนเดิม
+    //   บิลไม่มีหัก (ยอดงวด = ยอดเต็มรวม VAT) แต่ผู้ออกใบติ๊กหัก → ถอด VAT จากยอดเต็ม แล้วหักออก = ตรงกับที่ใบวางบิลโชว์
+    //   เดิม gross-up ทุกกรณี → ฐาน/VAT/รวมทั้งสิ้น บนใบเสร็จสูงกว่าใบวางบิล (26,001 → 26,751.03) + VAT ขายเกินจริง
+    const amountNetOfWht = amountIsNetOfWht(bn, instBookedRates ? { base_amt: 1, wht_rate: instBookedRates.wht_rate } : null);
+    const split = splitReceiptAmounts(amount, effVat, wht_rate, amountNetOfWht);
     vat_amt = split.vat; base_amt = split.base; wht_amt = split.wht; vatRateUsed = effVat;
+    cashNet = split.cash;
   }
-  const net = amount; // net = เงินสดที่รับจริงเสมอ (ต้องกระทบยอดกับ finance_entries/statement ได้)
+  // net = เงินสดที่รับจริง · amount = ยอดที่ลงรับ/ปิดงวด (= ฐาน+VAT เมื่อยอดงวดเป็นยอดเต็ม) — โครงเดียวกับ PATCH /amounts (net = amount − wht)
+  const net = cashNet;
 
   // issue_date = tax point ของใบเสร็จ/ใบกำกับภาษี — คุมทั้งเลขเอกสารและ header (คำนวณครั้งเดียวใช้ร่วมกัน)
   const issueDate = body.issue_date || new Date().toISOString().slice(0, 10);

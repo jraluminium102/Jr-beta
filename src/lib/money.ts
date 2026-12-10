@@ -159,6 +159,53 @@ export function splitCashReceived(
   return { base, vat, wht, gross: round2(base + vat) };
 }
 
+/**
+ * แยกยอดใบเสร็จ เมื่อยอดตั้งต้นเป็น "ยอดเต็มรวม VAT" (ยังไม่ถูกหัก ณ ที่จ่าย) แล้วลูกค้าหัก ณ ที่จ่ายตอนจ่าย
+ *   = ใบวางบิลที่ไม่มีหักระดับใบ (ยอดงวดเป็นยอดเต็ม) แต่โชว์ "หัก 3% งวดสุดท้าย" / ผู้ออกใบติ๊กหักตอนออกใบเสร็จ
+ *   ฐาน + VAT = ยอดเต็ม (ไม่ gross-up) · หัก = ฐาน × w% · เงินสดรับ = ยอดเต็ม − หัก
+ * ต้นเหตุ (เจ้าของแจ้ง 10 ธ.ค.69 · BL2569100056 → INV2569120008): เดิมใช้ splitCashReceived ซึ่งมองยอดงวดเป็น
+ *   "เงินสดหลังหักแล้ว" → ดันฐานขึ้น 26,001 → 26,751.03 ใบเสร็จไม่ตรงใบวางบิล + VAT ขายเกินจริง
+ * ตัวอย่าง: ยอดเต็ม 26,001 · VAT 7% · หัก 3% → ฐาน 24,300 · VAT 1,701 · หัก 729 · เงินสดรับ 25,272
+ */
+export function splitGrossLessWht(
+  grossInclVat: number, vatRate: number, whtRate: number,
+): { base: number; vat: number; wht: number; gross: number; cash: number } {
+  const s = splitCashReceived(grossInclVat, vatRate, 0); // ฐาน + VAT = ยอดเต็ม เป๊ะ (ฐานอุ้มเศษ)
+  const w = Math.max(0, Number(whtRate) || 0);
+  const wht = round2((s.base * w) / 100);
+  return { base: s.base, vat: s.vat, wht, gross: s.gross, cash: round2(s.gross - wht) };
+}
+
+/**
+ * ยอดงวด/ยอดบิลนี้ "ถูกหัก ณ ที่จ่ายมาแล้ว" ไหม — ตัวตัดสินเดียว ใช้ทั้งตอนออกใบเสร็จ, จอพรีวิว, และปุ่มแก้ยอดใบเสร็จ
+ *   งวด booked (มี base_amt · บิลค่าแรง) → ดูอัตราหักของงวดนั้น (ยอดงวด = ฐาน+VAT−หัก)
+ *   งวดปกติ/บิลไม่มีงวด → ดูอัตราหักระดับใบ (bn.wht_rate>0 = total และยอดงวดเป็นยอดหลังหัก)
+ *   false = ยอดเป็นยอดเต็มรวม VAT (การหักเกิดตอนลูกค้าจ่าย · รายการรับเงินต้องปิดลูกหนี้เต็มยอด)
+ */
+export function amountIsNetOfWht(
+  bill: { wht_rate?: number | null } | null | undefined,
+  inst?: { base_amt?: number | null; wht_rate?: number | null } | null,
+): boolean {
+  if (inst && inst.base_amt != null) return (Number(inst.wht_rate) || 0) > 0;
+  return (Number(bill?.wht_rate) || 0) > 0;
+}
+
+/**
+ * แหล่งเดียวของ "แยกยอดบนใบเสร็จ" — จอพรีวิวกับ POST /api/receipts ต้องเรียกตัวนี้ทั้งคู่
+ *   amountIsNetOfWht = true  → ยอดที่ตั้งถูกหัก ณ ที่จ่ายมาแล้ว (บิลมีหักระดับใบ / งวด booked ที่มีหัก) → gross-up เหมือนเดิม
+ *   amountIsNetOfWht = false → ยอดที่ตั้งเป็นยอดเต็มรวม VAT → ถอด VAT แล้วหักออก (ตรงกับที่ใบวางบิลโชว์)
+ *   cash = เงินสดที่ได้รับจริง
+ */
+export function splitReceiptAmounts(
+  amount: number, vatRate: number, whtRate: number, amountIsNetOfWht: boolean,
+): { base: number; vat: number; wht: number; gross: number; cash: number } {
+  if (amountIsNetOfWht || !(Number(whtRate) > 0)) {
+    const s = splitCashReceived(amount, vatRate, whtRate);
+    return { ...s, cash: round2(Number(amount) || 0) };
+  }
+  return splitGrossLessWht(amount, vatRate, whtRate);
+}
+
 // อัตราหัก ณ ที่จ่าย — ปรับที่จุดเดียวนี้
 // ✅ เจ้าของยืนยัน 15 ก.ค.69: "หักทั้งยอดที่ตั้งไว้ — ดึงงวด 1 แล้วเลือกหัก 3 ก็หักทั้งยอดที่ดึง"
 //    = สัญญาเป็น "จ้างทำของ" → หัก 3% ทั้งก้อน (ของ+แรง) ไม่แยกค่าแรง/ค่าของ · ตรง ท.ป.4/2528 ข้อ 8
@@ -292,8 +339,8 @@ export function lastInstallmentWht(
   if (ovWht(last) > 0) return { seq: last.seq, rate: Number(last.footer_override?.wht_rate) || LAST_INST_WHT_RATE, wht: ovWht(last), fromOverride: true };
   const amt = Number(last.amount) || 0;
   if (amt <= 0) return null;
-  const base = round2(amt / (1 + vr / 100));
-  return { seq: last.seq, rate: LAST_INST_WHT_RATE, wht: round2(base * LAST_INST_WHT_RATE / 100), fromOverride: false };
+  // ใช้ตัวเดียวกับใบเสร็จ (splitGrossLessWht) → ยอดหักบนใบวางบิล = ยอดหักบนใบเสร็จ เป๊ะทุกสตางค์
+  return { seq: last.seq, rate: LAST_INST_WHT_RATE, wht: splitGrossLessWht(amt, vr, LAST_INST_WHT_RATE).wht, fromOverride: false };
 }
 
 export function billInstallmentLabel(
