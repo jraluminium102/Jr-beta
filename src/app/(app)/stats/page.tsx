@@ -119,7 +119,7 @@ type ModalState = { title: string; rows: Row[]; kind: "money" | "quoted" | "coho
 
 export default function StatsPage() {
   const [sel, setSel] = useState("this_month");
-  const [period, setPeriod] = useState<"calendar" | "acct">("calendar");
+  const period = "calendar" as const; // ปุ่ม "รอบบัญชี 29–28" เอาออก (เจ้าของสั่ง 10 ธ.ค.69 — ไม่ตรงวันตัดยอดจริง) · ใช้เดือนปฏิทินอย่างเดียว
   const [tab, setTab] = useState<TabKey>("stats");
   const [data, setData] = useState<Stats | null>(null);
   const [loading, setLoading] = useState(true);
@@ -170,12 +170,6 @@ export default function StatsPage() {
             <option value="">เลือกเดือน…</option>
             {months.map((m) => <option key={m} value={`m:${m}`}>{monthLabel(m)}</option>)}
           </select>
-          <div className="flex gap-1 glass rounded-xl p-1 text-[12px]" title="รอบเดือนที่ใช้จัดกลุ่ม: ปฏิทิน 1–สิ้นเดือน หรือ รอบบัญชี 29 เดือนก่อน → 28 (แบบที่บัญชีสรุปเทียบเป้า)">
-            {([["calendar", "ปฏิทิน"], ["acct", "รอบบัญชี 29–28"]] as const).map(([k, th]) => (
-              <button key={k} onClick={() => setPeriod(k)}
-                className={`press rounded-lg px-2.5 py-1.5 font-medium ${period === k ? "bg-ink text-white" : "text-ink-2 hover:bg-white/60"}`}>{th}</button>
-            ))}
-          </div>
           <div className="flex gap-1.5 glass rounded-xl p-1">
             {PRESETS.map((r) => (
               <button key={r.key} onClick={() => setSel(r.key)}
