@@ -5,9 +5,14 @@
  *
  * วิธีคิด (อ่านอย่างเดียว ไม่เก็บอะไรเพิ่ม · คิดย้อนจากประวัติที่ระบบเก็บอยู่แล้ว):
  *   จุดตรึง T = เวลาที่ "บันทึกเงินมัดจำก้อนแรก" ของงาน (finance_entries DEPOSIT ตัวแรก รวมตัวที่ถูกยกเลิกทีหลัง)
- *               ไม่มี = สิ้นวันมัดจำ (เวลาไทย)
+ *               แต่ไม่เกินสิ้นวันมัดจำ (เวลาไทย) — บันทึกย้อนหลัง/นำเข้าทีหลัง ไม่ทำให้การแก้ใบระหว่างนั้นหลุดเข้ามา (QA 10 ธ.ค.69)
+ *               ไม่มีรายการเงิน = สิ้นวันมัดจำ
+ *   ข้อจำกัดที่รู้: บิลที่ยกเลิกก่อน T แต่ไม่มี audit การยกเลิก ใช้ updated_at แทน (ถูกแตะทีหลัง = อาจนับเกิน) · ยอดแยกหมวดสินค้าในหน้าไม่ได้ตรึง
  *   1) ใบวางบิลที่ยังใช้อยู่ ณ T → Σ ยอดก่อน VAT ของแต่ละใบ ณ T
  *        ยอด ณ T = ยอดเดิมใน audit ของ "การแก้ยอดครั้งแรกหลัง T" (ไม่มี = ไม่เคยแก้ = ยอดปัจจุบัน)
+ *        ⚠ audit ของใบวางบิลเพิ่งเริ่มเก็บได้จริง 10 ธ.ค.69 (เดิม record_id เป็น uuid → เลขบิลใส่ไม่ได้ หายเงียบ)
+ *          งานที่มัดจำก่อน KPI_AUDIT_SINCE จึงดูจาก "ประวัติ Rev ใบเสนอ" แทน: ใบเสนอของบิลถูกแก้ยอดหลัง T
+ *          → ใช้ยอดใบเสนอ ณ T (ลองกับสมุดจดมือ พ.ย.69: คุณอภิวัฒน์ 70,000 · คุณอติคุณ 106,000 ตรง)
  *        ใบที่ถูกยกเลิกหลัง T นับด้วย (ตอนมัดจำยังใช้อยู่) — เว้นแต่ใบเสนอเดียวกันมีใบที่ยังใช้อยู่ ณ T อีกใบ (ใบซ้ำ) → นับใบที่ยังอยู่
  *        ใบที่ออกหลัง T ไม่นับ (เพิ่มงานหลังมัดจำ = อัปเดตหลังมัดจำ)
  *   2) ไม่มีบิล ณ T → ใบเสนอล่าสุดที่มีอยู่ ณ T (ยอด ณ T จากประวัติ Rev ถ้ามี)
@@ -26,7 +31,8 @@ export type KpiQuote = {
   id: number; job_id: string | null; status: string;
   total: number | null; vat_amt: number | null; created_at?: string | null;
 };
-export type KpiAudit = { action: string; record_id: string | number | null; old_value: unknown; created_at: string };
+/** rid = เลขเอกสารที่ไม่ใช่ uuid (audit() เก็บไว้ใน new_value._record_id เพราะคอลัมน์ record_id เป็น uuid) */
+export type KpiAudit = { action: string; record_id: string | number | null; rid?: string | number | null; old_value: unknown; created_at: string };
 export type KpiQuoteRev = { quotation_id: number; created_at: string; total: unknown; vat_amt: unknown };
 export type KpiDepositEntry = { job_id: string | null; created_at: string | null };
 export type KpiValue = { net: number; total: number; src: "bill" | "quote" };
@@ -35,6 +41,9 @@ export type KpiValue = { net: number; total: number; src: "bill" | "quote" };
 export const KPI_BILL_AUDIT_ACTIONS = [
   "UPDATE_BILLING_TOTAL", "UPDATE_BILLING_BREAKDOWN", "REVISE_BILLING_AFTER_PAYMENT", "UPDATE_INSTALLMENTS", "VOID_BILLING_NOTE",
 ] as const;
+
+/** งานที่บันทึกมัดจำตั้งแต่เวลานี้ = ประวัติแก้ยอดบิลใน audit ครบ → เชื่อ audit อย่างเดียว · ก่อนหน้านี้ดูประวัติ Rev ใบเสนอก่อน */
+export const KPI_AUDIT_SINCE = Date.parse("2026-12-11T00:00:00+07:00");
 
 const num = (v: unknown): number => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -70,14 +79,16 @@ export function buildKpiIndex<Q extends KpiQuote>(input: {
   const billsByJob = new Map<string, KpiBill[]>();
   for (const b of input.bills) { if (!b.job_id) continue; const a = billsByJob.get(b.job_id) ?? []; a.push(b); billsByJob.set(b.job_id, a); }
   const quotesByJob = new Map<string, Q[]>();
-  for (const q of input.quotes) { if (!q.job_id) continue; const a = quotesByJob.get(q.job_id) ?? []; a.push(q); quotesByJob.set(q.job_id, a); }
+  const quoteById = new Map<number, Q>();
+  for (const q of input.quotes) { quoteById.set(q.id, q); if (!q.job_id) continue; const a = quotesByJob.get(q.job_id) ?? []; a.push(q); quotesByJob.set(q.job_id, a); }
 
   // ประวัติแก้ยอด / ยกเลิก ของแต่ละบิล (เรียงเก่า → ใหม่)
   const changesByBill = new Map<string, { at: number; oldTotal: number }[]>();
   const voidAtByBill = new Map<string, number>();
   for (const a of input.audits) {
-    if (a.record_id == null) continue;
-    const id = String(a.record_id), at = ms(a.created_at);
+    const rawId = a.rid ?? a.record_id;
+    if (rawId == null || rawId === "") continue;
+    const id = String(rawId), at = ms(a.created_at);
     if (!at) continue;
     if (a.action === "VOID_BILLING_NOTE") { voidAtByBill.set(id, Math.max(voidAtByBill.get(id) ?? 0, at)); continue; }
     const old = auditOldTotal(a.old_value);
@@ -114,6 +125,11 @@ export function buildKpiIndex<Q extends KpiQuote>(input: {
     if (!(cur > 0)) return { net: first.oldTotal, total: first.oldTotal };
     return { net: round2(first.oldTotal * (curNet / cur)), total: round2(first.oldTotal * (curGross / cur)) };
   };
+  const quoteNow = (q: Q) => ({ net: round2(num(q.total) - num(q.vat_amt)), total: round2(num(q.total)) });
+  const quoteAt = (q: Q, t: number): { net: number; total: number } => {
+    const first = (revsByQuote.get(q.id) ?? []).find((r) => r.at > t);
+    return first ? { net: first.net, total: first.total } : quoteNow(q);
+  };
   const billsValueAt = (jobBills: KpiBill[], t: number): KpiValue | null => {
     const act = jobBills.filter((b) => activeAt(b, t));
     if (!act.length) return null;
@@ -124,19 +140,23 @@ export function buildKpiIndex<Q extends KpiQuote>(input: {
       const live = g.filter((b) => !cancelled(b));
       // ทุกใบของใบเสนอนี้ถูกยกเลิกทีหลัง (ยกเลิกแล้วออกใหม่) → ใบล่าสุด ณ T คือใบที่ใช้มัดจำ
       const use = live.length ? live : [g.slice().sort((x, y) => ms(y.created_at) - ms(x.created_at) || y.id - x.id)[0]];
+      // งานที่มัดจำก่อนเริ่มเก็บ audit บิลได้: ใบเสนอของบิลถูกแก้ยอดหลัง T → ยอดใบเสนอ ณ T (ทั้งกลุ่มนับครั้งเดียว)
+      const q = use[0].quotation_id != null ? quoteById.get(Number(use[0].quotation_id)) : undefined;
+      if (q && q.status !== "cancelled" && t < KPI_AUDIT_SINCE) {
+        const qa = quoteAt(q, t), qn = quoteNow(q);
+        if (Math.abs(qa.net - qn.net) > 0.5) { net += qa.net; total += qa.total; continue; }
+      }
       for (const b of use) { const v = billAt(b, t); net += v.net; total += v.total; }
     }
     return { net: round2(net), total: round2(total), src: "bill" };
-  };
-  const quoteAt = (q: Q, t: number): { net: number; total: number } => {
-    const first = (revsByQuote.get(q.id) ?? []).find((r) => r.at > t);
-    return first ? { net: first.net, total: first.total } : { net: round2(num(q.total) - num(q.vat_amt)), total: round2(num(q.total)) };
   };
 
   /** ยอดงาน ณ ตอนมัดจำ ของงานหนึ่ง · null = คิดไม่ได้ (ไม่มีเอกสาร) → ใช้ยอดปัจจุบัน */
   function valueAtDeposit(jobId: string, depositDate: string | null | undefined): KpiValue | null {
     const dd = String(depositDate ?? "").slice(0, 10);
-    const t = depositAt.get(jobId) ?? (/^\d{4}-\d{2}-\d{2}$/.test(dd) ? endOfThaiDay(dd) : 0);
+    const eod = /^\d{4}-\d{2}-\d{2}$/.test(dd) ? endOfThaiDay(dd) : 0;
+    const rec = depositAt.get(jobId) ?? 0;
+    const t = rec && eod ? Math.min(rec, eod) : rec || eod;
     if (!t) return null;
     const jb = billsByJob.get(jobId) ?? [];
     const a = billsValueAt(jb, t);

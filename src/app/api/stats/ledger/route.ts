@@ -23,6 +23,7 @@ const iso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "วันที่ต้อ
 const jobPatch = z.object({
   job_id: z.string().uuid(),
   net: money.nullable().optional(),
+  kpi_net: money.nullable().optional(),   // ยอดงานในหน้า "ยอดขาย KPI" (null = กลับไปใช้ยอดที่ระบบคิด ณ ตอนมัดจำ)
   deposit: money.nullable().optional(),
   onsite: z.boolean().nullable().optional(),
   excluded: z.boolean().optional(),

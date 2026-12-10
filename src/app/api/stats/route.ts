@@ -5,6 +5,7 @@ import { can } from "@/lib/rbac";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { fetchAllPaged } from "@/lib/supabase/fetch-all";
 import { LEDGER_ADJUST_KEY, MANUAL_PREFIX, parseLedgerAdjust, type LedgerManual } from "@/lib/stats-ledger";
+import { buildKpiIndex, KPI_BILL_AUDIT_ACTIONS, type KpiAudit, type KpiQuoteRev, type KpiDepositEntry } from "@/lib/stats-kpi";
 import { isPhotoQueue } from "@/lib/photo-queue";
 import { LEAD_SOURCES, LEAD_SOURCE_LABEL, leadSourceKey, leadSourceFromCode, normLeadCode, hasLeadInfo, type LeadSource } from "@/lib/queue";
 
@@ -120,8 +121,8 @@ type JobRow = {
   onsite_deposit: boolean | null; customer_kind: "NEW" | "OLD" | "ADDON" | "SPECIAL" | null; ledger_note: string | null;
 };
 type Kind = "NEW" | "OLD" | "ADDON" | "SPECIAL";
-type QuoteRow = { id: number; job_id: string | null; issue_date: string | null; status: string; subtotal: number | null; discount_amt: number | null; vat_amt: number | null; vat_rate: number | null; total: number | null; revision_no: number | null };
-type BillRow = { id: number; job_id: string | null; quotation_id: number | null; issue_date: string | null; total: number | null; vat_amt: number | null; wht_amt: number | null; status: string };
+type QuoteRow = { id: number; job_id: string | null; issue_date: string | null; status: string; subtotal: number | null; discount_amt: number | null; vat_amt: number | null; vat_rate: number | null; total: number | null; revision_no: number | null; created_at?: string | null };
+type BillRow = { id: number; job_id: string | null; quotation_id: number | null; issue_date: string | null; total: number | null; vat_amt: number | null; wht_amt: number | null; status: string; created_at?: string | null; updated_at?: string | null };
 type ItemRow = { name: string | null; qty: number | null; category: string | null; line_total: number | null; quotation_id: number };
 type QueueRow = {
   id: string; job_id: string | null; customer_name: string | null; sales_id: string | null; address: string | null; contact_channel: string | null; job_type: string | null; queue_date: string | null; status: string; line_contact: string | null; assess_fee: number | null; old_customer: boolean | null; target_customer_id: number | null; target_job_id: string | null;
@@ -144,6 +145,8 @@ export const GET = withRoute(async (req: Request) => {
   if (from > to) return err("วันเริ่มต้องไม่เกินวันสิ้นสุด", 400);
   // รอบเดือน: calendar (1–สิ้นเดือน) หรือ acct = รอบบัญชี 29 ของเดือนก่อน → 28 (บัญชีสรุปยอดรอบนี้เทียบเป้า) · มีผลกับการจัดกลุ่ม "รายเดือน" เท่านั้น ช่วง from/to มาจากหน้าเว็บ
   const period = url.searchParams.get("period") === "acct" ? "acct" : "calendar";
+  // โหมดยอดขาย (เจ้าของ 10 ธ.ค.69): actual = ยอดปัจจุบัน (หน้าเดิม) · kpi = ยอดงาน ณ ตอนมัดจำ ไม่ขยับตามการแก้ใบหลังมัดจำ (แบบสมุดจดมือ/ค่าคอม)
+  const kpiMode = url.searchParams.get("mode") === "kpi";
   // คีย์เดือนของวันที่: รอบบัญชี วันที่ ≥29 นับเป็นเดือนถัดไป
   const monthKeyOf = (iso: string): string => {
     const d = d10(iso); if (!d) return "";
@@ -188,10 +191,10 @@ export const GET = withRoute(async (req: Request) => {
   const [jobs, quotes, bills, queueRowsAll, salesRes, custRows, issues, depFin, goalRes, adjRes] = await Promise.all([
     fetchJobs(),
     paged<QuoteRow>("ใบเสนอราคา", (f, t) => sb.from("quotations")
-      .select("id, job_id, issue_date, status, subtotal, discount_amt, vat_amt, vat_rate, total, revision_no")
+      .select("id, job_id, issue_date, status, subtotal, discount_amt, vat_amt, vat_rate, total, revision_no, created_at")
       .order("id", { ascending: true }).range(f, t)),
     paged<BillRow>("ใบวางบิล", (f, t) => sb.from("billing_notes")
-      .select("id, job_id, quotation_id, issue_date, total, vat_amt, wht_amt, status")
+      .select("id, job_id, quotation_id, issue_date, total, vat_amt, wht_amt, status, created_at, updated_at")
       .not("job_id", "is", null)
       .order("id", { ascending: true }).range(f, t)),
     fetchQueues(),
@@ -269,6 +272,25 @@ export const GET = withRoute(async (req: Request) => {
   const qsd = (j: JobRow): string | null => d10(j.quote_sent_date) || firstSentIssue.get(j.id) || null;
   const qNet = (q: QuoteRow) => num(q.total) - num(q.vat_amt);
   type Val = { net: number; total: number; src: "bill" | "quote" | "none" | "manual" };
+  // ── ยอดขาย KPI: โหลดประวัติที่ใช้คิด "ยอด ณ ตอนมัดจำ" เฉพาะโหมดนี้ (src/lib/stats-kpi.ts) ──
+  //   โหลดไม่ครบ = ล้มทั้งคำขอ — ห้ามโชว์ยอดปัจจุบันในชื่อ "ยอด KPI" เงียบ ๆ (ใช้จ่ายค่าคอม)
+  let kpiIdx: { valueAtDeposit: (jobId: string, depositDate: string | null | undefined) => { net: number; total: number; src: "bill" | "quote" } | null } | null = null;
+  if (kpiMode) {
+    let kpiFail = "";
+    const onFail = (e: unknown) => { kpiFail = (e as { message?: string })?.message ?? "โหลดไม่สำเร็จ"; };
+    const [audits, quoteRevs, depEntries] = await Promise.all([
+      fetchAllPaged<KpiAudit>((f, t) => sb.from("audit_logs").select("id, action, record_id, rid:new_value->>_record_id, old_value, created_at")
+        .in("action", [...KPI_BILL_AUDIT_ACTIONS]).order("id", { ascending: true }).range(f, t), 1000, onFail),
+      fetchAllPaged<KpiQuoteRev>((f, t) => sb.from("quotation_revisions").select("id, quotation_id, created_at, total:snapshot->total, vat_amt:snapshot->vat_amt")
+        .order("id", { ascending: true }).range(f, t), 1000, onFail),
+      // เงินมัดจำทุกก้อนรวมที่ยกเลิกทีหลัง — ใช้ "เวลาที่บันทึกก้อนแรก" เป็นจุดตรึงยอด
+      fetchAllPaged<KpiDepositEntry>((f, t) => sb.from("finance_entries").select("id, job_id, created_at").eq("type", "DEPOSIT")
+        .order("id", { ascending: true }).range(f, t), 1000, onFail),
+    ]);
+    if (kpiFail) return err("โหลดประวัติสำหรับยอดขาย KPI ไม่สำเร็จ: " + kpiFail + " — ลองใหม่อีกครั้ง", 500);
+    if (warnings.some((w) => w.startsWith("ใบเสนอราคา") || w.startsWith("ใบวางบิล"))) return err("โหลดใบเสนอ/ใบวางบิลไม่ครบ — ยอดขาย KPI คิดไม่ได้ ลองใหม่อีกครั้ง", 500);
+    kpiIdx = buildKpiIndex<QuoteRow>({ bills, quotes, audits, quoteRevs, depositEntries: depEntries, pickQuote: pick });
+  }
   // ยอดที่ระบบคิดเอง (ไม่รวมที่แก้ด้วยมือ) — เก็บไว้โชว์เทียบในตาราง
   const autoValueOf = (j: JobRow): Val => {
     const b = billByJob.get(j.id); if (b && b.n > 0) return { net: b.net, total: b.total, src: "bill" };
@@ -276,9 +298,23 @@ export const GET = withRoute(async (req: Request) => {
     return { net: 0, total: 0, src: "none" };
   };
   // ยอดที่ใช้จริง: รายการเพิ่มเอง / ยอดงานที่แก้เอง ชนะค่าที่ระบบคิด (ยอดที่กรอก = ก่อน VAT · หลัง VAT คิดจากอัตราของงาน)
-  const valueOf = (j: JobRow): Val => {
+  // ยอด KPI ที่ระบบคิดเอง = ยอด ณ ตอนมัดจำ (งานที่ยังไม่มัดจำ/คิดย้อนไม่ได้ = ยอดปัจจุบัน)
+  const kpiAutoOf = (j: JobRow): Val => {
+    if (!kpiIdx || !j.deposit_date || manualOf(j)) return autoValueOf(j);
+    const k = kpiIdx.valueAtDeposit(j.id, j.deposit_date);
+    return k ?? autoValueOf(j);
+  };
+  const modeAutoOf = (j: JobRow): Val => (kpiMode ? kpiAutoOf(j) : autoValueOf(j));
+  // ยอดงานที่แก้เอง: โหมด KPI ใช้ช่องของตัวเอง (kpi_net) ก่อน แล้วค่อยยอดที่แก้ไว้เดิม (net — ตั้งให้ตรงสมุดบัญชีอยู่แล้ว)
+  const netOverOf = (j: JobRow): number | undefined => { const a = adjOf(j); return kpiMode ? a?.kpi_net ?? a?.net : a?.net; };
+  // ยอดปัจจุบัน (แบบหน้า "ยอดขายจริง") — โหมด KPI ส่งไปโชว์เทียบข้างยอด KPI
+  const valueNowOf = (j: JobRow): Val => {
     const m = manualOf(j); const over = m ? m.net : adjOf(j)?.net;
-    if (over == null) return autoValueOf(j);
+    return over == null ? autoValueOf(j) : { net: over, total: 0, src: "manual" };
+  };
+  const valueOf = (j: JobRow): Val => {
+    const m = manualOf(j); const over = m ? m.net : netOverOf(j);
+    if (over == null) return modeAutoOf(j);
     return { net: over, total: vatOf(j) ? Math.round(over * (1 + vatRateOf(j) / 100) * 100) / 100 : over, src: "manual" };
   };
   // ใบเสนอที่ใช้ฝั่ง "ขาย" ของหมวดสินค้า: ใบที่ผูกบิลจริงก่อน → ไม่มีก็ใบล่าสุด
@@ -470,7 +506,7 @@ export const GET = withRoute(async (req: Request) => {
     onsite: cur.onsite, vat_count: cur.vat, kind_auto: cur.kind_auto,
     ledger_manual: cur.ledger_manual, ledger_edited: cur.ledger_edited, ledger_excluded: cur.ledger_excluded,
     onsite_by_sales: Object.entries(depositedIn(from, to).filter(onsiteOf).reduce((acc, j) => { const n = salesOf(j); acc[n] = (acc[n] ?? 0) + 1; return acc; }, {} as Record<string, number>)).map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n),
-    goal_monthly: mask(goalMonthly), period,
+    goal_monthly: mask(goalMonthly), period, mode: kpiMode ? "kpi" : "actual",
     cancelled_after_deposit: cur.cancelled_after_deposit, cancelled_after_deposit_amount: mask(cur.cancelled_after_deposit_amount),
     // เฉลี่ยต่องาน ตัดงานที่ไม่มียอดออกจากตัวหาร (นักบัญชี)
     avg_ticket: mask(cur.deposited - cur.zero > 0 ? cur.revenue / (cur.deposited - cur.zero) : 0),
@@ -499,6 +535,7 @@ export const GET = withRoute(async (req: Request) => {
     manual: boolean; adj: { net: boolean; deposit: boolean; onsite: boolean; sales: boolean; fee: boolean }; net_auto: number | null; deposit_auto: number | null; onsite_auto: boolean; sales_auto: string; fee_auto: number | null;
     // แบบสมุดบัญชี
     line: string; assess_date: string | null; deposit: number | null; deposit_gross: number | null; fee: number | null; vat: boolean; kind: Kind; kind_auto: boolean; kind_guess: Kind; onsite: boolean; ledger_note: string; cancelled: boolean;
+    net_now?: number | null; // โหมด KPI: ยอดปัจจุบัน (แบบหน้า "ยอดขายจริง") ไว้โชว์เทียบ
   };
   const stageOf = (j: JobRow) => (won(j) ? "WON" : isCancelled(j) ? "LOST" : qsd(j) ? "QUOTED" : "ASSESSED");
   const rowOf = (j: JobRow, date: string | null, v: Val | null, extra?: Partial<Row>): Row => ({
@@ -508,9 +545,9 @@ export const GET = withRoute(async (req: Request) => {
     line: lineOf(j), assess_date: d10(j.assess_date) || null, deposit: mask(depositOf(j)), deposit_gross: mask(depositGrossOf(j)), fee: mask(feeOf(j)), vat: vatOf(j),
     kind: kindOf(j), kind_auto: kindAuto(j), kind_guess: kindGuess(j), onsite: onsiteOf(j), ledger_note: String(j.ledger_note ?? "").trim(), cancelled: isCancelled(j),
     manual: manualById.has(j.id),
-    adj: { net: adjOf(j)?.net != null, deposit: adjOf(j)?.deposit != null, onsite: adjOf(j)?.onsite != null, sales: !manualById.has(j.id) && !!adjOf(j)?.sales, fee: !manualById.has(j.id) && adjOf(j)?.fee != null },
+    adj: { net: netOverOf(j) != null && (!kpiMode || Math.abs((netOverOf(j) ?? 0) - modeAutoOf(j).net) >= 0.5), deposit: adjOf(j)?.deposit != null, onsite: adjOf(j)?.onsite != null, sales: !manualById.has(j.id) && !!adjOf(j)?.sales, fee: !manualById.has(j.id) && adjOf(j)?.fee != null },
     sales_auto: salesAutoOf(j), fee_auto: mask(feeAutoOf(j)),
-    net_auto: mask(manualById.has(j.id) ? 0 : autoValueOf(j).net), deposit_auto: mask(manualById.has(j.id) ? 0 : depositAutoOf(j)), onsite_auto: manualById.has(j.id) ? false : onsiteAutoOf(j),
+    net_auto: mask(manualById.has(j.id) ? 0 : modeAutoOf(j).net), ...(kpiMode ? { net_now: mask(valueNowOf(j).net) } : {}), deposit_auto: mask(manualById.has(j.id) ? 0 : depositAutoOf(j)), onsite_auto: manualById.has(j.id) ? false : onsiteAutoOf(j),
     ...extra,
   });
   const byDateDesc = (a: Row, b: Row) => String(b.date ?? "").localeCompare(String(a.date ?? ""));

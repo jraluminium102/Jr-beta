@@ -21,6 +21,7 @@ type Row = {
   id: string; job_code: string | null; customer_name: string; date: string | null; net: Money; net_vat: Money; sales: string; area: string; src: "bill" | "quote" | "none" | "manual"; stage: string; days?: number | null; note?: string;
   // แก้สมุดบัญชีด้วยมือ (24 พ.ย.69): manual = รายการที่เพิ่มเอง · adj = ช่องที่ตั้งทับ · *_auto = ค่าที่ระบบคิดเอง
   manual: boolean; adj: { net: boolean; deposit: boolean; onsite: boolean; sales?: boolean; fee?: boolean }; net_auto: Money; deposit_auto: Money; onsite_auto: boolean; sales_auto?: string; fee_auto?: Money;
+  net_now?: Money; // โหมดยอดขาย KPI: ยอดปัจจุบัน (ยอดขายจริง) ไว้เทียบ
   line: string; assess_date: string | null; deposit: Money; deposit_gross: Money; fee: Money; vat: boolean; kind: Kind; kind_auto: boolean; kind_guess: Kind; onsite: boolean; ledger_note: string; cancelled: boolean;
 };
 type LeadRow = { assessed: number; won_cohort: number; close_rate: number; deposited: number; revenue: Money; deposit_sum: Money };
@@ -35,7 +36,7 @@ type Stats = {
     revenue_from_quote: number; revenue_zero: number; revenue_multi_quote: number; cancelled_after_deposit: number; cancelled_after_deposit_amount: Money; avg_ticket: Money;
     deposit_sum: Money; deposit_gross_sum: Money; fee_sum: Money; kinds: Record<Kind, number>; kinds_amount: Record<Kind, Money>; onsite: number; vat_count: number; kind_auto: number;
     ledger_manual?: number; ledger_edited?: number; ledger_excluded?: number;
-    onsite_by_sales: { name: string; n: number }[]; goal_monthly: Money; period: "calendar" | "acct";
+    onsite_by_sales: { name: string; n: number }[]; goal_monthly: Money; period: "calendar" | "acct"; mode?: "actual" | "kpi";
     prev: { from: string; to: string; assessed: number; quoted: number; deposited: number; revenue: Money; quoted_amount: Money };
     cohort: { assessed: number; quoted: number; won: number; lost: number; pending: number; quote_rate: number; close_rate: number; close_rate_of_quoted: number; won_amount: Money; pending_amount: Money; lag_median_days: number; immature: boolean };
     quotation_docs: number; ext_quotes: number; ext_pct: number;
@@ -128,12 +129,24 @@ export default function StatsPage() {
   const months = useMemo(() => monthOptions(), []);
   const seq = useRef(0);
 
-  const load = useCallback(async (key: string, per: "calendar" | "acct") => {
+  // โหมดยอดขาย (เจ้าของสั่ง 10 ธ.ค.69): จริง = ยอดปัจจุบัน · KPI = ยอด ณ ตอนมัดจำ (แก้ใบ/Rev หลังมัดจำยอดไม่เปลี่ยน — แบบสมุดจดมือ)
+  //   จำไว้ใน URL (?v=kpi) เปิดลิงก์ตรงเข้าโหมด KPI ได้ · null = ยังไม่ได้อ่าน URL (ยังไม่โหลด กันยิงสองรอบ)
+  const [mode, setMode] = useState<"actual" | "kpi" | null>(null);
+  useEffect(() => { setMode(new URLSearchParams(window.location.search).get("v") === "kpi" ? "kpi" : "actual"); }, []);
+  const switchMode = (m: "actual" | "kpi") => {
+    if (m === mode) return;
+    setMode(m);
+    const u = new URL(window.location.href);
+    if (m === "kpi") u.searchParams.set("v", "kpi"); else u.searchParams.delete("v");
+    window.history.replaceState(null, "", u.toString());
+  };
+
+  const load = useCallback(async (key: string, per: "calendar" | "acct", md: "actual" | "kpi") => {
     const my = ++seq.current; // กันคำตอบเก่ามาทับเมื่อกดเปลี่ยนช่วงเร็ว ๆ
     setLoading(true); setErr("");
     try {
       const { from, to } = rangeFor(key, per);
-      const res = await fetch(`/api/stats?from=${from}&to=${to}&period=${per}`, { cache: "no-store" });
+      const res = await fetch(`/api/stats?from=${from}&to=${to}&period=${per}${md === "kpi" ? "&mode=kpi" : ""}`, { cache: "no-store" });
       const json = await res.json();
       if (my !== seq.current) return;
       if (!res.ok || !json.success) throw new Error(json.error ?? "โหลดสถิติไม่สำเร็จ");
@@ -141,8 +154,8 @@ export default function StatsPage() {
     } catch (e) { if (my === seq.current) setErr(e instanceof Error ? e.message : "เกิดข้อผิดพลาด"); }
     finally { if (my === seq.current) setLoading(false); }
   }, []);
-  useEffect(() => { load(sel, period); }, [sel, period, load]);
-  const reload = () => load(sel, period);
+  useEffect(() => { if (mode) load(sel, period, mode); }, [sel, period, mode, load]);
+  const reload = () => { if (mode) load(sel, period, mode); };
 
   // ปิด modal ด้วย Esc + ล็อกสกรอลพื้นหลัง
   useEffect(() => {
@@ -162,6 +175,7 @@ export default function StatsPage() {
         <h1 className="text-xl font-bold text-brand-dark flex items-center gap-2.5">
           <span className="text-white rounded-xl w-9 h-9 inline-flex items-center justify-center bg-brand shadow-brand"><Icon name="chart" size={18} /></span>
           สถิติ &amp; KPI
+          {mode === "kpi" && <span className="rounded-lg bg-emerald-700 px-2 py-0.5 text-xs font-bold text-white">ยอดขาย KPI</span>}
           {data && <span className="text-sm font-medium text-ink-3">· {rangeTxt}</span>}
         </h1>
         <div className="flex items-center gap-2 flex-wrap">
@@ -178,6 +192,32 @@ export default function StatsPage() {
           </div>
         </div>
       </div>
+
+      <div className="flex items-center gap-x-3 gap-y-1.5 flex-wrap">
+        <div className="flex gap-1.5 glass rounded-xl p-1 w-fit" role="group" aria-label="เลือกแบบยอดขาย">
+          {([["actual", "ยอดขายจริง"], ["kpi", "ยอดขาย KPI"]] as const).map(([k, th]) => (
+            <button key={k} onClick={() => switchMode(k)} aria-pressed={mode === k}
+              className={`press rounded-lg px-4 py-1.5 text-sm font-bold ${mode === k ? (k === "kpi" ? "bg-emerald-700 text-white" : "bg-ink text-white") : "text-ink-2 hover:bg-white/60"}`}>{th}</button>
+          ))}
+        </div>
+        <span className="text-[12.5px] text-ink-3">
+          {mode === "kpi"
+            ? "ยอดงาน ณ ตอนมัดจำ — แก้ใบหรือ Rev หลังมัดจำ ยอดไม่เปลี่ยน (แบบสมุดจดมือ · ใช้คิดค่าคอม)"
+            : "ยอดงานปัจจุบัน — แก้ใบหรือ Rev หลังมัดจำ ยอดเปลี่ยนตาม"}
+        </span>
+      </div>
+
+      {data && data.summary.mode === "kpi" && data.can_finance && (() => {
+        const ch = data.lists.deposits.filter((r) => !r.cancelled && r.net != null && r.net_now != null && Math.abs((r.net ?? 0) - (r.net_now ?? 0)) >= 1);
+        if (!ch.length) return null;
+        const diff = ch.reduce((a, r) => a + ((r.net_now ?? 0) - (r.net ?? 0)), 0);
+        return (
+          <div className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-900 flex items-center gap-2 flex-wrap">
+            <span>ช่วงนี้มี <b>{ch.length} งาน</b> ที่ยอดเปลี่ยนหลังมัดจำ — ยอดขายจริงตอนนี้{diff >= 0 ? "มากกว่า" : "น้อยกว่า"}ยอด KPI รวม <b>{baht(Math.abs(diff))} บาท</b></span>
+            <button onClick={() => open(`งานที่ยอดเปลี่ยนหลังมัดจำ (${ch.length} งาน) — ตัวเลขที่โชว์คือยอด KPI`, ch)} className="press rounded-lg border border-emerald-400 bg-white px-2.5 py-1 text-[12.5px] font-semibold text-emerald-800">ดูรายการ</button>
+          </div>
+        );
+      })()}
 
       <div className="flex gap-1.5 glass rounded-xl p-1 w-fit">
         {([{ k: "stats", label: "สถิติ", icon: "chart" }, { k: "ledger", label: "สมุดบัญชี (ยอดมัดจำ)", icon: "file" }, { k: "kpi", label: "KPI ทีมงาน", icon: "users" }] as const).map((t) => (
@@ -809,7 +849,7 @@ function LedgerTab({ data, reload }: { data: Stats; reload: () => void }) {
         </p>
       </div>
 
-      <LedgerTable rows={L.deposits} canFin={canFin} onChanged={reload} period={s.period} title={`ลูกค้ามัดจำ ${fmtRange(data.range.from, data.range.to)}`}
+      <LedgerTable rows={L.deposits} canFin={canFin} onChanged={reload} period={s.period} kpi={s.mode === "kpi"} title={`ลูกค้ามัดจำ ${fmtRange(data.range.from, data.range.to)}`}
         canEdit={!!data.can_ledger_edit} salesNames={data.sales_names ?? []} excluded={L.ledger_excluded ?? []} />
     </div>
   );
@@ -823,8 +863,8 @@ function monthKeyClient(iso: string | null, period: "calendar" | "acct"): string
   return `${y}-${String(m).padStart(2, "0")}`;
 }
 type KindFilter = "ALL" | Kind | "ONSITE" | "AUTO";
-function LedgerTable({ rows, canFin, onChanged, title, period, canEdit, salesNames: allSales, excluded }: {
-  rows: Row[]; canFin: boolean; onChanged: () => void; title: string; period: "calendar" | "acct";
+function LedgerTable({ rows, canFin, onChanged, title, period, kpi, canEdit, salesNames: allSales, excluded }: {
+  rows: Row[]; canFin: boolean; onChanged: () => void; title: string; period: "calendar" | "acct"; kpi?: boolean;
   /** แก้สมุดบัญชีด้วยมือได้ (เพิ่มรายการ · แก้ยอด · เอาออก · ตั้งมัดจำหน้างาน) */
   canEdit: boolean; salesNames: string[]; excluded: Row[];
 }) {
@@ -981,7 +1021,8 @@ function LedgerTable({ rows, canFin, onChanged, title, period, canEdit, salesNam
                       {canFin && <td className={`${td} text-right tabular-nums font-bold text-[15px]`}>{baht(r.net ?? 0)}
                         {r.src === "quote" && <div className="text-[11px] font-normal text-amber-700">จากใบเสนอ ยังไม่วางบิล</div>}
                         {r.src === "none" && <div className="text-[11px] font-normal text-red-700">ไม่มียอด</div>}
-                        {r.adj.net && <div className="text-[11px] font-normal text-sky-800" title={`ระบบคิดได้ ${baht(r.net_auto ?? 0)} บาท`}><span className="rounded bg-sky-100 px-1">แก้เอง</span> เดิม {baht(r.net_auto ?? 0)}</div>}</td>}
+                        {r.adj.net && <div className="text-[11px] font-normal text-sky-800" title={`ระบบคิดได้ ${baht(r.net_auto ?? 0)} บาท`}><span className="rounded bg-sky-100 px-1">แก้เอง</span> เดิม {baht(r.net_auto ?? 0)}</div>}
+                        {kpi && r.net_now != null && Math.abs((r.net ?? 0) - r.net_now) >= 1 && <div className="text-[11px] font-normal text-emerald-800" title="ยอดในหน้า ยอดขายจริง (แก้ใบหลังมัดจำแล้วเปลี่ยนตาม)">ยอดจริงตอนนี้ {baht(r.net_now)}</div>}</td>}
                       <td className={`${td} text-center text-[12.5px] text-ink-3`}>{r.vat ? "Vat" : ""}</td>
                       <td className={`${td} text-center`}>
                         {r.cancelled ? <span className="text-[12px]">{KIND_TH[r.kind].short}</span> : (
@@ -1072,7 +1113,7 @@ function LedgerTable({ rows, canFin, onChanged, title, period, canEdit, salesNam
       )}
 
       {editing !== undefined && (
-        <LedgerEditModal row={editing} salesNames={allSales} onClose={() => setEditing(undefined)} onSaved={onChanged} />
+        <LedgerEditModal row={editing} salesNames={allSales} kpi={kpi} onClose={() => setEditing(undefined)} onSaved={onChanged} />
       )}
     </Card>
   );

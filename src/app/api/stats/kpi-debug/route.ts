@@ -30,7 +30,7 @@ export const GET = withRoute(async (req: Request) => {
   const { data: bills } = await sb.from("billing_notes").select("id, code, status, quotation_id, total, vat_amt, wht_amt, created_at, updated_at").eq("job_id", job.id).order("id");
   const ids = ((bills ?? []) as { id: number }[]).map((b) => String(b.id));
   const { data: audits, error: aErr } = ids.length
-    ? await sb.from("audit_logs").select("id, action, table_name, record_id, old_value, created_at").in("action", [...KPI_BILL_AUDIT_ACTIONS]).in("record_id", ids).order("id")
+    ? await sb.from("audit_logs").select("id, action, table_name, rid:new_value->>_record_id, old_value, created_at").in("action", [...KPI_BILL_AUDIT_ACTIONS]).in("new_value->>_record_id", ids).order("id")
     : { data: [], error: null };
   const { data: deps } = await sb.from("finance_entries").select("id, type, amount, payment_date, is_voided, created_at, billing_installment_id").eq("job_id", job.id).order("created_at");
   const { data: quotes } = await sb.from("quotations").select("id, code, status, total, vat_amt, issue_date, created_at, revision_no").eq("job_id", job.id).order("id");
