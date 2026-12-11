@@ -2,6 +2,7 @@
 //   รัน: node scripts/verify-floor-queue.mjs
 import { buildLineExport, fmtQueueTime } from "../src/lib/floor-queue/line-export.mjs";
 import { rangeDays, rangeLabel, rangeEnd, isMultiDay, addDaysIso, diffDays, RANGE_MAX_DAYS } from "../src/lib/floor-queue/range.mjs";
+import { matchesName, searchKey, hasQuery } from "../src/lib/floor-queue/search.mjs";
 
 let pass = 0, fail = 0;
 const eq = (name, got, want) => {
@@ -11,6 +12,18 @@ const eq = (name, got, want) => {
   console.log(`  got : ${JSON.stringify(got)}`);
   console.log(`  want: ${JSON.stringify(want)}`);
 };
+
+// ── ค้นหาชื่อลูกค้า (หน้าคิวงานพื้น + ปฏิทินนัด · 11 ธ.ค.69) ──
+eq("ค้น: พิมพ์ชื่อเปล่า เจอชื่อที่มี คุณ + ช่องว่าง + วงเล็บ", matchesName("คุณ สมชาย (บางนา)", "สมชาย"), true);
+eq("ค้น: พิมพ์ คุณ นำหน้า เจอชื่อที่ไม่มี คุณ", matchesName("สมชาย ใจดี", "คุณสมชาย"), true);
+eq("ค้น: เว้นวรรคไม่ตรงกันก็เจอ", matchesName("สมชาย ใจดี", "สมชายใจ"), true);
+eq("ค้น: อังกฤษไม่สนตัวพิมพ์", matchesName("Mr. John", "john"), true);
+eq("ค้น: ชื่อที่ขึ้นต้นด้วย คุณ จริง (คุณากร) พิมพ์กลางคำก็เจอ", matchesName("คุณากร", "ณากร"), true);
+eq("ค้น: คนละชื่อไม่เจอ", matchesName("คุณสมศรี", "สมชาย"), false);
+eq("ค้น: คำค้นว่าง = ไม่ตรงใคร", matchesName("คุณสมชาย", "   "), false);
+eq("ค้น: พิมพ์แค่ คุณ = ยังไม่ค้น", hasQuery("คุณ"), false);
+eq("ค้น: ชื่อว่าง/null ไม่พัง", matchesName(null, "สมชาย"), false);
+eq("ค้น: searchKey ตัด คุณ + ช่องว่าง", searchKey(" คุณ สม ชาย "), "สมชาย");
 
 // ── helper ──
 eq("fmtQueueTime ตัดศูนย์นำหน้าชั่วโมง", fmtQueueTime("09:00"), "9.00");
