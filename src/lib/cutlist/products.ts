@@ -28,7 +28,14 @@ const SWING_DOOR_DEF = { hwColor: "ขาว", lockType: "ล็อคปกต�
 //   + เพิ่ม CDQ/ปลายกลอน (บานลอง) ให้ครบชุดกับ SOLID_DOOR — ประตูเดี่ยว/บานเปิดตระกูลนี้ไม่มีบานลอง (N คงที่ 1) → เป็น 0 เสมอ (พอร์ตตามไฟล์)
 // opt.fileSet = "woodjamb": ชุดอุปกรณ์ตาม ครอบวงกบไม้_ตัด ⑥ ตรงตัว (18 ก.ย.69 "ตีให้เท่าไฟล์เด๊ะ ๆ")
 //   ไม่มี สปิงก็อท/ฉากประคองมุม · มีซิลิโคน ROUNDUP(2×(ก+ส)/100×2/12.5) หลอด (ไม่ตัดสต็อก)
-function casementDoorHardware(hasSill: (o: CutInput) => boolean, sashN: (o: CutInput) => number = () => 1, opt: { fileSet?: "woodjamb" } = {}): HardwareDef[] {
+// opt.leafW (10 ธ.ค.69 ไฟล์ JR-FUJI บานเปิด V.1): กว้างของแต่ละใบ — บานพับคิดทีละใบ IF(OR(สูง>300, กว้างใบ>120),5,4) แล้วบวกกัน
+//   ไม่ส่ง = ทุกใบกว้างเท่ากัน (กว้าง÷จำนวนบาน) = ผลเท่าเดิมทุกรุ่น
+// opt.rubber2: รุ่นที่มีช่องแสงข้าง — ยางแยก 2 แถวตามไฟล์ (ยางกรอบบาน คิดเฉพาะใบเปิด · ยางวงกบ คิดทั้งช่อง) เพราะกว้างรวมนับช่องแสงด้วย
+function casementDoorHardware(hasSill: (o: CutInput) => boolean, sashN: (o: CutInput) => number = () => 1, opt: { fileSet?: "woodjamb"; leafW?: (o: CutInput) => number[]; rubber2?: boolean } = {}): HardwareDef[] {
+  const leaves = (o: CutInput) => (opt.leafW ? opt.leafW(o) : Array.from({ length: Math.max(1, sashN(o)) }, () => o.W / Math.max(1, sashN(o))));
+  const r1 = (x: number) => Math.round(x * 10 + 1e-9) / 10;
+  // Cmech สีดำ = คนละรหัส (ไฟล์ JR-FUJI บานเปิด V.1) — ครอบวงกบไม้ยังออกรหัสขาวตัวเดิม เพราะอุปกรณ์รุ่นนั้นวิ่งเข้าทุนคิดราคา 4.0 (ไฟล์ครอบวงกบไม้ไม่ได้ระบุรหัสดำ)
+  const cmech = (black: string, white: string) => (o: CutInput) => (opt.fileSet !== "woodjamb" && o.hwColor === "ดำ" ? black : white);
   // จำนวน "บานลอง" = บานทั้งหมด − ใบหลัก (บานเดี่ยว = 0)
   const childN = (o: CutInput) => Math.max(sashN(o) - 1, 0);
   // นับมือจับ: ใบหลัก (motherHandle) + ใบลอง (childHandle · เฉพาะเมื่อมีบานลอง) — ตรงชีต ⑤ "มือจับ ใบหลัก / ใบลอง"
@@ -36,7 +43,7 @@ function casementDoorHardware(hasSill: (o: CutInput) => boolean, sashN: (o: CutI
     (o.motherHandle === pick ? 1 : 0) + (childN(o) > 0 && o.childHandle === pick ? 1 : 0);
   const wj = opt.fileSet === "woodjamb";
   return [
-    { name: "บานพับ hyda", sku: (o) => (o.hwColor === "ดำ" ? "JR00488" : "JR00489"), qty: (o) => (o.H > 300 || o.W / sashN(o) > 120 ? 5 : 4) * sashN(o), unit: "ตัว" },
+    { name: "บานพับ hyda", sku: (o) => (o.hwColor === "ดำ" ? "JR00488" : "JR00489"), qty: (o) => leaves(o).reduce((a, w) => a + (o.H > 300 || w > 120 ? 5 : 4), 0), unit: "ตัว" },
     // 21 ก.ย.69: กลับมาใช้รหัส "สโตร์จริง" — JR00482/JR00557 มีแต่ในชีต ราคา ERP ของไฟล์ แต่ไม่มีในสโตร์
     //   (ตรวจย้อนหลัง 1 ก.ย.69 ⑧ + เจ้าของเคาะ 27 ส.ค.: สปิงก็อท = JR00592 · ฉากประคองมุม = JR00267 → รวมเป็น JR00480 เมื่อ 4 ก.ย.)
     //   ราคายังยึดไฟล์ (คิดทุน โซลิด/กระทุ้ง = 12 / 5) ผ่าน HWPRICE_BY_PROD — รหัสยึดสโตร์ เพื่อให้ตัดสต็อกได้จริง
@@ -46,9 +53,10 @@ function casementDoorHardware(hasSill: (o: CutInput) => boolean, sashN: (o: CutI
     ]),
     { name: "มือจับ ล็อค+กุญแจ (คิงโบ)", sku: (o) => (o.hwColor === "ดำ" ? "JR00314" : "JR00315"), qty: (o) => handleN(o, "คิงโบ ล็อค+กุญแจ"), unit: "ชุด" },
     { name: "มือจับ ดัมมี่+ดัมมี่ (คิงโบ)", sku: (o) => (o.hwColor === "ดำ" ? "JR00312" : "JR00313"), qty: (o) => handleN(o, "คิงโบ ดัมมี่+ดัมมี่"), unit: "ชุด" },
-    { name: "มือจับ Cmech กุญแจ", sku: "JR00293", qty: (o) => handleN(o, "Cmech กุญแจ+ล็อค"), unit: "ชุด", noStock: true, note: "ไม่ตัดสต็อก" },
-    { name: "มือจับ Cmech ล็อค", sku: "JR00291", qty: (o) => handleN(o, "Cmech กุญแจ+ล็อค") + handleN(o, "Cmech ล็อค+ดัมมี่"), unit: "ชุด" },
-    { name: "มือจับ Cmech ดัมมี่", sku: "JR00289", qty: (o) => handleN(o, "Cmech ล็อค+ดัมมี่") + 2 * handleN(o, "Cmech ดัมมี่+ดัมมี่"), unit: "ชุด" },
+    // 10 ธ.ค.69 ไฟล์ JR-FUJI บานเปิด V.1 (AP8/AY8/AZ8): Cmech สีดำ = คนละรหัส (JR00292/290/288) — เดิมเว็บออกรหัสสีขาวเสมอ
+    { name: "มือจับ Cmech กุญแจ", sku: cmech("JR00292", "JR00293"), qty: (o) => handleN(o, "Cmech กุญแจ+ล็อค"), unit: "ชุด", noStock: true, note: "ไม่ตัดสต็อก" },
+    { name: "มือจับ Cmech ล็อค", sku: cmech("JR00290", "JR00291"), qty: (o) => handleN(o, "Cmech กุญแจ+ล็อค") + handleN(o, "Cmech ล็อค+ดัมมี่"), unit: "ชุด" },
+    { name: "มือจับ Cmech ดัมมี่", sku: cmech("JR00288", "JR00289"), qty: (o) => handleN(o, "Cmech ล็อค+ดัมมี่") + 2 * handleN(o, "Cmech ดัมมี่+ดัมมี่"), unit: "ชุด" },
     otherHandleRow("motherHandle"),
     otherHandleRow("childHandle", { label: "มือจับใบลอง (อื่นๆ)", gate: (o) => childN(o) > 0 }),
     { name: "ตลับกุญแจไฮด้า", sku: (o) => (o.lockType === "มัลติพ้อยล็อค" ? "JR00553" : "JR00551"), qty: () => 1, unit: "ตัว" },
@@ -59,7 +67,12 @@ function casementDoorHardware(hasSill: (o: CutInput) => boolean, sashN: (o: CutI
     { name: "น็อตเฟรม 1\"", sku: "JR00864", qty: (o) => (hasSill(o) ? 8 : 6), unit: "ตัว" },
     // v1 + decisions ข้อ 7: ยาง = ROUND(2×(กว้าง+สูง)/100 × จำนวนบาน) บรรทัดเดียว (เลิกแยก ยางกรอบบาน/ยางวงกบ)
     //   ตรวจ: บานเปิด_ตัด 150×200 1 บาน = 7 ม. · บานเปิดคู่_ตัด 150×200 2 บาน = 14 ม. · ครอบวงกบไม้ 130×210 2 บาน = 14 ม.
-    { name: "ยาง", sku: "JR00771", qty: (o) => Math.round(2 * (o.W + o.H) / 100 * sashN(o)), unit: "เมตร" },
+    ...(opt.rubber2 ? [
+      { name: "ยางกรอบบาน", sku: "JR00771", qty: (o: CutInput) => r1((hasSill(o) ? 2 : 1.5) * leaves(o).reduce((a, w) => a + w + o.H, 0) / 100), unit: "เมตร", note: "เฉพาะใบเปิด · มีธรณี ×2 · ไม่มีธรณี ×1.5 (ตามไฟล์)" },
+      { name: "ยางวงกบ", sku: "JR00771", qty: (o: CutInput) => r1((hasSill(o) ? 2 * (o.W + o.H) : o.W + 2 * o.H) / 100), unit: "เมตร", note: "รอบช่องรวม (ไม่มีธรณี = ไม่นับด้านล่าง)" },
+    ] : [
+      { name: "ยาง", sku: "JR00771", qty: (o: CutInput) => Math.round(2 * (o.W + o.H) / 100 * sashN(o)), unit: "เมตร" },
+    ]),
     ...(wj ? [{ name: "ซิลิโคน ใน+นอก", sku: "JR00504", qty: (o: CutInput) => Math.ceil(2 * (o.W + o.H) / 100 * 2 / 12.5), unit: "หลอด", noStock: true, note: "ไม่ตัดสต็อก (ตามไฟล์)" }] : []),
   ];
 }
@@ -70,28 +83,39 @@ function casementDoorHardware(hasSill: (o: CutInput) => boolean, sashN: (o: CutI
  *   ⚠ ไม่ใช้ casementDoorHardware (ชุดประตู) — ชุดนี้เป็นชุดเฉพาะ FUJI_SWING เอง (มือจับ/CDQ/วิทโก้/ลูกเบี้ยวล็อค ต่างจากประตู)
  */
 /** มือจับหลบมุ้ง KINGBO-FH3016 — เลือกรหัสตาม สี × ด้าน (ราคาเท่ากันหมด เลือกผิดแค่หักสต็อกผิดตัว) */
-const winHandleSku = (o: CutInput) => {
-  const dark = String(o.winHandleColor ?? "อบขาว") === "ดำ";
-  const right = String(o.winHandleSide ?? "ซ้าย") === "ขวา";
-  return dark ? (right ? "JR00317" : "JR00316") : (right ? "JR00319" : "JR00318");
+// 10 ธ.ค.69 ไฟล์ JR-FUJI บานเปิด V.1 (ตาราง BA:BB): มือจับหน้าต่างเลือกยี่ห้อได้ 3 ยี่ห้อ × ด้าน × สี = 12 รหัส
+//   ลำดับในตาราง: [ซ้ายขาว, ขวาขาว, ซ้ายดำ, ขวาดำ] · ตั้งต้น = คิงโบ (เจ้าของเคาะ 27 ส.ค.69 · decisions ข้อ 10) ผลเท่าเดิม
+const WIN_HANDLE_SKU: Record<string, [string, string, string, string]> = {
+  "คิงโบ": ["JR00318", "JR00319", "JR00316", "JR00317"],
+  "เซนซ่า": ["JR00304", "JR00305", "JR00306", "JR00307"],
+  "cmech": ["JR00308", "JR00309", "JR00310", "JR00311"],
 };
+const winHandleSkuOf = (o: CutInput, sideKey: string) => {
+  const t = WIN_HANDLE_SKU[optStr(o, "winHandleBrand", "คิงโบ")] ?? WIN_HANDLE_SKU["คิงโบ"];
+  const dark = optStr(o, "winHandleColor", "อบขาว") === "ดำ";
+  const right = optStr(o, sideKey, "ซ้าย") === "ขวา";
+  return t[(dark ? 2 : 0) + (right ? 1 : 0)];
+};
+const winHandleSku = (o: CutInput) => winHandleSkuOf(o, "winHandleSide");
+const winHandleName = (o: CutInput) => {
+  const b = optStr(o, "winHandleBrand", "คิงโบ");
+  return b === "เซนซ่า" ? "มือจับหน้าต่าง เซนซ่า" : b === "cmech" ? "มือจับหน้าต่าง cmech" : "มือจับหลบมุ้ง KINGBO-FH3016";
+};
+const WIN_HANDLE_BRAND_OPT = { key: "winHandleBrand", label: "ยี่ห้อมือจับ", choices: ["คิงโบ", "เซนซ่า", "cmech"] };
 
-function fujiSwingHardware(): HardwareDef[] {
-  const lockExtra = (o: CutInput) => 2 + Math.max(0, Math.ceil((o.H - 180) / 50)); // สูง(ซม.)>180 เพิ่มทุก 50ซม. (ไฟล์: mm>1800 ทุก 500mm)
+// hOf = ความสูงที่ใช้คิด ลูกเบี้ยวล็อค + ยางกรอบบาน (ตั้งต้น = สูงช่อง) — รุ่นช่องแสงล่างส่งค่าตามไฟล์เข้ามา
+function fujiSwingHardware(hOf: (o: CutInput) => number = (o) => o.H): HardwareDef[] {
+  const lockExtra = (o: CutInput) => 2 + Math.max(0, Math.ceil((hOf(o) - 180) / 50)); // สูง(ซม.)>180 เพิ่มทุก 50ซม. (ไฟล์: mm>1800 ทุก 500mm)
   // v1 กระทุ้ง_ตัด ⑤: ยางกรอบบาน = ROUND(2×(กว้างบาน+สูง)×บาน/100,1) · ยางวงกบ = ROUND(2×(กว้าง+สูง)/100,1)
-  const sashRubber = (o: CutInput) => Math.round(2 * (o.W / o.N + o.H) * o.N / 100 * 10) / 10;
+  const sashRubber = (o: CutInput) => Math.round(2 * (o.W / o.N + hOf(o)) * o.N / 100 * 10) / 10;
   const jambRubber = (o: CutInput) => Math.round((2 * (o.W + o.H) / 100) * 10) / 10;
   // มือจับ "ใบลอง" — รหัสชุดเดียวกับใบหลัก แต่เลือกด้านแยก (v1 มีมือจับ ใบ1 ×1 · ใบ2 ×(บาน−1))
-  const winHandleSku2 = (o: CutInput) => {
-    const dark = optStr(o, "winHandleColor", "อบขาว") === "ดำ";
-    const right = optStr(o, "winHandleSide2", "ซ้าย") === "ขวา";
-    return dark ? (right ? "JR00317" : "JR00316") : (right ? "JR00319" : "JR00318");
-  };
+  const winHandleSku2 = (o: CutInput) => winHandleSkuOf(o, "winHandleSide2");
   return [
     // มือจับหลบมุ้ง KINGBO-FH3016 — 2 สี × ซ้าย/ขวา = 4 รหัส (ราคาเท่ากันทุกตัว ฿111)
     //   เจ้าของสั่งเปลี่ยน 27 ส.ค.69 (เดิม JR00304 มือจับ CENZA) · decisions ข้อ 10 "มือจับใช้ KINGBO" → คงไว้
-    { name: "มือจับหลบมุ้ง KINGBO-FH3016", sku: winHandleSku, qty: () => 1, unit: "ชุด" },
-    { name: "มือจับหลบมุ้ง KINGBO-FH3016 (ใบลอง)", sku: winHandleSku2, qty: (o) => Math.max(o.N - 1, 0), unit: "ชุด" },
+    { name: winHandleName, sku: winHandleSku, qty: () => 1, unit: "ชุด" },
+    { name: (o) => winHandleName(o) + " (ใบลอง)", sku: winHandleSku2, qty: (o) => Math.max(o.N - 1, 0), unit: "ชุด" },
     { name: "CDQ Kingbo", sku: "JR00564", qty: (o) => o.N, unit: "ตัว" },   // เดิม JR00566 CDQ ชุดบานกระทุ้ง-เงิน (decisions ข้อ 10: SKU เอาตามสโตร์)
     { name: "วิทโก้", sku: "JR00559", qty: (o) => 2 * o.N, unit: "ตัว" },
     { name: "ลูกเบี้ยวล็อค", sku: "JR00486", qty: (o) => lockExtra(o) * o.N, unit: "ตัว", note: "(2 + สูง>180 เพิ่มทุก 50ซม.) × บาน" },
@@ -326,7 +350,7 @@ export const SLIMLUX_SLIDE: CutSpec = {
     { name: "ขวางบน-ล่าง", code: "OPK-A201-40", len: (o) => (o.fit === "แปะนอก" ? (o.W - 0.8) / o.N + 0.2 * o.N : (o.W - 5) / o.N + 0.2 * o.N), qty: (o) => 2 * o.N },
     { name: "เสากุญแจ", code: "OPK-A202-40", len: (o) => o.H - slimBeamCut(o.beam) - 12.1, qty: (o) => 2 * o.N, stockLens: [480, 600], note: "เส้นมี 2 ขนาด 4.8/6 ม. — เลือกอันคุ้มสุด" },
     { name: "ตบเรียบหน้าเสากุญแจ (บานเลื่อน)", code: "OPK-A203-40", len: (o) => o.H - slimBeamCut(o.beam) - 5.1, qty: (o) => (o.fit === "แปะนอก" ? 1 : 2) },
-    { name: "ตบเรียบหน้าเสากุญแจ (บานตาย)", code: "OPK-A203-40", len: (o) => o.H - slimBeamCut(o.beam), qty: () => 0, note: "Excel = 0 คงที่ (แก้มือเมื่อมีบานตาย — รอเจ้าของเคาะสูตร)" },
+    { name: "ตบเรียบหน้าเสากุญแจ (บานตาย)", code: "OPK-A203-40", len: (o) => o.H - slimBeamCut(o.beam), qty: (o) => slimDead(o.sashMode), /* 10 ธ.ค.69 ไฟล์ JR-SlimLux V.1 F25 = บานตาย × 1 ท่อน (เดิม 0 คงที่) */ note: "Excel = 0 คงที่ (แก้มือเมื่อมีบานตาย — รอเจ้าของเคาะสูตร)" },
     { name: "ตบเกี่ยวใส่สักหลาด", code: "OPK-A204-40", len: (o) => o.H - slimBeamCut(o.beam) - 5.1, qty: (o) => o.N - slimDead(o.sashMode) + 1 + (o.fit === "แปะนอก" ? 1 : 0), note: "บานเลื่อน+1 (+1 ถ้าแปะนอก)" },
     // เสามือจับ X-J = เส้นอลู (มีในสโตร์แล้ว 3 สี "มือจับ xj ยาว 2.8m" — รอรหัสจากเจ้าของ)
     //   เลือก "มือจับล็อค" แล้ว X-J เป็น 0 อัตโนมัติ (เจ้าของสั่ง 21 ส.ค.69 — ใช้ร่วมกันไม่ได้)
@@ -1041,6 +1065,7 @@ export const FUJI_SWING: CutSpec = {
   opts: [
     { key: "mesh", label: "มุ้ง", choices: ["ไม่ใส่", "ใส่"] },
     { key: "awning", label: "กันสาด", choices: ["ไม่ใส่", "ใส่"] },
+    WIN_HANDLE_BRAND_OPT,
     { key: "winHandleColor", label: "สีมือจับ", choices: ["อบขาว", "ดำ"] },
     { key: "winHandleSide", label: "มือจับ ด้าน", choices: ["ซ้าย", "ขวา"] },
     { key: "winHandleSide2", label: "มือจับ ใบลอง ด้าน", choices: ["ซ้าย", "ขวา"] },
@@ -1108,31 +1133,44 @@ export const FUJI_DOOR: CutSpec = {
 //   เปิดกลาง F7945C = สูง−27−27 ×1
 // ⚠ ไฟล์ขัดกันเอง: กรอบขวาง L58 = 2 ท่อน แต่ คิ้วขวาง L60 = 4 — 2 บานต้องมีขวาง 4
 //   decisions ข้อ 7 เคาะ "ใช้ ×4" แล้วให้เจ้าของแก้ไฟล์
+// 10 ธ.ค.69 ไฟล์ JR-FUJI บานเปิด V.1 ชีต "ประตูคู่": กรอกกว้างบาน 1 / บาน 2 แยกได้ (แม่-ลูก)
+//   กรอบขวางต่อใบ = กว้างใบ−18.5−1 (มม.) → ซม. = กว้างใบ−1.95 · เท่ากัน = (กว้าง−3.9)/2 ตัวเดิม
+//   ตรวจ Excel จริง 900+600×2400: ขวาง 880.5 / 580.5 · บานพับ 4+4
+const fddSplit = (o: CutInput) => o.doorSplit === "แม่-ลูก" && Number(o.motherW) > 0 && Number(o.motherW) < o.W;
+const fddW1 = (o: CutInput) => (fddSplit(o) ? Number(o.motherW) : o.W / 2);
+const fddW2 = (o: CutInput) => (fddSplit(o) ? o.W - Number(o.motherW) : o.W / 2);
 export const FUJI_DOOR_DOUBLE: CutSpec = {
   id: "fuji_door_double", name: "FUJI ประตูคู่ (2 บาน)", stockLen: 640, rails: [],
   opts: [
     { key: "box", label: "เสา", choices: ["10 cm · F7864", "8 cm · F7943B"] },
     { key: "sill", label: "ธรณี", choices: ["มีธรณี", "ไม่มีธรณี"] },
+    { key: "doorSplit", label: "แบ่งบาน", choices: ["เท่ากัน", "แม่-ลูก"] },
+    { key: "motherW", label: "บานแม่ กว้าง (ซม.) — ใช้เมื่อเลือก แม่-ลูก", type: "number" },
     ...SWING_DOOR_OPTS,
     { key: "childHandle", label: "มือจับ ใบลอง", choices: ["ไม่ใส่", "คิงโบ ล็อค+กุญแจ", "คิงโบ ดัมมี่+ดัมมี่", "Cmech กุญแจ+ล็อค", "Cmech ล็อค+ดัมมี่", "Cmech ดัมมี่+ดัมมี่", "อื่นๆ"] },
   ],
-  defaults: { W: 150, H: 200, N: 2, rail: "", honk: false, box: "10 cm · F7864", sill: "มีธรณี", ...SWING_DOOR_DEF, childHandle: "ไม่ใส่" },
+  defaults: { W: 150, H: 200, N: 2, rail: "", honk: false, box: "10 cm · F7864", sill: "มีธรณี", doorSplit: "เท่ากัน", motherW: 0, ...SWING_DOOR_DEF, childHandle: "ไม่ใส่" },
   profiles: [
     { name: "วงกบ ข้าง", code: "F7859", len: (o) => o.H, qty: () => 2 },
     { name: "วงกบ บน", code: "F7859", len: (o) => o.W - 5.0, qty: () => 1 },
     { name: "ธรณี", code: "F7938B", len: (o) => o.W - 5.0, qty: (o) => (fdSill(o) ? 1 : 0) },
     { name: "เสริมใต้บาน", code: "F7863", len: (o) => o.W - 5.0, qty: (o) => (fdSill(o) ? 0 : 1) },
     { name: "กรอบประตู ตั้ง", code: fdPost, len: (o) => o.H - 3.7, qty: () => 4 },
-    { name: "กรอบประตู ขวาง", code: fdPost, len: (o) => (o.W - 3.9) / 2, qty: () => 4, note: "v1: (กว้าง−18.5−2−18.5)/2 · จำนวน ×4 ตาม decisions ข้อ 7" },
+    { name: "กรอบประตู ขวาง", code: fdPost, len: (o) => (o.W - 3.9) / 2, qty: (o) => (fddSplit(o) ? 0 : 4), note: "v1: (กว้าง−18.5−2−18.5)/2 · จำนวน ×4 ตาม decisions ข้อ 7" },
+    { name: "กรอบประตู ขวาง (บานแม่)", code: fdPost, len: (o) => fddW1(o) - 1.95, qty: (o) => (fddSplit(o) ? 2 : 0), note: "กว้างบานแม่−1.95" },
+    { name: "กรอบประตู ขวาง (บานลูก)", code: fdPost, len: (o) => fddW2(o) - 1.95, qty: (o) => (fddSplit(o) ? 2 : 0), note: "กว้างบานลูก−1.95" },
     { name: "คิ้ว ตั้ง", code: "F7935", len: (o) => o.H - 3.7 - 16.0, qty: () => 4 },
-    { name: "คิ้ว ขวาง", code: "F7935", len: (o) => (o.W - 3.9) / 2 - 12.0, qty: () => 4 },
+    { name: "คิ้ว ขวาง", code: "F7935", len: (o) => (o.W - 3.9) / 2 - 12.0, qty: (o) => (fddSplit(o) ? 0 : 4) },
+    { name: "คิ้ว ขวาง (บานแม่)", code: "F7935", len: (o) => fddW1(o) - 1.95 - 12.0, qty: (o) => (fddSplit(o) ? 2 : 0) },
+    { name: "คิ้ว ขวาง (บานลูก)", code: "F7935", len: (o) => fddW2(o) - 1.95 - 12.0, qty: (o) => (fddSplit(o) ? 2 : 0) },
     { name: "เปิดกลาง", code: "F7945C", len: (o) => o.H - 5.4, qty: () => 1, note: "v1: สูง−27−27" },
     { name: "ตบธรณี", code: "F7960", len: (o) => o.W, qty: (o) => (fdSill(o) ? 1 : 0) },
   ],
-  hardware: casementDoorHardware(fdSill, () => 2),
+  hardware: casementDoorHardware(fdSill, () => 2, { leafW: (o) => [fddW1(o), fddW2(o)] }),
 };
 
 // ⑫ FUJI บานติดตาย (Fix)
+const fixN = (o: CutInput) => Math.max(1, Math.round(Number(o.N) || 1));
 export const FUJI_FIX: CutSpec = {
   id: "fuji_fix", name: "FUJI บานติดตาย (Fix)", stockLen: 640, rails: [],
   defaults: { W: 180, H: 200, N: 1, rail: "", honk: false },
@@ -1140,9 +1178,93 @@ export const FUJI_FIX: CutSpec = {
     { name: "เฟรมข้าง", code: "F7937", len: (o) => o.H, qty: () => 2 },
     { name: "เฟรม บน", code: "F7937", len: (o) => o.W - 5.0, qty: () => 1, note: "อลูเดียวกับเฟรมข้าง" },
     { name: "เฟรม-ล่าง", code: "F7858", len: (o) => o.W - 5.0, qty: () => 1 },
-    { name: "คิ้ว ตั้ง", code: "F7935", len: (o) => o.H - 9.0, qty: () => 2 },
-    { name: "คิ้ว ขวาง", code: "F7935", len: (o) => o.W - 5.0, qty: () => 2, note: "อลูเดียวกับคิ้วตั้ง" },
+    // 10 ธ.ค.69 ไฟล์ JR-FUJI บานเปิด V.1 ชีต Fix1–Fix4 (จำนวนบาน = จำนวนช่อง 1–4):
+    //   คิ้วตั้ง ×(2×ช่อง) · คิ้วขวาง = (กว้าง−2.5×(ช่อง+1))÷ช่อง ×(2×ช่อง) · กล่องก้านสองทาง F7998 = สูง−5 ×(ช่อง−1)
+    //   1 ช่อง = ผลเท่าเดิม (กว้าง−5 ×2) · ตรวจ Excel จริง 180×200: 2 ช่อง 86.25×4 · 3 ช่อง 56.67×6 · 4 ช่อง 41.875×8
+    { name: "คิ้ว ตั้ง", code: "F7935", len: (o) => o.H - 9.0, qty: (o) => 2 * fixN(o) },
+    { name: "คิ้ว ขวาง", code: "F7935", len: (o) => (o.W - 2.5 * (fixN(o) + 1)) / fixN(o), qty: (o) => 2 * fixN(o), note: "อลูเดียวกับคิ้วตั้ง · (กว้าง−2.5×(ช่อง+1))÷ช่อง" },
+    { name: "กล่องก้านสองทาง (แบ่งช่อง)", code: "F7998", len: (o) => o.H - 5.0, qty: (o) => fixN(o) - 1, note: "= จำนวนช่อง − 1" },
   ],
+};
+
+// ⑫b FUJI ประตูคู่ + ช่องแสงข้าง 2 ข้าง (รุ่นใหม่ 10 ธ.ค.69)
+//   พอร์ตจาก JR-FUJI บานเปิด(ยูโร)_SMS V.1.xlsx ชีต "ประตูคู่+ช่องแสงข้าง" (หน่วย ซม. · สูตรครบทุกแถว)
+//   กว้างช่องแสงต่อข้าง W3 = (กว้างรวม − บานเปิด 1 − บานเปิด 2) ÷ 2 · เสา F7864 (10 ซม.) อย่างเดียว → คิ้วหัก 20/16 ตามไฟล์
+//   รหัส: ยึดแบบที่เว็บใช้ผูกสโตร์ (F7938B · F7945C · F7860 = JR02894 ตัวเดียวกับคิดราคา 4.0)
+//   เฟรมล่างช่องแสง (มีธรณี): ไฟล์ ซม. เขียนรหัส "-" · ไฟล์ มม. (JR-FUJI บานเปิด V.1) เขียน F7938 → ใช้ F7938B
+//   ตรวจ Excel จริง 2 ชุด (400×240 · 130+120 · มีธรณี / 360×250 · 100+100 · ไม่มีธรณี) ใน scripts/verify-cutlist-dec10.mjs
+const optNum = (o: CutInput, key: string, def: number) => { const v = Number((o as unknown as Record<string, unknown>)[key]); return Number.isFinite(v) && v > 0 ? v : def; };
+const sdW1 = (o: CutInput) => optNum(o, "leafW1", 0);
+const sdW2 = (o: CutInput) => optNum(o, "leafW2", 0);
+const sdW3 = (o: CutInput) => Math.max(0, (o.W - sdW1(o) - sdW2(o)) / 2);
+const sdPost = (o: CutInput) => o.H - 1.85 - (fdSill(o) ? 1.85 : 0.7);
+export const FUJI_DOOR_DOUBLE_SIDE: CutSpec = {
+  id: "fuji_door_double_side", name: "FUJI ประตูคู่ + ช่องแสงข้าง (2 ข้าง)", stockLen: 640, rails: [],
+  opts: [
+    { key: "leafW1", label: "บานเปิด 1 กว้าง (ซม.)", type: "number" },
+    { key: "leafW2", label: "บานเปิด 2 กว้าง (ซม.)", type: "number" },
+    { key: "sill", label: "ธรณี", choices: ["มีธรณี", "ไม่มีธรณี"] },
+    ...SWING_DOOR_OPTS,
+    { key: "childHandle", label: "มือจับ ใบลอง", choices: ["ไม่ใส่", "คิงโบ ล็อค+กุญแจ", "คิงโบ ดัมมี่+ดัมมี่", "Cmech กุญแจ+ล็อค", "Cmech ล็อค+ดัมมี่", "Cmech ดัมมี่+ดัมมี่", "อื่นๆ"] },
+  ],
+  defaults: { W: 400, H: 240, N: 2, rail: "", honk: false, leafW1: 130, leafW2: 120, sill: "มีธรณี", ...SWING_DOOR_DEF, childHandle: "ไม่ใส่" } as CutSpec["defaults"],
+  profiles: [
+    { name: "เฟรมแบ่งบาน", code: "F7854", len: (o) => o.H, qty: () => 2 },
+    { name: "ตบเฟรมแบ่งบาน", code: "F7852", len: (o) => o.H, qty: () => 2 },
+    { name: "เฟรม บน (ช่วงประตู)", code: "F7859", len: (o) => o.W - 2 * sdW3(o) - 7.0, qty: () => 1, note: "กว้างรวม−ช่องแสง 2 ข้าง−7" },
+    { name: "ธรณี (ช่วงประตู)", code: "F7938B", len: (o) => o.W - 2 * sdW3(o) - 7.0, qty: (o) => (fdSill(o) ? 1 : 0) },
+    { name: "เฟรมข้าง ช่องแสง", code: "F7937", len: (o) => o.H, qty: () => 2 },
+    { name: "เฟรม บน ช่องแสง", code: "F7937", len: (o) => sdW3(o) - 2.5, qty: (o) => (fdSill(o) ? 2 : 4), note: "ไม่มีธรณี = ใช้เป็นเฟรมล่างด้วย (×4)" },
+    { name: "เฟรม ล่าง ช่องแสง", code: "F7938B", len: (o) => sdW3(o) - 2.5, qty: (o) => (fdSill(o) ? 2 : 0) },
+    { name: "เสา", code: "F7864", len: sdPost, qty: () => 4 },
+    { name: "ขวาง บาน 1", code: "F7864", len: (o) => sdW1(o) - 2.95, qty: () => 2 },
+    { name: "ขวาง บาน 2", code: "F7864", len: (o) => sdW2(o) - 2.95, qty: () => 2 },
+    { name: "คิ้ว ตั้ง", code: "F7935", len: (o) => sdPost(o) - 20.0, qty: () => 4 },
+    { name: "คิ้ว ขวาง บาน 1", code: "F7935", len: (o) => sdW1(o) - 2.95 - 16.0, qty: () => 2 },
+    { name: "คิ้ว ขวาง บาน 2", code: "F7935", len: (o) => sdW2(o) - 2.95 - 16.0, qty: () => 2 },
+    { name: "คิ้ว ขวาง ช่องแสง", code: "F7935", len: (o) => sdW3(o) - 2.5, qty: (o) => (fdSill(o) ? 2 : 4) },
+    { name: "คิ้ว ตั้ง ช่องแสง", code: "F7935", len: (o) => o.H - 9.0, qty: () => 4 },
+    { name: "ชนกลาง", code: "F7945C", len: (o) => (fdSill(o) ? o.H - 5.4 : o.H - 3.4), qty: () => 1 },
+    { name: "ตบธรณี", code: "F7960", len: (o) => o.W - 2 * sdW3(o) - 7.0, qty: (o) => (fdSill(o) ? 1 : 0), note: "ยาวเท่าธรณีช่วงประตู" },
+    { name: "ชายล่าง บาน 1", code: "F7863", len: (o) => sdW1(o) - 2.95, qty: (o) => (fdSill(o) ? 0 : 1), note: "ยาวเท่าขวางบาน 1" },
+    { name: "ชายล่าง บาน 2", code: "F7863", len: (o) => sdW2(o) - 2.95, qty: (o) => (fdSill(o) ? 0 : 1), note: "ยาวเท่าขวางบาน 2" },
+  ],
+  hardware: casementDoorHardware(fdSill, () => 2, { leafW: (o) => [sdW1(o), sdW2(o)], rubber2: true }),
+};
+
+// ⑫c FUJI บานเปิด + ช่องแสงล่าง เดี่ยว/คู่ (รุ่นใหม่ 10 ธ.ค.69)
+//   พอร์ตจาก JR-FUJI บานเปิด(ยูโร)_SMS V.1.xlsx ชีต "บานเปิด+ช่องแสงล่าง" · จำนวนบาน 1 = เดี่ยว · 2 = คู่
+//   สูงช่วงบานเปิด = สูงรวม − ช่องแสงล่าง · อุปกรณ์ชุดเดียวกับ FUJI บานเปิด (มือจับ/รหัสตามที่เว็บผูกสโตร์)
+//   ⚠ ลูกเบี้ยวล็อค + ยางกรอบบาน: ไฟล์คิดจาก "ความสูงช่องแสงล่าง" (ไม่ใช่สูงบาน) ทั้งไฟล์ ซม. และ มม. → ทำตามไฟล์ไว้ก่อน รอเจ้าของยืนยัน
+//   ตรวจ Excel จริง 3 ชุด (160×300 ช่องแสง 85 เดี่ยว/คู่ · 100×260 ช่องแสง 200 เดี่ยว)
+const llLight = (o: CutInput) => Math.min(optNum(o, "lightH", 0), o.H);
+const llSashH = (o: CutInput) => o.H - llLight(o);
+const llDouble = (o: CutInput) => Number(o.N) >= 2;
+const llSashW = (o: CutInput) => (llDouble(o) ? (o.W - 4.15) / 2 : o.W - 3.7);
+export const FUJI_SWING_LOWLIGHT: CutSpec = {
+  id: "fuji_swing_lowlight", name: "FUJI บานเปิด + ช่องแสงล่าง (เดี่ยว/คู่)", stockLen: 640, rails: [],
+  opts: [
+    { key: "lightH", label: "ช่องแสงล่าง สูง (ซม.)", type: "number" },
+    WIN_HANDLE_BRAND_OPT,
+    { key: "winHandleColor", label: "สีมือจับ", choices: ["อบขาว", "ดำ"] },
+    { key: "winHandleSide", label: "มือจับ ด้าน", choices: ["ซ้าย", "ขวา"] },
+    { key: "winHandleSide2", label: "มือจับ ใบลอง ด้าน", choices: ["ซ้าย", "ขวา"] },
+  ],
+  defaults: { W: 160, H: 300, N: 1, rail: "", honk: false, lightH: 85, winHandleBrand: "คิงโบ", winHandleColor: "อบขาว", winHandleSide: "ซ้าย", winHandleSide2: "ขวา" } as CutSpec["defaults"],
+  profiles: [
+    { name: "เฟรมข้าง", code: (o) => (llDouble(o) ? "F7859" : "F7939B"), len: (o) => o.H, qty: () => 2 },
+    { name: "เฟรม บน", code: (o) => (llDouble(o) ? "F7859" : "F7939B"), len: (o) => o.W - 5.0, qty: () => 1, note: "อลูเดียวกับเฟรมข้าง" },
+    { name: "เฟรม ล่าง", code: (o) => (llDouble(o) ? "F7858" : "F7939B"), len: (o) => o.W - 5.0, qty: () => 1 },
+    { name: "กล่องก้านสลับ (แบ่งช่องแสง)", code: "F7997", len: (o) => o.W - 5.0, qty: () => 1 },
+    { name: "เสา", code: "F7943B", len: (o) => llSashH(o) - 2.45, qty: (o) => (llDouble(o) ? 4 : 2), note: "สูงช่วงบาน−0.6−1.85" },
+    { name: "ขวาง", code: "F7943B", len: llSashW, qty: (o) => (llDouble(o) ? 4 : 2), note: "อลูเดียวกับเสา" },
+    { name: "คิ้ว ตั้ง", code: "F7935", len: (o) => llSashH(o) - 2.45 - 16.0, qty: (o) => (llDouble(o) ? 4 : 2) },
+    { name: "คิ้ว ขวาง", code: "F7935", len: (o) => llSashW(o) - 12.0, qty: (o) => (llDouble(o) ? 4 : 2) },
+    { name: "คิ้ว ช่องแสง", code: "F7935", len: (o) => o.W - 9.0, qty: () => 2 },
+    { name: "ตบนอกในบานตาย F7860", code: "JR02894", len: (o) => llLight(o) - 3.75, qty: () => 2, note: "สูงช่องแสง−1.25−2.5" },
+    { name: "ชนกลาง", code: "F7945C", len: (o) => llSashH(o) - 4.15, qty: (o) => (llDouble(o) ? 1 : 0), note: "สูงช่วงบาน−1.45−2.7" },
+  ],
+  hardware: fujiSwingHardware(llLight),
 };
 
 // ⑬ FUJI บานยก HUNG (JR_บานยก_ฟูจิ.xlsx sheet "JR คำนวณ" · ไฟล์เป็น ซม. อยู่แล้ว · รหัส B#### ผูกสต็อกได้)
@@ -2457,7 +2579,7 @@ export const CUT_SPECS: CutSpec[] = [
   SMS_SLIDE_FREE, SMS_SLIDE_CENTER, SMS_SLIDE_TOW,
   SLIMLUX_SLIDE, FIXED_PANEL,
   VELORA_SWING, SMS240_BIFOLD, EURO_BIFOLD, EURO_BIFOLD_CORNER, EURO_LIFT,
-  FUJI_SLIDE, FUJI_SLIDE_CENTER, FUJI_SLIDE_MULTI, FUJI_SWING, FUJI_DOOR, FUJI_DOOR_DOUBLE, FUJI_FIX, FUJI_HUNG,
+  FUJI_SLIDE, FUJI_SLIDE_CENTER, FUJI_SLIDE_MULTI, FUJI_SWING, FUJI_SWING_LOWLIGHT, FUJI_DOOR, FUJI_DOOR_DOUBLE, FUJI_DOOR_DOUBLE_SIDE, FUJI_FIX, FUJI_HUNG,
   PC_DOOR, GATE_SLIDE, SOLID_DOOR, WOODJAMB_SWING,
   AWNING, AWNING_L, AWNING_MULTI, GABLE_STRAIGHT, GABLE_MULTI, GLASSHOUSE, GLASSHOUSE_MULTI, LOUVER_PANEL, TOPRAIL_FRAME,
 ];
