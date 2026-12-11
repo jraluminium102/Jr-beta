@@ -26,6 +26,8 @@ export default function QuotationEditButton({
   items,
   revisionNo = 0,
   revisionLabel = "",
+  hasBilling = false,
+  origMoney,
 }: {
   quotationId: number;
   vatRate: number;
@@ -38,6 +40,10 @@ export default function QuotationEditButton({
   items: QuotationItem[];
   revisionNo?: number;
   revisionLabel?: string;
+  /** ใบนี้ออกใบวางบิลแล้ว (ยังไม่ยกเลิก) — ยอดเปลี่ยนเมื่อไหร่ระบบขึ้น Rev ให้เอง */
+  hasBilling?: boolean;
+  /** ยอดเดิมของใบ (ก่อนแก้) — ใช้บอกล่วงหน้าว่าการแก้ครั้งนี้ยอดเปลี่ยนไหม */
+  origMoney?: { subtotal: number; discount_amt: number; vat_amt: number; total: number; wht_amt: number; net: number };
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -75,6 +81,11 @@ export default function QuotationEditButton({
   const total = round2(afterDiscount + vatAmt);
   const whtAmt = round2((afterDiscount * wht) / 100);
   const net = round2(total - whtAmt);
+  // ยอดเปลี่ยนจากเดิมไหม (เทียบ 6 ช่องเดียวกับฝั่ง server) — ใบที่วางบิลแล้ว: ยอดเปลี่ยน = ระบบขึ้น Rev ให้เอง · ยอดเท่าเดิม = ไม่ขึ้น
+  const moneyChanged = !origMoney || [
+    [origMoney.subtotal, subtotal], [origMoney.discount_amt, discountAmt], [origMoney.vat_amt, vatAmt],
+    [origMoney.total, total], [origMoney.wht_amt, whtAmt], [origMoney.net, net],
+  ].some(([a, b]) => Math.abs((Number(a) || 0) - (Number(b) || 0)) > 0.005);
 
   function addRow() {
     setRows([...rows, { name: "", detail: "", qty: 1, unit_price: 0, sort_order: rows.length }]);
@@ -93,7 +104,7 @@ export default function QuotationEditButton({
     if (rows.some((r) => !r.name.trim())) { setError("ทุกรายการต้องมีชื่อ"); return; }
     setBusy(true); setError("");
     // saveFetch: ไม่มีทางค้าง — เดิม await fetch/res.json() ตรง ๆ ถ้าเน็ตหลุด/ตอบช้า busy ค้าง ปุ่มบันทึก+ยกเลิกล็อก (18 ก.ย.69)
-    const r = await saveFetch<{ error?: string }>(`/api/quotations/${quotationId}`, {
+    const r = await saveFetch<{ error?: string; data?: { revForced?: boolean; revisionLabel?: string | null } }>(`/api/quotations/${quotationId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -107,7 +118,12 @@ export default function QuotationEditButton({
       }),
     }, 90000);
     setBusy(false);
-    if (r.ok) { setOpen(false); router.refresh(); }
+    if (r.ok) {
+      // เลือก "ทับเฉยๆ" แต่ระบบขึ้น Rev ให้เอง → บอกเหตุผล ไม่ให้งง (เจ้าของ 11 ธ.ค.69)
+      const d = r.json?.data;
+      if (d?.revForced) alert(`ใบนี้ออกใบวางบิลแล้ว และยอดเงินเปลี่ยน\nระบบจึงขึ้นเป็น ${d.revisionLabel || "Rev ใหม่"} ให้เอง เพื่อให้ใบวางบิลขึ้นป้ายเตือนให้เช็คยอด`);
+      setOpen(false); router.refresh();
+    }
     else setError(r.error || "แก้ไขไม่สำเร็จ");
   }
 
@@ -246,6 +262,16 @@ export default function QuotationEditButton({
               <span>ขึ้น Rev ใหม่ + เก็บฉบับเดิมเป็นประวัติ</span>
             </label>
           </div>
+          {/* ใบที่วางบิลแล้ว: บอกล่วงหน้าว่าเลือก "ทับเฉยๆ" แล้วจะขึ้น Rev เองไหม */}
+          {hasBilling && revAction === "none" && (moneyChanged ? (
+            <p role="status" className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+              ใบนี้ออกใบวางบิลแล้ว และยอดเงินเปลี่ยนจากเดิม — บันทึกแล้วระบบจะขึ้น Rev ใหม่ให้เอง 1 ขั้น เพื่อให้ใบวางบิลขึ้นป้ายเตือนให้เช็คยอด
+            </p>
+          ) : (
+            <p className="text-xs text-gray-500">
+              ใบนี้ออกใบวางบิลแล้ว — ยอดเงินเท่าเดิม บันทึกแล้วไม่ขึ้น Rev · ถ้ายอดเงินเปลี่ยน ระบบจะขึ้น Rev ให้เอง
+            </p>
+          ))}
           {revAction !== "none" && (
             <label className="flex items-center gap-2">
               <span className="text-xs text-gray-500 shrink-0">ป้าย Rev (แก้ได้)</span>

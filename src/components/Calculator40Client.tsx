@@ -1245,7 +1245,11 @@ export default function Calculator40Client({ customers = [], priceOverride, line
         }),
       });
       const json = await res.json().catch(() => null);
-      if (res.ok) { quoteBaselineRef.current = JSON.stringify(quote); router.push(`/quotations/${editingQ.id}`); return; }
+      if (res.ok) {
+        // เลือก "ทับเฉยๆ" แต่ระบบขึ้น Rev ให้เอง (วางบิลแล้ว + ยอดเปลี่ยน) → บอกเหตุผล
+        if (json?.data?.revForced) alert(`ใบนี้ออกใบวางบิลแล้ว และยอดเงินเปลี่ยน\nระบบจึงขึ้นเป็น ${json.data.revisionLabel || "Rev ใหม่"} ให้เอง เพื่อให้ใบวางบิลขึ้นป้ายเตือนให้เช็คยอด`);
+        quoteBaselineRef.current = JSON.stringify(quote); router.push(`/quotations/${editingQ.id}`); return;
+      }
       setSaveErr(json?.error ?? `บันทึกไม่สำเร็จ (${res.status})`);
     } catch {
       setSaveErr("เชื่อมต่อไม่สำเร็จ — ลองอีกครั้ง");

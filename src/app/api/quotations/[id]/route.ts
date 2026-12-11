@@ -139,20 +139,6 @@ export const PATCH = withRoute(async (req: Request, { params }: { params: { id: 
       console.warn("[quotations PATCH] forced snapshot (sent/approved) failed (non-fatal):", snapErr.message);
     }
   }
-  let revUpdate: Record<string, unknown> = {};
-  // แก้ใบที่ "วางบิลไปแล้ว" → บังคับขึ้น Rev เสมอ แม้ผู้ใช้เลือกโหมด "ทับ" (0133)
-  //   ถ้าไม่บังคับ เลข Rev ไม่ขยับ → ใบวางบิลที่ออกไปแล้วจะไม่รู้ตัวว่ายอดต้นทางเปลี่ยน
-  //   = ป้าย "เช็คยอดใหม่" ไม่ขึ้น ซึ่งอันตรายกว่าการบล็อกเดิมอีก
-  const forceRev = affectedBn.length > 0 && revision_action !== "rev" && revision_action !== "rev_keep";
-  if (forceRev || revision_action === "rev" || revision_action === "rev_keep") {
-    const curNo = Number(q.revision_no) || 0;
-    const nextNo = curNo + 1;
-    const label = (revision_label ?? "").trim() || `Rev${String(nextNo).padStart(2, "0")}`;
-    revUpdate = { revision_no: nextNo, revision_label: label };
-  } else if (revision_label !== undefined) {
-    // แก้เฉพาะป้าย Rev (ไม่นับเลขเพิ่ม) — เช่น พิมพ์ป้ายเอง/ลบป้าย
-    revUpdate = { revision_label: revision_label.trim() };
-  }
 
   // ส่วนลดหลายรายการ (0105) — sanitize + รวมยอดฝั่ง server (authoritative · กันเชื่อเลขจาก client)
   const discountLines = (discounts ?? []).map((d) => ({ label: String(d.label ?? "").slice(0, 120), pct: Math.max(0, Number(d.pct) || 0), amt: Math.max(0, Number(d.amt) || 0) }));
@@ -162,6 +148,27 @@ export const PATCH = withRoute(async (req: Request, { params }: { params: { id: 
 
   // 3) คำนวณยอดใหม่ทั้งหมดด้วย computeTotals (ส่งบาทมา = ใช้ตรง ๆ · ไม่งั้นคิดจาก %)
   const money = computeTotals({ items, vat_rate, discount_pct, wht_rate, ...(discount_amt_use != null ? { discount_amt: discount_amt_use } : {}) });
+
+  let revUpdate: Record<string, unknown> = {};
+  // แก้ใบที่ "วางบิลไปแล้ว" แล้ว "ยอดเงินเปลี่ยน" → บังคับขึ้น Rev แม้ผู้ใช้เลือกโหมด "ทับ" (0133)
+  //   ถ้าไม่บังคับ เลข Rev ไม่ขยับ → ใบวางบิลที่ออกไปแล้วจะไม่รู้ตัวว่ายอดต้นทางเปลี่ยน
+  //   = ป้าย "เช็คยอดใหม่" ไม่ขึ้น ซึ่งอันตรายกว่าการบล็อกเดิมอีก
+  //   ⚠ บังคับเฉพาะเมื่อยอดเปลี่ยนจริง (เจ้าของแจ้ง 11 ธ.ค.69 "เลือกบันทึกทับเฉยๆ แต่ Rev ขึ้นทุกครั้งที่กด"):
+  //     เดิมบังคับทุกครั้งที่กดบันทึก → แก้คำผิด/กดบันทึกเฉย ๆ ก็ขึ้น Rev + ลบแบบลูกค้า + ดึงชุดผลิตใหม่ + ป้ายเตือนบนบิล ทั้งที่ยอดเท่าเดิม
+  //     ยอดเท่าเดิมทุกช่อง = ใบวางบิลยังถูกอยู่ ไม่มีอะไรต้องเตือน → เคารพที่ผู้ใช้เลือก "ทับเฉยๆ"
+  //     อ่านยอดเดิมไม่ได้ (fullQ ว่าง) = ถือว่าเปลี่ยน (ทางปลอดภัย = พฤติกรรมเดิม)
+  const MONEY_KEYS = ["subtotal", "discount_amt", "vat_amt", "total", "wht_amt", "net"] as const;
+  const moneyChanged = !fullQ || MONEY_KEYS.some((k) => Math.abs((Number(fullQ[k]) || 0) - (Number(money[k]) || 0)) > 0.005);
+  const forceRev = affectedBn.length > 0 && moneyChanged && revision_action !== "rev" && revision_action !== "rev_keep";
+  if (forceRev || revision_action === "rev" || revision_action === "rev_keep") {
+    const curNo = Number(q.revision_no) || 0;
+    const nextNo = curNo + 1;
+    const label = (revision_label ?? "").trim() || `Rev${String(nextNo).padStart(2, "0")}`;
+    revUpdate = { revision_no: nextNo, revision_label: label };
+  } else if (revision_label !== undefined) {
+    // แก้เฉพาะป้าย Rev (ไม่นับเลขเพิ่ม) — เช่น พิมพ์ป้ายเอง/ลบป้าย
+    revUpdate = { revision_label: revision_label.trim() };
+  }
   // discount_pct ที่เก็บ = derived จากยอดจริง (โหมดบาท) เพื่อโชว์ให้ตรง · amt เป็นตัวตั้ง
   const storedPct = discount_amt_use != null
     ? (money.subtotal > 0 ? Math.round((money.discount_amt / money.subtotal) * 10000) / 100 : 0)
@@ -321,7 +328,10 @@ export const PATCH = withRoute(async (req: Request, { params }: { params: { id: 
   // บอกหน้าจอว่ามีใบวางบิลใบไหนบ้างที่เพิ่งกลายเป็น "อ้าง Rev เก่า" — จะได้เตือนคนแก้ทันที
   return ok({
     id: Number(qId), ...money,
-    staleBillingNotes: affectedBn.map((b) => b.code),
+    // ใบวางบิลจะ "อ้าง Rev เก่า" ก็ต่อเมื่อครั้งนี้ขึ้น Rev จริง (เดิมส่งทุกใบแม้ Rev ไม่ขยับ)
+    staleBillingNotes: bumpedRev ? affectedBn.map((b) => b.code) : [],
+    revForced: forceRev,   // true = ผู้ใช้เลือก "ทับเฉยๆ" แต่ระบบขึ้น Rev ให้เอง (วางบิลแล้ว + ยอดเปลี่ยน) → หน้าจอบอกเหตุผล
+    revisionLabel: (revUpdate as { revision_label?: string }).revision_label ?? null,
     revReview: revReviewCreated,   // true = ส่งเข้า "Rev. หลังมัดจำ" ให้ฝ่ายผลิตตรวจแล้ว
   });
 });
