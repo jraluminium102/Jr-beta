@@ -16,7 +16,7 @@ const SPEC_FAMILY: Record<string, string> = {
   fuji_slide: "fuji_slide", fuji_slide_center: "fuji_slide", fuji_slide_multi: "fuji_slide",
   slimlux_slide: "slimlux", toprail_frame: "toprail",
   sms240_bifold: "sms_bifold", euro_bifold: "euro_bifold", euro_bifold_corner: "euro_bifold", euro_lift: "euro_lift",
-  fixed_panel: "fixed", fuji_fix: "fuji_fix", fuji_swing: "fuji_swing", fuji_door: "fuji_door", fuji_hung: "fuji_hung",
+  fixed_panel: "fixed", fuji_fix: "fuji_fix", fuji_swing: "fuji_swing", fuji_swing_lowlight: "fuji_swing", fuji_door: "fuji_door", fuji_door_double_side: "fuji_door", fuji_hung: "fuji_hung",
   velora_swing: "velora", pc_door: "pcdoor", gate_slide: "gate", solid_door: "solid", woodjamb_swing: "woodjamb",
   awning: "awning", awning_l: "awning", awning_multi: "awning",
   gable_straight: "gable", gable_multi: "gable", glasshouse: "glasshouse", glasshouse_multi: "glasshouse",

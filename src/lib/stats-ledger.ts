@@ -16,6 +16,7 @@ export type LedgerKind = (typeof LEDGER_KINDS)[number];
 /** ค่าที่ตั้งทับของงานในระบบ — ไม่มี key = ใช้ค่าที่ระบบคิด */
 export type LedgerJobAdj = {
   net?: number;        // ยอดงานทั้งหมด (ก่อน VAT)
+  kpi_net?: number;    // ยอดงานในหน้า "ยอดขาย KPI" (ยอด ณ ตอนมัดจำ · ก่อน VAT) — แก้เองเมื่อระบบคิดย้อนไม่ตรงสมุด (10 ธ.ค.69)
   deposit?: number;    // ยอดมัดจำ (ก่อน VAT แบบที่บัญชีจด)
   onsite?: boolean;    // มัดจำหน้างาน ใช่/ไม่ใช่
   excluded?: boolean;  // เอาออกจากยอดมัดจำ/ยอดขาย
@@ -57,6 +58,7 @@ export function parseLedgerAdjust(raw: unknown): LedgerAdjust {
       if (!v || typeof v !== "object") continue;
       const a = v as Record<string, unknown>; const adj: LedgerJobAdj = {};
       const net = money(a.net); if (net !== undefined) adj.net = net;
+      const kpiNet = money(a.kpi_net); if (kpiNet !== undefined) adj.kpi_net = kpiNet;
       const dep = money(a.deposit); if (dep !== undefined) adj.deposit = dep;
       if (typeof a.onsite === "boolean") adj.onsite = a.onsite;
       if (a.excluded === true) adj.excluded = true;
@@ -102,14 +104,15 @@ export async function saveLedgerAdjust(sb: Sb, adj: LedgerAdjust): Promise<void>
 }
 
 /** รวมค่าที่ส่งมาเข้ากับของเดิมของงานหนึ่ง: undefined = ไม่แตะ · null/false(excluded) = ลบ key (กลับไปใช้ค่าระบบ) */
-export function mergeJobAdj(cur: LedgerJobAdj | undefined, patch: { net?: number | null; deposit?: number | null; onsite?: boolean | null; excluded?: boolean; sales?: string | null; fee?: number | null }): LedgerJobAdj | null {
+export function mergeJobAdj(cur: LedgerJobAdj | undefined, patch: { net?: number | null; kpi_net?: number | null; deposit?: number | null; onsite?: boolean | null; excluded?: boolean; sales?: string | null; fee?: number | null }): LedgerJobAdj | null {
   const next: LedgerJobAdj = { ...(cur ?? {}) };
   if (patch.net !== undefined) { if (patch.net === null) delete next.net; else next.net = patch.net; }
+  if (patch.kpi_net !== undefined) { if (patch.kpi_net === null) delete next.kpi_net; else next.kpi_net = patch.kpi_net; }
   if (patch.deposit !== undefined) { if (patch.deposit === null) delete next.deposit; else next.deposit = patch.deposit; }
   if (patch.onsite !== undefined) { if (patch.onsite === null) delete next.onsite; else next.onsite = patch.onsite; }
   if (patch.excluded !== undefined) { if (patch.excluded) next.excluded = true; else delete next.excluded; }
   if (patch.sales !== undefined) { const v = String(patch.sales ?? "").trim(); if (!v) delete next.sales; else next.sales = v.slice(0, 80); }
   if (patch.fee !== undefined) { if (patch.fee === null) delete next.fee; else next.fee = patch.fee; }
-  const has = next.net !== undefined || next.deposit !== undefined || next.onsite !== undefined || next.excluded === true || next.sales !== undefined || next.fee !== undefined;
+  const has = next.net !== undefined || next.kpi_net !== undefined || next.deposit !== undefined || next.onsite !== undefined || next.excluded === true || next.sales !== undefined || next.fee !== undefined;
   return has ? next : null;
 }

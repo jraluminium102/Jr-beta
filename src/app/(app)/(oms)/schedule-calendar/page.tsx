@@ -31,7 +31,7 @@ function normTime(v?: string | null): string {
  * /schedule-calendar — ปฏิทินเดือนรวม "นัดวัดจริง" (measure) + "จัดคิวงานพื้น" (floor) ที่นัดวันแล้ว
  *   ดูอย่างเดียว · กดที่นัด → ไปหน้าต้นทาง (นัดวัดจริง/จัดคิวงานพื้น) · เลือกเดือนด้วย ?m=YYYY-MM
  */
-export default async function ScheduleCalendarPage({ searchParams }: { searchParams: { m?: string } }) {
+export default async function ScheduleCalendarPage({ searchParams }: { searchParams: { m?: string; q?: string } }) {
   const profile = await getProfile();
   if (!profile) redirect("/login");
 
@@ -120,6 +120,7 @@ export default async function ScheduleCalendarPage({ searchParams }: { searchPar
       prevKey={`${m0 === 0 ? y - 1 : y}-${pad2((m0 === 0 ? 11 : m0 - 1) + 1)}`}
       nextKey={`${nextY}-${pad2(nextM0 + 1)}`}
       todayIso={todayIso}
+      initialQ={typeof searchParams.q === "string" ? searchParams.q.slice(0, 80) : ""}
     />
   );
 }

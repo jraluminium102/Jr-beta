@@ -1,0 +1,411 @@
+/**
+ * แจ้งเตือนลูกค้าทางไลน์ก่อนวันนัด (0180) — ตรรกะล้วน ไม่แตะฐานข้อมูล/เครือข่าย (ทดสอบด้วย scripts/verify-line-notify.mjs)
+ *   เจ้าของสั่ง 14 ธ.ค.69: เตือนก่อนถึงวัน ประเมิน / วัดจริง / ติดตั้ง
+ *
+ *   นัด 3 แหล่ง:
+ *     ASSESS  = คิวงาน ประเภท "ประเมินหน้างาน" ที่สถานะ "ยืนยัน" (รอ/เสนอ = ลูกค้ายังไม่ตกลงวัน → ไม่ส่ง)
+ *     MEASURE = นัดวัดจริง (งานผลิตสถานะรอวัด ที่ตั้งวันนัดวัดแล้ว)
+ *     INSTALL = วันติดตั้งที่ตั้งไว้ในหน้าผลิต + คิวช่างในปฏิทินติดตั้ง (วันแรกของแต่ละช่วง)
+ *   ผู้รับ = ไลน์ที่พนักงานกดผูกไว้กับลูกค้า (เบอร์โทรเบอร์แรก หรือรหัสลูกค้าตรงกัน)
+ *   ⚠ แก้ไฟล์นี้ต้องรัน node scripts/verify-line-notify.mjs
+ */
+import { primaryPhoneDigits } from "./phone";
+
+export type NotifyKind = "ASSESS" | "MEASURE" | "INSTALL";
+export const NOTIFY_KINDS: NotifyKind[] = ["ASSESS", "MEASURE", "INSTALL"];
+export const KIND_LABEL: Record<NotifyKind, string> = { ASSESS: "ประเมินหน้างาน", MEASURE: "วัดจริง", INSTALL: "ติดตั้ง" };
+
+/** OFF = ไม่ส่งอะไร · TEST = ส่งเข้าไลน์ผู้ทดสอบแทนลูกค้า · LIVE = ส่งถึงลูกค้าจริง */
+export type NotifyMode = "OFF" | "TEST" | "LIVE";
+
+export type NotifyConfig = {
+  mode: NotifyMode;
+  kinds: Record<NotifyKind, boolean>;
+  /** คิวประเมินสถานะ "รอ" ส่งด้วยไหม (ค่าเริ่มต้น = ไม่ส่ง ส่งเฉพาะ "ยืนยัน") */
+  include_pending: boolean;
+  templates: Record<NotifyKind, string>;
+  /** ไลน์ของผู้ทดสอบ (โหมดทดสอบ + ปุ่มส่งตัวอย่าง) */
+  test_user_id: string;
+};
+
+export const TEMPLATE_MAX = 1000;
+export const DEFAULT_TEMPLATES: Record<NotifyKind, string> = {
+  ASSESS:
+    "สวัสดีครับ JR Aluminium ขอแจ้งเตือนนัดประเมินหน้างานครับ 😊\n" +
+    "📅 พรุ่งนี้ {วัน} {เวลา}\n" +
+    "หากไม่สะดวกหรือต้องการเลื่อนนัด แจ้งในแชทนี้ได้เลยครับ 🙏",
+  MEASURE:
+    "สวัสดีครับ JR Aluminium ขอแจ้งเตือนนัดวัดขนาดหน้างานจริงครับ 📏\n" +
+    "📅 พรุ่งนี้ {วัน} {เวลา}\n" +
+    "หากไม่สะดวกหรือต้องการเลื่อนนัด แจ้งในแชทนี้ได้เลยครับ 🙏",
+  INSTALL:
+    "สวัสดีครับ JR Aluminium ขอแจ้งเตือนนัดเข้าติดตั้งครับ 🔧\n" +
+    "📅 พรุ่งนี้ {วัน} {เวลา}\n" +
+    "หากไม่สะดวกหรือต้องการเลื่อนนัด แจ้งในแชทนี้ได้เลยครับ 🙏",
+};
+
+export function defaultConfig(): NotifyConfig {
+  return {
+    mode: "OFF",
+    // ติดตั้ง = ปิดไว้ก่อน (เจ้าของ 14 ธ.ค.69: "ติดตั้งยังไม่ต้องแจ้งเอง ขอคิดก่อน") — เปิดได้ที่หน้าเว็บ
+    kinds: { ASSESS: true, MEASURE: true, INSTALL: false },
+    include_pending: false,
+    templates: { ...DEFAULT_TEMPLATES },
+    test_user_id: "",
+  };
+}
+
+/** ค่าที่เก็บ (JSON) → ค่าตั้งที่ใช้ได้เสมอ · ค่าแปลก/ขาด = ค่าเริ่มต้น (โหมดแปลก = ปิด) */
+export function normConfig(raw: unknown): NotifyConfig {
+  const d = defaultConfig();
+  let o: Record<string, unknown> = {};
+  if (typeof raw === "string") {
+    try { const p = JSON.parse(raw); if (p && typeof p === "object") o = p as Record<string, unknown>; } catch { /* ค่าเสีย = ค่าเริ่มต้น */ }
+  } else if (raw && typeof raw === "object") {
+    o = raw as Record<string, unknown>;
+  }
+  const mode = o.mode === "LIVE" || o.mode === "TEST" ? o.mode : "OFF";
+  const kindsIn = (o.kinds && typeof o.kinds === "object" ? o.kinds : {}) as Record<string, unknown>;
+  const tplIn = (o.templates && typeof o.templates === "object" ? o.templates : {}) as Record<string, unknown>;
+  const kinds = { ...d.kinds };
+  const templates = { ...d.templates };
+  for (const k of NOTIFY_KINDS) {
+    if (typeof kindsIn[k] === "boolean") kinds[k] = kindsIn[k] as boolean;
+    const t = typeof tplIn[k] === "string" ? (tplIn[k] as string).trim() : "";
+    if (t) templates[k] = t.slice(0, TEMPLATE_MAX);
+  }
+  return {
+    mode,
+    kinds,
+    include_pending: o.include_pending === true,
+    templates,
+    test_user_id: typeof o.test_user_id === "string" ? o.test_user_id.trim() : "",
+  };
+}
+
+// ── วันที่ (เวลาไทย) ──────────────────────────────────────────
+const ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
+export const isIso = (s: unknown): s is string => typeof s === "string" && ISO_RE.test(s);
+const toUTC = (iso: string) => new Date(iso + "T00:00:00Z");
+const fromUTC = (d: Date) => d.toISOString().slice(0, 10);
+export function addDays(iso: string, n: number): string { return fromUTC(new Date(toUTC(iso).getTime() + n * 86400000)); }
+/** วันนี้ตามเวลาไทย (YYYY-MM-DD) */
+export function thaiToday(now = new Date()): string { return fromUTC(new Date(now.getTime() + 7 * 3600_000)); }
+/** ชั่วโมงตอนนี้ตามเวลาไทย (0–23) */
+export function thaiHour(now = new Date()): number { return new Date(now.getTime() + 7 * 3600_000).getUTCHours(); }
+
+const TH_DOW = ["วันอาทิตย์", "วันจันทร์", "วันอังคาร", "วันพุธ", "วันพฤหัสบดี", "วันศุกร์", "วันเสาร์"];
+const TH_DOW_SHORT = ["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."];
+const TH_MON = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+/** "วันพุธที่ 16 ธ.ค." — ใช้ในข้อความถึงลูกค้า */
+export function thaiDateLong(iso: string): string {
+  if (!isIso(iso)) return "";
+  const d = toUTC(iso);
+  return `${TH_DOW[d.getUTCDay()]}ที่ ${d.getUTCDate()} ${TH_MON[d.getUTCMonth()]}`;
+}
+/** "พ. 16 ธ.ค." — ใช้ในหน้าเว็บ */
+export function thaiDateShort(iso: string): string {
+  if (!isIso(iso)) return "—";
+  const d = toUTC(iso);
+  return `${TH_DOW_SHORT[d.getUTCDay()]} ${d.getUTCDate()} ${TH_MON[d.getUTCMonth()]}`;
+}
+
+/** เวลานัดที่เก็บหลายแบบ ("10.00" · "9:30:00" · "14:00") → "10:00" · อ่านไม่ออก/ไม่มี = "" */
+export function fmtTime(raw: string | null | undefined): string {
+  const m = String(raw ?? "").trim().match(/^(\d{1,2})[:.](\d{2})/);
+  if (!m) return "";
+  const h = Number(m[1]), mi = Number(m[2]);
+  if (h > 23 || mi > 59) return "";
+  return `${String(h).padStart(2, "0")}:${m[2]}`;
+}
+
+// ── นัด ────────────────────────────────────────────────────────
+export type Appt = {
+  kind: NotifyKind;
+  /** คิว (ประเมิน) / งานผลิต (วัดจริง) / งาน (ติดตั้ง) */
+  ref_id: string;
+  date: string;
+  time: string;                 // "10:00" หรือ ""
+  customer_name: string;
+  code: string;                 // เลขงาน (ถ้ามี)
+  who: string;                  // เซลล์ / คนวัด (โชว์ในหน้าเว็บ)
+  phone_key: string;            // เบอร์แรก ตัวเลขล้วน · ใช้ไม่ได้ = ""
+  customer_id: number | null;
+  line_hint: string;            // ชื่อไลน์ที่พนักงานพิมพ์ไว้ (ใช้แนะนำตอนผูก)
+  /** มีค่า = นัดนี้ระบบไม่ส่ง พร้อมเหตุผล (โชว์ในหน้าเว็บ) */
+  blocked: string;
+};
+
+/** เบอร์ที่ใช้เป็นกุญแจผูกไลน์ได้ = เบอร์แรก 9–10 หลักขึ้นต้น 0 (กันเลขมั่ว/เลขสั้นไปตรงกับคนอื่น) */
+export function phoneKey(raw: string | null | undefined): string {
+  const d = primaryPhoneDigits(raw);
+  return /^0\d{8,9}$/.test(d) ? d : "";
+}
+
+const ASSESS_TYPES = new Set(["", "ประเมินหน้างาน", "ประเมิน"]);
+
+export type QueueRow = {
+  id: string; status: string | null; queue_date: string | null; queue_time: string | null;
+  job_type: string | null; customer_name: string | null; tel: string | null;
+  line_contact?: string | null; target_customer_id?: number | null;
+  sales?: { name?: string | null } | null;
+  job?: { customer_id?: number | null; job_code?: string | null } | null;
+};
+
+/** คิวงาน → นัดประเมิน (ไม่ใช่คิวประเมิน / ยกเลิก / เสร็จแล้ว / ไม่มีวัน = null) */
+export function apptFromQueue(q: QueueRow, cfg: Pick<NotifyConfig, "include_pending">): Appt | null {
+  if (!q || !isIso(q.queue_date)) return null;
+  if (!ASSESS_TYPES.has(String(q.job_type ?? "").trim())) return null;
+  const st = String(q.status ?? "");
+  if (st === "CANCELLED" || st === "DONE") return null;
+  let blocked = "";
+  if (st === "PROPOSED") blocked = "ยังรอลูกค้าคอนเฟิมวัน";
+  else if (st === "PENDING" && !cfg.include_pending) blocked = "สถานะยังเป็น \"รอ\" (ส่งเฉพาะคิวที่ยืนยันแล้ว)";
+  else if (st !== "CONFIRMED" && st !== "PENDING") blocked = "สถานะคิวไม่รู้จัก";
+  return {
+    kind: "ASSESS", ref_id: String(q.id), date: q.queue_date, time: fmtTime(q.queue_time),
+    customer_name: String(q.customer_name ?? "").trim(), code: String(q.job?.job_code ?? ""),
+    who: String(q.sales?.name ?? "").trim(),
+    phone_key: phoneKey(q.tel),
+    customer_id: numOrNull(q.target_customer_id) ?? numOrNull(q.job?.customer_id),
+    line_hint: String(q.line_contact ?? "").trim(),
+    blocked,
+  };
+}
+
+export type JobLite = {
+  job_code?: string | null; customer_name?: string | null; customer_tel?: string | null;
+  customer_id?: number | null; status?: string | null; hidden_from_production?: boolean | null;
+};
+export type CustomerLite = { id: number; phone?: string | null; line_id?: string | null };
+
+function numOrNull(v: unknown): number | null {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/** งานที่ยังควรเตือนลูกค้า: ไม่ยกเลิก · ไม่ปิดงานแล้ว · ไม่ถูกซ่อน (ลูกค้าขึ้นผิด/ซ้ำ) */
+export function jobActive(j: JobLite | null | undefined): boolean {
+  return !!j && j.status !== "CANCELLED" && j.status !== "COMPLETED" && j.hidden_from_production !== true;
+}
+
+function jobParts(job: JobLite | null | undefined, cust: CustomerLite | null | undefined) {
+  return {
+    customer_name: String(job?.customer_name ?? "").trim(),
+    code: String(job?.job_code ?? ""),
+    // เบอร์บนตัวงานก่อน ไม่มีค่อยใช้เบอร์ในทะเบียนลูกค้า
+    phone_key: phoneKey(job?.customer_tel) || phoneKey(cust?.phone),
+    customer_id: numOrNull(job?.customer_id),
+    line_hint: String(cust?.line_id ?? "").trim(),
+  };
+}
+
+export type MeasureRow = {
+  id: string; job_id: string | null; status: string | null;
+  measure_scheduled: string | null; measure_time?: string | null; measurer_name?: string | null;
+  job?: JobLite | null;
+};
+
+/** งานผลิต → นัดวัดจริง (ไม่ใช่สถานะรอวัด / ไม่มีวันนัด / งานยกเลิก = null) */
+export function apptFromMeasure(p: MeasureRow, cust?: CustomerLite | null): Appt | null {
+  if (!p || p.status !== "PENDING_MEASURE" || !isIso(p.measure_scheduled)) return null;
+  if (!jobActive(p.job)) return null;
+  return {
+    kind: "MEASURE", ref_id: String(p.id), date: p.measure_scheduled, time: fmtTime(p.measure_time),
+    who: String(p.measurer_name ?? "").trim(), blocked: "",
+    ...jobParts(p.job, cust),
+  };
+}
+
+/** สถานะงานผลิตที่ยังถือว่า "มีวันติดตั้งรออยู่" (ตรงกับหน้าแผนติดตั้ง) */
+export const INSTALL_PROD_STATUSES = ["QUEUED", "MANUFACTURING", "QC", "READY", "ISSUE"];
+
+export type InstallProdRow = { id: string; job_id: string | null; status: string | null; planned_install_date: string | null; job?: JobLite | null };
+export type InstallAssignRow = { job_id: string | null; date: string | null; job?: JobLite | null };
+
+/**
+ * นัดติดตั้งในช่วงวัน [from, to] — 1 งาน 1 วัน = 1 นัด
+ *   แหล่ง 1: คิวช่างในปฏิทินติดตั้ง — เตือนเฉพาะ "วันแรกของแต่ละช่วง" (งานติดตั้งต่อเนื่องหลายวัน ไม่เตือนทุกวัน)
+ *   แหล่ง 2: วันติดตั้งที่ตั้งในหน้าผลิต (planned_install_date) — ใช้เฉพาะงานที่ "ยังไม่มีคิวช่าง" เลย
+ *            งานที่มีคิวช่างแล้ว ยึดวันในคิวช่างอย่างเดียว (กันลูกค้าได้ 2 วันไม่ตรงกัน)
+ *   assigns ต้องมี: คิวช่างตั้งแต่วันก่อน from 1 วัน + คิวช่างทั้งหมดตั้งแต่วันนั้นของงานที่อยู่ใน prods
+ *   prodStatusByJob = สถานะงานผลิตของงานที่มีคิวช่าง (ไม่ส่งมา = ไม่เช็ค)
+ *   งานติดปัญหา (ISSUE) / งานผลิตยังไม่ถึงขั้นรอติดตั้ง = ขึ้นในรายการแต่ไม่ส่ง
+ */
+export function installAppts(
+  prods: InstallProdRow[], assigns: InstallAssignRow[], from: string, to: string,
+  custById: Map<number, CustomerLite> = new Map(),
+  prodStatusByJob: Map<string, string> = new Map(),
+): Appt[] {
+  const out = new Map<string, Appt>();
+  const inRange = (d: string | null): d is string => isIso(d) && d >= from && d <= to;
+  const custOf = (j: JobLite | null | undefined) => { const id = numOrNull(j?.customer_id); return id ? custById.get(id) ?? null : null; };
+  const statusBlock = (st: string | null | undefined) =>
+    st === "ISSUE" ? "งานติดปัญหาอยู่ (หน้าผลิต)" :
+    st && !INSTALL_PROD_STATUSES.includes(st) ? "งานผลิตยังไม่ถึงขั้นรอติดตั้ง" : "";
+
+  const days = new Map<string, Set<string>>();   // job_id → วันที่มีคิวช่าง
+  for (const a of assigns ?? []) {
+    if (!a?.job_id || !isIso(a.date)) continue;
+    if (!days.has(a.job_id)) days.set(a.job_id, new Set());
+    days.get(a.job_id)!.add(a.date);
+  }
+  for (const a of assigns ?? []) {
+    if (!a?.job_id || !inRange(a.date) || !jobActive(a.job)) continue;
+    if (days.get(a.job_id)?.has(addDays(a.date, -1))) continue;   // เมื่อวานก็ติดตั้ง = ไม่ใช่วันแรกของช่วง
+    const key = `${a.job_id}|${a.date}`;
+    if (out.has(key)) continue;
+    out.set(key, {
+      kind: "INSTALL", ref_id: String(a.job_id), date: a.date, time: "", who: "",
+      blocked: statusBlock(prodStatusByJob.get(a.job_id)),
+      ...jobParts(a.job, custOf(a.job)),
+    });
+  }
+
+  for (const p of prods ?? []) {
+    if (!p?.job_id || !inRange(p.planned_install_date) || !jobActive(p.job)) continue;
+    if (!INSTALL_PROD_STATUSES.includes(String(p.status ?? ""))) continue;
+    if (days.has(p.job_id)) continue;   // มีคิวช่างแล้ว = ยึดวันในคิวช่าง
+    out.set(`${p.job_id}|${p.planned_install_date}`, {
+      kind: "INSTALL", ref_id: String(p.job_id), date: p.planned_install_date, time: "", who: "",
+      blocked: statusBlock(p.status),
+      ...jobParts(p.job, custOf(p.job)),
+    });
+  }
+  return [...out.values()];
+}
+
+/** เรียงนัด: วัน → เวลา (ไม่มีเวลาไว้ท้าย) → ประเภท → ชื่อ */
+export function sortAppts(list: Appt[]): Appt[] {
+  const kindOrder: Record<NotifyKind, number> = { ASSESS: 0, MEASURE: 1, INSTALL: 2 };
+  return [...list].sort((a, b) =>
+    a.date.localeCompare(b.date) ||
+    (a.time || "99").localeCompare(b.time || "99") ||
+    kindOrder[a.kind] - kindOrder[b.kind] ||
+    a.customer_name.localeCompare(b.customer_name, "th"));
+}
+
+// ── ผู้รับ ─────────────────────────────────────────────────────
+export type LineLink = { id: string; line_user_id: string; phone_key: string | null; customer_id: number | null; label?: string | null };
+export type LineContact = { line_user_id: string; display_name: string; picture_url?: string | null; following: boolean; last_seen_at?: string | null };
+
+/** ลิงก์ที่ตรงกับนัดนี้ (รหัสลูกค้าตรง หรือเบอร์แรกตรง) */
+export function linksFor(a: Pick<Appt, "phone_key" | "customer_id">, links: LineLink[]): LineLink[] {
+  return (links ?? []).filter((l) =>
+    (a.customer_id != null && l.customer_id != null && Number(l.customer_id) === a.customer_id) ||
+    (!!a.phone_key && !!l.phone_key && l.phone_key === a.phone_key));
+}
+
+/** รหัสไลน์ผู้รับของนัดนี้ (ไม่ซ้ำ) */
+export function recipientIds(a: Pick<Appt, "phone_key" | "customer_id">, links: LineLink[]): string[] {
+  return [...new Set(linksFor(a, links).map((l) => l.line_user_id))];
+}
+
+/** ชื่อสำหรับเทียบ: ตัวเล็ก ตัดช่องว่าง/อีโมจิ/เครื่องหมาย (สระ-วรรณยุกต์ไทยเก็บไว้) */
+export function nameKey(s: string | null | undefined): string {
+  return String(s ?? "").toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
+}
+
+/**
+ * ชื่อไลน์ที่เป็นไปได้ จากช่อง "ชื่อไลน์" ที่พนักงานจดไว้ในคิว/ทะเบียน
+ *   ของจริงจดปนชื่อลูกค้า เช่น "Mine (คุณติมา)" · "Pla-Whale(คุณภวรร)" · "puisitangคุณสิตางศุ์" → ชื่อไลน์ = ส่วนหน้า
+ *   คืนกุญแจเทียบ (nameKey) เรียงจากเจาะจงสุด: ตัดวงเล็บ+ตัดหลัง "คุณ" → ตัดวงเล็บ → ทั้งช่อง
+ */
+export function hintNames(hint: string | null | undefined): string[] {
+  const raw = String(hint ?? "");
+  const noParen = raw.replace(/[(（][^)）]*[)）]?/g, " ");
+  const cut = noParen.indexOf("คุณ");
+  const beforeKhun = cut > 0 ? noParen.slice(0, cut) : "";
+  const out: string[] = [];
+  for (const c of [beforeKhun, noParen, raw]) {
+    const k = nameKey(c);
+    if (k.length >= 2 && !out.includes(k)) out.push(k);
+  }
+  return out;
+}
+
+/**
+ * แนะนำไลน์ที่น่าจะใช่ จากชื่อไลน์ที่พนักงานจดไว้ — ให้คนกดยืนยันเอง ระบบไม่ผูกให้เอง (ชื่อไลน์ซ้ำกันได้)
+ *   ชื่อตรงกันทั้งชื่อมาก่อน · ชื่อที่มีอยู่ในกันและกัน (≥ 3 ตัวอักษร) ตามมา
+ */
+export function suggestContacts<C extends { display_name: string }>(hint: string, contacts: C[], max = 3): C[] {
+  const names = hintNames(hint);
+  if (!names.length) return [];
+  const exact: C[] = [], part: C[] = [];
+  for (const c of contacts ?? []) {
+    const n = nameKey(c.display_name);
+    if (!n) continue;
+    if (names.includes(n)) exact.push(c);
+    else if (n.length >= 3 && names.some((h) => h.length >= 3 && (n.includes(h) || h.includes(n)))) part.push(c);
+  }
+  return [...exact, ...part].slice(0, max);
+}
+
+// ── ข้อความ ────────────────────────────────────────────────────
+/** เติมค่าลงแบบข้อความ: {วัน} {เวลา} {ชื่อ} · ช่องว่างซ้อน/ท้ายบรรทัดถูกเก็บ */
+export function renderMessage(tpl: string, a: Pick<Appt, "date" | "time" | "customer_name">): string {
+  const vars: Record<string, string> = {
+    "วัน": thaiDateLong(a.date),
+    "เวลา": a.time ? `เวลา ${a.time} น.` : "",
+    "ชื่อ": a.customer_name,
+  };
+  return String(tpl ?? "")
+    .replace(/\{(วัน|เวลา|ชื่อ)\}/g, (_m, k: string) => vars[k] ?? "")
+    .split("\n").map((l) => l.replace(/[ \t]{2,}/g, " ").trimEnd()).join("\n")
+    .trim();
+}
+
+/** ข้อความโหมดทดสอบ: ขึ้นหัวบอกว่าของจริงจะถึงใคร */
+export function testWrap(text: string, a: Pick<Appt, "customer_name" | "kind">, toName: string): string {
+  return `[ทดสอบ] นัด${KIND_LABEL[a.kind]} · ${a.customer_name || "ไม่มีชื่อ"}\nของจริงจะส่งถึงไลน์: ${toName || "—"}\n──────────\n${text}`;
+}
+
+// ── ตัดสินใจส่ง ────────────────────────────────────────────────
+export type LogRow = { id: string; kind: string; ref_id: string; appt_date: string; line_user_id: string; status: string; http_status?: number | null; created_at?: string | null; retry_key?: string | null };
+/** โหมดทดสอบจดผู้รับเป็น "TEST:<รหัสไลน์ผู้ทดสอบ>" — แถวทดสอบจะไม่ไปกันการส่งจริงถึงคนเดียวกันทีหลัง */
+export const TEST_USER_PREFIX = "TEST:";
+export const SKIP_USER = "*";
+export const logKey = (kind: string, ref: string, date: string, user: string) => `${kind}|${ref}|${date}|${user}`;
+
+export function isSkipped(a: Pick<Appt, "kind" | "ref_id" | "date">, logs: LogRow[]): boolean {
+  return (logs ?? []).some((l) => l.kind === a.kind && l.ref_id === a.ref_id && l.appt_date === a.date && l.line_user_id === SKIP_USER && l.status === "SKIPPED");
+}
+
+/** แถวที่ค้าง "กำลังส่ง" นานเกินนี้ = ถือว่าไม่รู้ผล ลองใหม่ได้ (ใช้กุญแจกันซ้ำเดิม ไลน์ไม่ส่งซ้ำให้) */
+export const STALE_SENDING_MS = 3 * 60_000;
+
+/**
+ * เจอแถวประวัติเดิมของ (นัด, ผู้รับ) แล้ว ควรทำอะไร
+ *   send-new   = ยังไม่เคยส่ง
+ *   skip       = ส่งแล้ว / กำลังส่งอยู่
+ *   retry-same = ค้างกำลังส่ง หรือพังฝั่งเครือข่าย/เซิร์ฟเวอร์ไลน์ → ลองใหม่ด้วยกุญแจกันซ้ำเดิม
+ *   retry-new  = ไลน์ตอบปฏิเสธ (4xx เช่น โควตาหมด) → ลองใหม่ด้วยกุญแจใหม่
+ */
+export function sendDecision(existing: LogRow | undefined, nowMs: number): "send-new" | "skip" | "retry-same" | "retry-new" {
+  if (!existing) return "send-new";
+  if (existing.status === "SENT" || existing.status === "SKIPPED") return "skip";
+  if (existing.status === "SENDING") {
+    const at = existing.created_at ? Date.parse(existing.created_at) : NaN;
+    return Number.isFinite(at) && nowMs - at < STALE_SENDING_MS ? "skip" : "retry-same";
+  }
+  const hs = Number(existing.http_status ?? 0);
+  return hs >= 400 && hs < 500 ? "retry-new" : "retry-same";
+}
+
+/** ช่วงเวลาที่ตัวตั้งเวลาอัตโนมัติส่งได้ (เวลาไทย) — นอกช่วงนี้ไม่ส่ง กันคนนอกเรียกลิงก์ตั้งเวลาเองกลางดึก */
+//   เจ้าของกำหนด 14 ธ.ค.69: ส่ง 09:30 น. · เก็บตก 17:00 น. (vercel.json)
+export const CRON_WINDOW = { from: 9, to: 19 };
+export const SEND_TIME_TEXT = "09:30 น.";
+export const SWEEP_TIME_TEXT = "17:00 น.";
+export function inCronWindow(now = new Date()): boolean {
+  const h = thaiHour(now);
+  return h >= CRON_WINDOW.from && h < CRON_WINDOW.to;
+}
+
+/** หน้าตาของสิ่งที่ API ส่งให้หน้าเว็บ (ต่อ 1 นัด) */
+export type ApptView = Appt & {
+  recipients: { link_id: string; line_user_id: string; display_name: string; picture_url: string | null; following: boolean }[];
+  suggestions: { line_user_id: string; display_name: string; picture_url: string | null; last_seen_at: string | null }[];
+  skipped: boolean;
+  sent: { to_name: string; status: string; at: string | null; error: string | null; test_mode: boolean }[];
+};

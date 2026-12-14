@@ -15,6 +15,7 @@ type NavItem = { href: string; icon: string; label: string };
 // กลุ่มเอกสาร/บัญชี (ฝั่ง Quotation) — เห็นได้ทุก role ที่ล็อกอิน
 const DOC_NAV: NavItem[] = [
   { href: "/queue", icon: "calendar", label: "คิวงาน" },
+  { href: "/line-notify", icon: "calendar", label: "แจ้งเตือนไลน์" },
   { href: "/customers", icon: "users", label: "ทะเบียนลูกค้า" },
   { href: "/quotations", icon: "file", label: "ใบเสนอราคา" },
   { href: "/quotation-checklist", icon: "clipboard", label: "ใบเสนอ · เช็คลิสต์" },
@@ -98,6 +99,7 @@ export default function Shell({ profile, children }: { profile: Profile; childre
   const docItems = isChang ? [] : DOC_NAV.filter((n) => {
     if (isStore)                              return STORE_MENU.has(n.href);
     if (n.href === "/queue")                  return can(role, "queue",      "read");
+    if (n.href === "/line-notify")            return can(role, "queue",      "read");
     if (n.href === "/quotation-checklist")    return can(role, "jobs",       "write");
     if (n.href === "/floor-works")            return can(role, "jobs",       "read");
     if (n.href === "/cutlist")                return can(role, "stock",      "read");

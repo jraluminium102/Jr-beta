@@ -45,7 +45,7 @@ async function call(method: string, url: string, body?: unknown) {
 }
 /** ใช้ร่วมกับตาราง (สลับมัดจำหน้างาน · เอากลับ · แก้ใหม่/เก่า ของรายการที่เพิ่มเอง) */
 export const ledgerApi = {
-  patchJob: (job_id: string, body: { net?: number | null; deposit?: number | null; onsite?: boolean | null; excluded?: boolean; sales?: string | null; fee?: number | null }) => call("PATCH", "/api/stats/ledger", { job_id, ...body }),
+  patchJob: (job_id: string, body: { net?: number | null; kpi_net?: number | null; deposit?: number | null; onsite?: boolean | null; excluded?: boolean; sales?: string | null; fee?: number | null }) => call("PATCH", "/api/stats/ledger", { job_id, ...body }),
   addManual: (body: Record<string, unknown>) => call("POST", "/api/stats/ledger", body),
   putManual: (rowId: string, body: Record<string, unknown>) => call("PUT", "/api/stats/ledger", { id: rowId.slice(MANUAL_PREFIX.length), ...body }),
   delManual: (rowId: string) => call("DELETE", `/api/stats/ledger?id=${encodeURIComponent(rowId.slice(MANUAL_PREFIX.length))}`),
@@ -54,8 +54,9 @@ export const ledgerApi = {
 const lbl = "block text-[13px] font-semibold text-ink-2 mb-1";
 const inp = "w-full rounded-lg border border-black/15 bg-white px-3 py-2 text-[15px] outline-none focus:border-brand";
 
-export function LedgerEditModal({ row, salesNames, onClose, onSaved }: {
-  row: LedgerEditRow | null; salesNames: string[]; onClose: () => void; onSaved: () => void;
+export function LedgerEditModal({ row, salesNames, kpi, onClose, onSaved }: {
+  /** kpi = เปิดจากหน้า "ยอดขาย KPI" → ช่องยอดงานของงานในระบบ แก้ "ยอด ณ ตอนมัดจำ" (kpi_net) ไม่แตะยอดของหน้า ยอดขายจริง */
+  row: LedgerEditRow | null; salesNames: string[]; kpi?: boolean; onClose: () => void; onSaved: () => void;
 }) {
   const isNew = row === null;
   const isManual = isNew || row.manual;
@@ -110,9 +111,10 @@ export function LedgerEditModal({ row, salesNames, onClose, onSaved }: {
       return run(() => ledgerApi.putManual(row.id, body));
     }
     // งานในระบบ: ส่งเฉพาะช่องที่แตะจริง · กรอกเท่ากับค่าที่ระบบคิด = ไม่ตั้งทับ (กลับไปตามระบบ)
-    const body: { net?: number | null; deposit?: number | null; onsite?: boolean | null; sales?: string | null; fee?: number | null } = {};
+    const body: { net?: number | null; kpi_net?: number | null; deposit?: number | null; onsite?: boolean | null; sales?: string | null; fee?: number | null } = {};
     //   ลบตัวเลขจนช่องว่าง = ใช้ค่าตามระบบ (ไม่ใช่ตั้งเป็น 0 — อยากได้ 0 ต้องพิมพ์ 0)
-    if (net !== init.net) body.net = !net.trim() || same(n, row.net_auto ?? 0) ? null : n;
+    //   โหมด KPI: พิมพ์ตัวเลข (แม้เท่าที่ระบบคิด) = ตรึงเลขนั้นไว้เลย — กันกรณีมียอดที่แก้ไว้เดิมของหน้า ยอดขายจริง มาทับ · ลบจนว่าง = เลิกตั้ง
+    if (net !== init.net) { if (kpi) body.kpi_net = !net.trim() ? null : n; else body.net = !net.trim() || same(n, row.net_auto ?? 0) ? null : n; }
     if (deposit !== init.deposit) body.deposit = !deposit.trim() || same(d, row.deposit_auto ?? 0) ? null : d;
     if (fee !== init.fee) body.fee = !fee.trim() || same(f, row.fee_auto ?? 0) ? null : f;
     //   ชื่อคนประเมิน: ลบจนว่าง หรือพิมพ์ตรงกับที่ระบบหาเอง = กลับไปใช้ชื่อตามระบบ
@@ -169,7 +171,7 @@ export function LedgerEditModal({ row, salesNames, onClose, onSaved }: {
             </>
           )}
 
-          <div><label className={lbl}>ยอดงานทั้งหมด <span className="font-normal text-ink-3">(ก่อน VAT)</span></label>
+          <div><label className={lbl}>ยอดงานทั้งหมด <span className="font-normal text-ink-3">(ก่อน VAT{kpi && !isManual ? " · ยอด ณ ตอนมัดจำ" : ""})</span></label>
             <input value={net} onChange={(e) => setNet(e.target.value)} inputMode="decimal" className={`${inp} tabular-nums text-right`} placeholder="0" />
             {!isManual && autoHint(row.net_auto, !same(netNum, row.net_auto ?? 0), () => setNet(numStr(row.net_auto ?? 0)), SRC[row.src])}
           </div>

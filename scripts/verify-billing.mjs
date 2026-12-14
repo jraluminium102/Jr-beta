@@ -9,6 +9,8 @@
 import {
   computeTotals, backoutVat, splitCashReceived, footerSnapshot, suggestInstallments,
   billVatDecision, effectiveBillVat, isNoVatBill, planInstallments, sumDiscountLines,
+  splitGrossLessWht, splitReceiptAmounts, lastInstallmentWht, amountIsNetOfWht,
+  receiptRegrossFix,
 } from "../src/lib/money.ts";
 
 let pass = 0, fail = 0;
@@ -341,6 +343,71 @@ eq("null = 0", sumDiscountLines(100000, null), 0);
   const agg = sumDiscountLines(100000, [{ amt: 2000, label: "ค่าประเมิน" }, { amt: 3000, label: "โปรโมชัน" }]);
   const t = computeTotals({ items: [{ qty: 1, unit_price: 100000 }], vat_rate: 7, discount_pct: 0, discount_amt: agg, wht_rate: 0 });
   eq("computeTotals กับส่วนลดรวม 5000", [t.subtotal, t.discount_amt, t.after_discount, t.vat_amt, t.total], [100000, 5000, 95000, 6650, 101650]);
+}
+
+console.log("\n═══ ⑫ ใบเสร็จของงวดที่ยอดเป็นยอดเต็มรวม VAT + ลูกค้าหัก ณ ที่จ่ายตอนจ่าย (10 ธ.ค.69 · INV2569120008) ═══");
+eq("ยอดเต็ม 26,001 · VAT7 · หัก3 → ตรงใบวางบิล (24,300 / 1,701 / 729 / รับ 25,272)",
+  splitGrossLessWht(26001, 7, 3), { base: 24300, vat: 1701, wht: 729, gross: 26001, cash: 25272 });
+eq("ตัวกลาง: ยอดงวดเป็นยอดเต็ม → ไม่ gross-up",
+  splitReceiptAmounts(26001, 7, 3, false), { base: 24300, vat: 1701, wht: 729, gross: 26001, cash: 25272 });
+eq("ตัวกลาง: ยอดงวดถูกหักมาแล้ว (บิลมีหักระดับใบ) → gross-up เหมือนเดิม",
+  splitReceiptAmounts(104000, 7, 3, true), { base: 100000, vat: 7000, wht: 3000, gross: 107000, cash: 104000 });
+eq("ตัวกลาง: ไม่หัก → เท่า splitCashReceived ทั้งสองโหมด",
+  [splitReceiptAmounts(26001, 7, 0, false), splitReceiptAmounts(26001, 7, 0, true)],
+  [{ base: 24300, vat: 1701, wht: 0, gross: 26001, cash: 26001 }, { base: 24300, vat: 1701, wht: 0, gross: 26001, cash: 26001 }]);
+eq("ยอดเต็ม 30,000 · VAT7 · หัก3", splitReceiptAmounts(30000, 7, 3, false), { base: 28037.38, vat: 1962.62, wht: 841.12, gross: 30000, cash: 29158.88 });
+eq("ยอดเต็ม 8,988 · VAT7 · หัก3", splitReceiptAmounts(8988, 7, 3, false), { base: 8400, vat: 588, wht: 252, gross: 8988, cash: 8736 });
+eq("ไม่มี VAT · หัก3 → หักจากยอดเต็ม", splitReceiptAmounts(10000, 0, 3, false), { base: 10000, vat: 0, wht: 300, gross: 10000, cash: 9700 });
+{
+  // ใบวางบิลบริษัท (ไม่มีหักระดับใบ) → ยอดหักที่ใบวางบิลโชว์งวดสุดท้าย ต้องเท่ายอดหักบนใบเสร็จ
+  const bill = { customer_snapshot: { name: "บริษัท ทดสอบ จำกัด" }, vat_rate: 7, vat_rate_set: true, vat_amt: 5670, wht_amt: 0 };
+  const insts = [{ seq: 1, amount: 60669, sort_order: 1 }, { seq: 2, amount: 26001, sort_order: 2 }];
+  eq("ใบวางบิลโชว์หักงวดสุดท้าย 729", lastInstallmentWht(bill, insts), { seq: 2, rate: 3, wht: 729, fromOverride: false });
+  eq("ตัวตัดสิน: บิลยอดเต็ม / บิลหักระดับใบ / งวด booked ค่าของ / งวด booked ค่าแรง / ไม่มีบิล",
+    [amountIsNetOfWht({ wht_rate: 0 }, { base_amt: null, wht_rate: 0 }), amountIsNetOfWht({ wht_rate: 3 }, null),
+      amountIsNetOfWht({ wht_rate: 3 }, { base_amt: 50000, wht_rate: 0 }), amountIsNetOfWht({ wht_rate: 0 }, { base_amt: 30000, wht_rate: 3 }),
+      amountIsNetOfWht(null, null)],
+    [false, true, false, true, false]);
+  let bad = 0, n = 0;
+  for (let amt = 1000.37; amt < 400000; amt += 733.19) {
+    const A = Math.round(amt * 100) / 100;
+    for (const vr of [0, 7]) {
+      const g = splitReceiptAmounts(A, vr, 3, false); n++;
+      const r2 = (x) => Math.round(x * 100) / 100;
+      if (r2(g.base + g.vat) !== A || g.gross !== A || r2(g.gross - g.wht) !== g.cash) bad++;
+      if (vr === 7) {
+        const lw = lastInstallmentWht(bill, [{ seq: 1, amount: 500, sort_order: 1 }, { seq: 2, amount: A, sort_order: 2 }]);
+        if (!lw || lw.wht !== g.wht) bad++;
+      }
+    }
+  }
+  eq("วนยอด " + n + " ค่า: ฐาน+VAT = ยอดเต็ม · รับ = ยอดเต็ม−หัก · ใบวางบิลกับใบเสร็จหักเท่ากัน", bad, 0);
+}
+console.log("\n═══ ⑬ ออกใบเสร็จใหม่แทนใบเดิม — ตัดสินว่าใบไหนเข้าเคส + ยอดใบใหม่ (10 ธ.ค.69) ═══");
+{
+  const gb = { wht_rate: 0 }, gi = { base_amt: null, wht_rate: 0 };
+  const bad = { amount: 26001, base_amt: 25000.96, vat_rate: 7, vat_amt: 1750.07, wht_rate: 3, wht_amt: 750.03, net: 26001 };
+  eq("INV2569120008 → ใบใหม่ตรงใบวางบิล", receiptRegrossFix(bad, gb, gi, 26001),
+    { amount: 26001, base_amt: 24300, vat_rate: 7, vat_amt: 1701, wht_rate: 3, wht_amt: 729, net: 25272 });
+  eq("ลูกค้าโอนเต็มไม่หัก → ใบใหม่ไม่มีบรรทัดหัก", receiptRegrossFix(bad, gb, gi, 26001, 0),
+    { amount: 26001, base_amt: 24300, vat_rate: 7, vat_amt: 1701, wht_rate: 0, wht_amt: 0, net: 26001 });
+  eq("INV2569110033 (30,000)", receiptRegrossFix({ amount: 30000, base_amt: 28846.15, vat_rate: 7, vat_amt: 2019.23, wht_rate: 3, wht_amt: 865.38, net: 30000 }, gb, gi, 30000),
+    { amount: 30000, base_amt: 28037.38, vat_rate: 7, vat_amt: 1962.62, wht_rate: 3, wht_amt: 841.12, net: 29158.88 });
+  eq("INV2569110004 (8,988)", receiptRegrossFix({ amount: 8988, base_amt: 8642.31, vat_rate: 7, vat_amt: 604.96, wht_rate: 3, wht_amt: 259.27, net: 8988 }, gb, gi, 8988),
+    { amount: 8988, base_amt: 8400, vat_rate: 7, vat_amt: 588, wht_rate: 3, wht_amt: 252, net: 8736 });
+  const good = { amount: 26001, base_amt: 24300, vat_rate: 7, vat_amt: 1701, wht_rate: 3, wht_amt: 729, net: 25272 };
+  eq("ไม่เข้าเคส: ใบที่ถูกแล้ว / บิลหักระดับใบ / งวดบิลค่าแรง / ใบไม่มีหัก / ไม่มีเงินรับ", [
+    receiptRegrossFix(good, gb, gi, 26001),
+    receiptRegrossFix({ amount: 104000, base_amt: 100000, vat_rate: 7, vat_amt: 7000, wht_rate: 3, wht_amt: 3000, net: 104000 }, { wht_rate: 3 }, gi, 104000),
+    receiptRegrossFix(bad, gb, { base_amt: 24300, wht_rate: 0 }, 26001),
+    receiptRegrossFix({ amount: 26001, base_amt: 24300, vat_rate: 7, vat_amt: 1701, wht_rate: 0, wht_amt: 0, net: 26001 }, gb, gi, 26001),
+    receiptRegrossFix(bad, gb, gi, 0),
+  ], [null, null, null, null, null]);
+  eq("เงินที่รับไม่เท่ายอดงวด (ลงรับเป็นเงินหลังหัก 25,272 · งวด 26,001) = ไม่ออกใหม่เอง",
+    receiptRegrossFix({ ...bad, amount: 25272 }, gb, { base_amt: null, wht_rate: 0, amount: 26001 }, 25272), null);
+  eq("เงินที่รับเท่ายอดงวด = ออกใหม่ได้", receiptRegrossFix(bad, gb, { base_amt: null, wht_rate: 0, amount: 26001 }, 26001)?.net, 25272);
+  eq("ออกใหม่แล้วไม่เข้าเคสซ้ำ (กดซ้ำไม่วน)", receiptRegrossFix(receiptRegrossFix(bad, gb, gi, 26001), gb, gi, 26001), null);
+  eq("ใบเก่าก่อนมีคอลัมน์ฐาน (base_amt ว่าง) ที่ยอดตรง = ไม่เข้าเคส", receiptRegrossFix({ amount: 26001, vat_rate: 7, vat_amt: 1701, wht_rate: 3, wht_amt: 729 }, gb, null, 26001), null);
 }
 
 console.log(`\n═══ สรุป: ✅ ${pass} ผ่าน · ❌ ${fail} ไม่ผ่าน ═══`);

@@ -6,6 +6,8 @@ import { suggestInstallments, computeTotals, planInstallments, isCompanyName } f
 import { getDocCutoff } from "@/lib/doc-cutoff";
 import { nextDocumentCode } from "@/lib/doc-code";
 import { businessDateIssue } from "@/lib/date-guard";
+import { jobTakenByOtherOrder, jobHasUnlinkedMoney } from "@/lib/billing";
+import { audit } from "@/lib/bff/handler";
 import type { Quotation } from "@/lib/types";
 
 // GET /api/billing-notes  → รายการใบวางบิล (ซ่อนเอกสารทดสอบก่อนวันตัด · ?includeTest=1 โชว์ทั้งหมด)
@@ -163,6 +165,19 @@ export async function POST(req: Request) {
   // 3.5) ใบเสนอนอกระบบ/ลูกค้าใหม่ที่ยังไม่มีงาน (job_id null) → สร้างงานให้ก่อนวางบิล
   //   วางบิล = ดีลจริง → ต้องมีงานเพื่อให้ "บันทึกชำระมัดจำ" ดันเข้าผลิตได้ (กันเคส BL2569080073 งานไม่เข้าผลิต)
   let linkedJobId: string | null = q.job_id ?? null;
+  // 3.4) ใบเสนอผูกงานอยู่ แต่งานนั้น "เป็นของออเดอร์อื่นไปแล้ว" (ออเดอร์อื่นวางบิล+มัดจำ/ผลิตแล้ว) → ใบนี้ = ออเดอร์ใหม่
+  //   ต้องได้งานของตัวเอง ไม่งั้นจ่ายมัดจำแล้วไม่เด้งเข้าผลิต (คุณสิตา BL2569120011 · 9 ธ.ค.69)
+  //   ตอนนี้ยังไม่มีเงิน/บิลของใบนี้ → แค่สร้างงานใหม่แล้วย้ายใบเสนอ (ไม่แตะงานเดิม/เงินเดิม)
+  let movedFromJobId: string | null = null;
+  if (linkedJobId) {
+    let taken: "taken" | "unsure" | "no" = "no";
+    try {
+      taken = await jobTakenByOtherOrder(supabase as never, linkedJobId, Number(q.id));
+      // งานเดิมมีเงินรับที่ยังไม่ผูกงวด (อาจเป็นมัดจำของใบนี้ที่ลงไว้ก่อนวางบิล) → ไม่ย้าย กันเงินค้างคนละงาน/นับซ้ำ
+      if (taken === "taken" && (await jobHasUnlinkedMoney(supabase as never, linkedJobId))) taken = "unsure";
+    } catch { taken = "no"; }
+    if (taken === "taken") { movedFromJobId = linkedJobId; linkedJobId = null; }
+  }
   if (!linkedJobId) {
     const snap = (q.customer_snapshot ?? {}) as Record<string, unknown>;
     // ⚠ ชื่อในผลิต/ติดตั้ง = ชื่อลูกค้าจริง (customers.name) — ไม่ใช่ snapshot.name ที่อาจเป็น "นามบิล/บริษัท"
@@ -183,9 +198,20 @@ export async function POST(req: Request) {
       .insert({ customer_name: cName, ...(q.customer_id != null ? { customer_id: q.customer_id } : {}), ...(cArea ? { customer_area: cArea } : {}), channel: cCh, assess_date: issueDate, status: "PENDING_QUOTE" } as never)
       .select("id")
       .single<{ id: string }>();
-    if (jErr || !newJob) return fail("สร้างงานให้ใบวางบิลไม่สำเร็จ: " + (jErr?.message ?? ""), 500);
-    linkedJobId = newJob.id;
-    await supabase.from("quotations").update({ job_id: linkedJobId }).eq("id", q.id);
+    if (jErr || !newJob) {
+      // ย้ายออกจากงานเดิมไม่สำเร็จ → กลับไปใช้งานเดิม (วางบิลต้องไม่พังเพราะตัวกันนี้)
+      if (!movedFromJobId) return fail("สร้างงานให้ใบวางบิลไม่สำเร็จ: " + (jErr?.message ?? ""), 500);
+      linkedJobId = movedFromJobId; movedFromJobId = null;
+    } else {
+      const { error: mvErr } = await supabase.from("quotations").update({ job_id: newJob.id }).eq("id", q.id);
+      if (mvErr && movedFromJobId) {
+        // ย้ายใบเสนอไม่ผ่าน → ปิดงานเปล่าที่เพิ่งสร้าง แล้วใช้งานเดิมต่อ
+        await supabase.from("jobs").update({ status: "CANCELLED", cancel_reason: "สร้างอัตโนมัติตอนวางบิล แต่ย้ายใบเสนอไม่สำเร็จ" } as never).eq("id", newJob.id);
+        linkedJobId = movedFromJobId; movedFromJobId = null;
+      } else {
+        linkedJobId = newJob.id;
+      }
+    }
   }
 
   // 4) insert หัวเอกสาร
@@ -242,5 +268,19 @@ export async function POST(req: Request) {
     return fail("บันทึกงวดชำระไม่สำเร็จ: " + iErr.message, 500);
   }
 
-  return ok({ id: bn.id, code: bn.code }, 201);
+  // ใบเสนอถูกย้ายออกจากงานของออเดอร์อื่นมาเป็นงานใหม่ → ลงร่องรอย + แจ้งคนกด
+  let notice: string | undefined;
+  if (movedFromJobId && linkedJobId) {
+    const { data: jc } = await supabase.from("jobs").select("id, job_code").in("id", [movedFromJobId, linkedJobId]);
+    const codeOf = (id: string) => String(((jc ?? []) as { id: string; job_code: string | null }[]).find((r) => r.id === id)?.job_code ?? "").trim();
+    notice = "ใบเสนอนี้เดิมผูกกับงาน " + (codeOf(movedFromJobId) || "เดิม") + " ซึ่งเป็นของออเดอร์อื่นที่มัดจำ/ผลิตไปแล้ว — ระบบเปิดเป็นงานใหม่ " + (codeOf(linkedJobId) || "") + " ให้ใบวางบิลนี้ (จ่ายมัดจำแล้วจะเข้าผลิตเอง)";
+    await audit({
+      jobId: movedFromJobId, userId: profile.id, action: "QUOTATION_MOVED_TO_NEW_JOB_ON_BILLING",
+      table: "quotations", recordId: String(q.id),
+      oldValue: { job_id: movedFromJobId },
+      newValue: { job_id: linkedJobId, billing_note_id: bn.id, billing_code: bn.code },
+    });
+  }
+
+  return ok({ id: bn.id, code: bn.code, ...(notice ? { notice } : {}) }, 201);
 }

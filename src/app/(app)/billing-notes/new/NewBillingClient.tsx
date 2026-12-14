@@ -117,6 +117,7 @@ export default function NewBillingClient({
       });
       const json = await res.json();
       if (!res.ok) { setErr(json.error ?? "สร้างไม่สำเร็จ"); return; }
+      if (json?.data?.notice) alert(json.data.notice);   // ระบบเปิดงานใหม่ให้ (ใบเสนอเคยผูกงานของออเดอร์อื่น)
       router.push(`/billing-notes/${json.data.id}`);
     } catch {
       setErr("เกิดข้อผิดพลาด กรุณาลองใหม่");

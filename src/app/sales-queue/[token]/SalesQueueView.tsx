@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { dayLabel, dayColor, thaiDate, JOB_SIZE_META, type JobSize } from "@/lib/queue";
+import { phoneDialList } from "@/lib/phone";
 import { computeFieldStats, isFieldTracked, type FieldOffice } from "@/lib/field-stats";
 
 // หน้าคิวประเมินมือถือของเซลล์ — ดูอย่างเดียว (ข้อมูลมาจาก page.tsx ฝั่ง server · ไม่มีปุ่มแก้)
@@ -372,7 +373,8 @@ function EntryCard({ e, showSales, salesById, viewerIds }: {
   const st = STATUS[e.status];
   const map = mapHref(e);
   const tel = e.tel?.trim();
-  const telDigits = tel?.replace(/[^\d+]/g, "");
+  // หลายเบอร์ในช่องเดียว (14 ธ.ค.69) → ปุ่มโทรเบอร์ละปุ่ม (เดิมเอาเลขทุกเบอร์มาต่อกัน = โทรไม่ออก)
+  const dials = phoneDialList(tel);
   // ขนาดงาน/จำนวนงาน โชว์เสมอ — ไม่ได้กรอก = "ไม่ระบุ" (เจ้าของ 29 ต.ค.69)
   const size = e.job_size ? JOB_SIZE_META[e.job_size] : "ไม่ระบุ";
   const count = e.job_count != null ? `${e.job_count} งาน` : "ไม่ระบุ";
@@ -442,11 +444,13 @@ function EntryCard({ e, showSales, salesById, viewerIds }: {
         </div>
       </div>
 
-      {(tel || map || line) && (
-        <div className="mt-3 flex gap-2">
-          {tel && (
-            <a href={`tel:${telDigits}`} className={BTN}>โทร</a>
-          )}
+      {(dials.length > 0 || map || line) && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {dials.map((d, i) => (
+            <a key={d.digits} href={`tel:${d.digits}`} className={BTN} title={d.label}>
+              {dials.length > 1 ? `โทร ${d.note || `เบอร์ ${i + 1}`}` : "โทร"}
+            </a>
+          ))}
           {map && (
             <a href={map} target="_blank" rel="noopener noreferrer" className={BTN}>แผนที่</a>
           )}

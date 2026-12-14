@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getProfile, canWrite } from "@/lib/auth";
 import { Card, Badge } from "@/components/ui";
 import Icon from "@/components/Icon";
-import { baht, isNoVatBill, lastInstallmentWht, type BillVatSource } from "@/lib/money";
+import { baht, isNoVatBill, lastInstallmentWht, amountIsNetOfWht, type BillVatSource } from "@/lib/money";
 import { ddmy } from "@/lib/format";
 import BillingActions from "./BillingActions";
 import { VoidBillingNoteButton, InstallmentEditor, EditBillingTotalButton, EditBillingBreakdownButton, IssueReceiptButton, EditBillingStatusButton, EditBillingDateButton } from "./BillingFinanceActions";
@@ -330,7 +330,15 @@ export default async function BillingNoteDetail({ params }: { params: { id: stri
                           </span>
                         ) : (
                           <IssueReceiptButton billingNoteId={bn.id} installmentId={it.id!} amount={it.amount}
-                            defaultVat={Number(bnAny.vat_rate) || 0} defaultWht={Number(bnAny.wht_rate) || 0}
+                            // งวด booked (บิลค่าแรง) → ใช้อัตราของงวดนั้นเอง (งวดค่าของ = ไม่หัก · งวดค่าแรง = หัก)
+                            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                            defaultVat={(it as any).base_amt != null ? Number((it as any).vat_rate) || 0 : Number(bnAny.vat_rate) || 0}
+                            // ใบวางบิลโชว์หัก 3% ที่งวดนี้ (บิลบริษัท งวดสุดท้าย) → ติ๊กหักไว้ให้ ยอดใบเสร็จจะตรงใบวางบิล
+                            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                            defaultWht={(it as any).base_amt != null ? Number((it as any).wht_rate) || 0 : (lastWht && it.seq === lastWht.seq ? lastWht.rate : Number(bnAny.wht_rate) || 0)}
+                            billShowsWht={!!lastWht && it.seq === lastWht.seq && !lastWht.fromOverride}
+                            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                            netOfWht={amountIsNetOfWht(bnAny, it as any)}
                             showOnsite={!!billJobId && it.seq === installments[0]?.seq} onsiteDeposit={jobOnsite} />
                         )
                       ) : (

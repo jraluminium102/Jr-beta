@@ -39,16 +39,154 @@ const PRE_DEPOSIT_STATUSES = ["LEAD", "PENDING_QUOTE", "QUOTE_SENT", "PENDING_DE
  * ใช้ทั้งตอนจ่ายงวด (applyInstallmentPayment) และตอนผูกใบวางบิลนอกระบบเข้างาน (link route backfill)
  * บทเรียน: เดิมจ่ายงวด 1 บนใบวางบิลแล้วเงินลงแต่งานไม่เข้าผลิต ต้องกดมัดจำเองอีกที (เจ้าของเจอ Steve BL2569080059)
  * best-effort: ไม่ throw — ถ้าพลาดก็ไม่ทำให้การจ่ายเงินล้ม
+ * คืน: "promoted" = เพิ่งดันเข้าผลิต · "already" = งานมัดจำ/ผลิตอยู่ก่อนแล้ว (ไม่ได้ทำอะไร) · "none" = ไม่มีงาน/งานยกเลิก
+ *   "already" คือจุดเสี่ยง "จ่ายมัดจำแล้วไม่เด้งเข้าผลิต" เมื่องานนั้นเป็นของออเดอร์อื่น → ดู splitOrderIfJobTaken
  */
 export async function promoteJobToProductionIfPending(
   supabase: SupabaseClient, jobId: string | null | undefined, depositDate: string,
-): Promise<void> {
-  if (!jobId) return;
+): Promise<"promoted" | "already" | "none"> {
+  if (!jobId) return "none";
   const { data: job } = await supabase
     .from("jobs").select("status").eq("id", jobId).maybeSingle();
   const status = (job as { status?: string } | null)?.status;
-  if (status && PRE_DEPOSIT_STATUSES.includes(status)) {
+  if (!status || status === "CANCELLED") return "none";
+  if (PRE_DEPOSIT_STATUSES.includes(status)) {
     await supabase.from("jobs").update({ status: "DEPOSITED", deposit_date: depositDate }).eq("id", jobId);
+    return "promoted";
+  }
+  return "already";
+}
+
+// ============================================================
+// กัน "จ่ายมัดจำแล้วไม่เด้งเข้าผลิต" เพราะใบเสนอ/ใบวางบิลไปผูกกับงานของออเดอร์อื่น (9 ธ.ค.69)
+//   เคสจริง: คุณสิตา BL2569120011 (ออเดอร์ 2) ผูกงาน JR2026-539 ที่ออเดอร์ 1 ผลิตเสร็จแล้ว · คุณภาวิณี BL2569100001 (6 ต.ค.69)
+//   กติกา 1 งานผลิต = 1 ออเดอร์ → ออเดอร์ที่มาทีหลังต้องเป็น "งานใหม่" เสมอ
+//   ใช้ 2 จุด: (1) ตอนสร้างใบวางบิล — ยังไม่มีเงิน ย้ายใบเสนอไปงานใหม่ได้เลย
+//             (2) ตอนรับชำระงวด 1 ครั้งแรก — ใบที่วางบิลค้างไว้ก่อนมีตัวกันนี้ → แตกออเดอร์ด้วย RPC 0129 (atomic + เช็คยอดเงินครบ)
+// ============================================================
+/**
+ * งานนี้ "เป็นของออเดอร์อื่นไปแล้ว" หรือยัง (มองจากใบเสนอ quotationId)
+ *   "taken"  = มีใบวางบิล active ของใบเสนออื่นบนงานเดียวกัน ที่เริ่มจริงแล้ว (งวด 1 จ่ายแล้ว หรือชุดผลิตดึงจากใบนั้น)
+ *              และไม่มีชุดผลิตที่ดึงจากใบเสนอนี้ → ใบนี้ต้องเป็นงานใหม่
+ *   "unsure" = เหมือนข้างบน แต่มีชุดผลิตที่ดึงจากใบเสนอนี้อยู่ด้วย (กำกวมว่างานผลิตเป็นของใคร) → ไม่ย้ายเอง ให้คนตรวจ
+ *   "no"     = งานนี้ไม่มีออเดอร์อื่นจับจอง (เคสปกติ)
+ * อ่านอย่างเดียว · query พลาด = "no" (ไม่ทำอะไร ดีกว่าย้ายผิด)
+ */
+export async function jobTakenByOtherOrder(
+  supabase: SupabaseClient, jobId: string, quotationId: number,
+): Promise<"taken" | "unsure" | "no"> {
+  const { data: bns, error: bErr } = await supabase
+    .from("billing_notes").select("id, quotation_id")
+    .eq("job_id", jobId).neq("status", "cancelled").not("quotation_id", "is", null);
+  if (bErr || !Array.isArray(bns)) return "no";
+  let others = (bns as { id: number; quotation_id: number | null }[])
+    .filter((b) => b.quotation_id != null && Number(b.quotation_id) !== Number(quotationId));
+  if (others.length === 0) return "no";
+  // บิลที่ใบเสนอของมัน "ถูกยกเลิกแล้ว" ไม่นับเป็นออเดอร์อื่น — คือออเดอร์เดียวกันที่ออกใบเสนอใหม่มาแทน (แทนใบเดิม)
+  //   ถ้านับ จะย้ายใบเสนอใหม่ไปงานใหม่ทั้งที่มัดจำ/งานผลิตเดิมเป็นของออเดอร์นี้เอง · อ่านสถานะไม่ได้ = ไม่ย้าย
+  const { data: oq, error: oqErr } = await supabase
+    .from("quotations").select("id, status").in("id", others.map((b) => Number(b.quotation_id)));
+  if (oqErr || !Array.isArray(oq)) return "no";
+  const liveQ = new Set((oq as { id: number; status: string }[]).filter((x) => x.status !== "cancelled").map((x) => Number(x.id)));
+  others = others.filter((b) => liveQ.has(Number(b.quotation_id)));
+  if (others.length === 0) return "no";
+
+  // ออเดอร์อื่น "เริ่มจริงแล้ว" = งวด 1 มีเงินเข้า หรือชุดผลิตบนงานนี้ดึงจากใบเสนอนั้น
+  const { data: paid } = await supabase
+    .from("billing_installments").select("id")
+    .in("billing_note_id", others.map((b) => b.id)).eq("seq", 1).gt("paid_amount", 0).limit(1);
+  const paidStarted = Array.isArray(paid) && paid.length > 0;
+
+  // ชุดผลิตทั้งหมดของงานนี้ — บอกได้ว่างานผลิตเป็นของใบเสนอไหน (quotation_id ว่าง = ชุดที่เพิ่มมือ ไม่รู้เจ้าของ)
+  const { data: sets, error: sErr } = await supabase
+    .from("production_sets").select("quotation_id").eq("job_id", jobId);
+  if (sErr || !Array.isArray(sets)) return paidStarted ? "unsure" : "no";   // อ่านไม่ได้ = ไม่ย้ายเอง
+  const setQ = (sets as { quotation_id: number | null }[]).map((s) => (s.quotation_id == null ? null : Number(s.quotation_id)));
+  const otherQ = new Set(others.map((b) => Number(b.quotation_id)));
+  const setsOther = setQ.some((x) => x != null && otherQ.has(x));
+  const setsMine = setQ.some((x) => x === Number(quotationId));
+
+  if (!paidStarted && !setsOther) return "no";
+  if (setsMine) return "unsure";                       // ชุดผลิตอ้างใบนี้อยู่ด้วย → กำกวม
+  if (setQ.length > 0 && !setsOther) return "unsure";  // มีชุดผลิตแต่ไม่มีชุดไหนบอกว่าเป็นของออเดอร์อื่น → กำกวม
+  return "taken";
+}
+
+/** งานนี้มี "เงินรับที่ยังไม่ผูกงวด" (ไม่ void) ค้างอยู่ไหม — ถ้ามี ระบุไม่ได้ว่าเป็นของออเดอร์ไหน → ห้ามย้าย/แตกงานเอง (นักบัญชี 9 ธ.ค.69)
+ *  อ่านไม่ได้ = ถือว่ามี (ไม่ย้าย ปลอดภัยกว่า) */
+export async function jobHasUnlinkedMoney(supabase: SupabaseClient, jobId: string): Promise<boolean> {
+  const { data, error } = await supabase
+    .from("finance_entries").select("id")
+    .eq("job_id", jobId).eq("is_voided", false).is("billing_installment_id", null).limit(1);
+  if (error || !Array.isArray(data)) return true;
+  return data.length > 0;
+}
+
+const SPLIT_FAIL_WHY: Record<string, string> = {
+  forbidden: "ผู้บันทึกไม่ใช่แอดมิน",
+  NO_CUSTOMER: "ใบเสนอยังไม่ได้ผูกลูกค้าในทะเบียน",
+  HAS_UNLINKED_EXTERNAL_BILLING: "งานเดิมมีใบวางบิลนอกระบบที่ยังไม่ผูกใบเสนอ",
+  AMBIGUOUS_DEPOSIT: "งานเดิมมีเงินรับที่ยังไม่ผูกงวด ระบุไม่ได้ว่าเป็นของออเดอร์ไหน",
+  RECEIPT_CROSS_ORDER: "พบใบเสร็จผูกข้ามออเดอร์",
+  CONSERVATION_MISMATCH: "ยอดเงินก่อน/หลังแยกไม่ตรงกัน (ระบบยกเลิกเอง ไม่แตะข้อมูล)",
+};
+const MANUAL_SPLIT_HOW = "ให้แอดมินเปิดหน้าผลิต › แถบ “งานที่ปนหลายออเดอร์” › เปิดดู › เครื่องมือแอดมิน › แตกออเดอร์";
+
+export interface AutoSplitResult {
+  /** ข้อความแจ้งคนที่กดรับชำระ (ไทย · โชว์บนจอ) */
+  notice?: string;
+  /** แตกสำเร็จ → ข้อมูลไว้ลง audit */
+  split?: { quotationId: number; oldJobId: string; newJobId: string; oldJobCode: string; newJobCode: string };
+}
+
+/**
+ * รับชำระงวด 1 "ครั้งแรก" แล้วงานไม่ได้ถูกดันเข้าผลิต (งานมัดจำอยู่ก่อนแล้ว) → เช็คว่างานเป็นของออเดอร์อื่นไหม
+ *   ใช่ → แตกออเดอร์นี้เป็นงานใหม่ด้วย RPC split_order_to_new_job (0129) — งานใหม่ได้ DEPOSITED + งานผลิต (รอวัดจริง) เอง
+ *   RPC เช็คสิทธิ์จาก session ผู้ใช้ (แอดมินเท่านั้น) → ต้องเรียกด้วย client ของผู้ใช้ ห้ามใช้ service client
+ *   แตกไม่ได้ (ไม่ใช่แอดมิน/กำกวม) → ไม่ทำอะไรกับข้อมูล คืนข้อความบอกวิธีแตกมือ
+ * best-effort: ไม่ throw — การรับชำระสำเร็จไปแล้ว ห้ามทำให้ล้ม
+ */
+export async function splitOrderIfJobTaken(
+  supabase: SupabaseClient, billingNoteId: string | number,
+): Promise<AutoSplitResult> {
+  try {
+    const { data: bn } = await supabase
+      .from("billing_notes").select("job_id, quotation_id")
+      .eq("id", billingNoteId).maybeSingle<{ job_id: string | null; quotation_id: number | null }>();
+    if (!bn?.job_id || bn.quotation_id == null) return {};
+    const state = await jobTakenByOtherOrder(supabase, bn.job_id, Number(bn.quotation_id));
+    if (state === "no") return {};
+
+    const { data: oldJob } = await supabase
+      .from("jobs").select("job_code").eq("id", bn.job_id).maybeSingle<{ job_code: string | null }>();
+    const oldCode = String(oldJob?.job_code ?? "").trim() || "งานเดิม";
+    if (state === "unsure") {
+      return { notice: "รับชำระแล้ว · งาน " + oldCode + " มีมากกว่า 1 ออเดอร์ปนกัน และระบบบอกไม่ได้ว่างานผลิตเดิมเป็นของออเดอร์ไหน จึงไม่แยกงานให้เอง — เช็คหน้าผลิตว่าออเดอร์นี้อยู่ในผลิตแล้วหรือยัง ถ้ายัง " + MANUAL_SPLIT_HOW };
+    }
+    // งานเดิมมีเงินรับที่ยังไม่ผูกงวด → ระบุไม่ได้ว่าเป็นของออเดอร์ไหน → ไม่แตกเอง (RPC ก็ปฏิเสธเคสนี้เหมือนกัน)
+    if (await jobHasUnlinkedMoney(supabase, bn.job_id)) {
+      return { notice: "รับชำระแล้ว แต่ยังไม่เข้าผลิต — ใบนี้ผูกกับงาน " + oldCode + " ซึ่งเป็นของออเดอร์อื่นที่มัดจำ/ผลิตไปแล้ว และระบบแยกเป็นงานใหม่ให้เองไม่ได้ (" + SPLIT_FAIL_WHY.AMBIGUOUS_DEPOSIT + ") · ให้บัญชีผูกเงินก้อนนั้นเข้างวดก่อน แล้ว" + MANUAL_SPLIT_HOW };
+    }
+
+    const { data, error } = await supabase.rpc("split_order_to_new_job", {
+      p_quotation_id: Number(bn.quotation_id), p_dry_run: false,
+    });
+    if (error || !data) {
+      const msg = String(error?.message ?? "");
+      const code = msg.match(/^[A-Z_]+(?=:|$)/)?.[0] ?? (/forbidden/.test(msg) ? "forbidden" : "");
+      const why = SPLIT_FAIL_WHY[code] ?? "ต้องตรวจมือ";
+      if (!SPLIT_FAIL_WHY[code]) console.error("[billing] auto split failed:", msg);
+      return { notice: "รับชำระแล้ว แต่ยังไม่เข้าผลิต — ใบนี้ผูกกับงาน " + oldCode + " ซึ่งเป็นของออเดอร์อื่นที่มัดจำ/ผลิตไปแล้ว และระบบแยกเป็นงานใหม่ให้เองไม่ได้ (" + why + ") · " + MANUAL_SPLIT_HOW };
+    }
+    const d = data as { new_job_id?: string; new_job_after?: { job_code?: string | null } };
+    const newCode = String(d.new_job_after?.job_code ?? "").trim() || "งานใหม่";
+    return {
+      notice: "ใบนี้เดิมผูกกับงาน " + oldCode + " ซึ่งเป็นของออเดอร์อื่นที่มัดจำ/ผลิตไปแล้ว — ระบบแยกเป็นงานใหม่ " + newCode + " และส่งเข้าผลิต (รอวัดจริง) ให้แล้ว",
+      split: { quotationId: Number(bn.quotation_id), oldJobId: bn.job_id, newJobId: String(d.new_job_id ?? ""), oldJobCode: oldCode, newJobCode: newCode },
+    };
+  } catch (e) {
+    console.error("[billing] splitOrderIfJobTaken:", e);
+    return {};
   }
 }
 
@@ -61,7 +199,7 @@ export async function promoteJobToProductionIfPending(
 export async function applyInstallmentPayment(
   supabase: SupabaseClient,
   opts: ApplyPaymentOpts,
-): Promise<{ error?: string; needsConfirm?: boolean; suggested?: number }> {
+): Promise<{ error?: string; needsConfirm?: boolean; suggested?: number; notice?: string; split?: AutoSplitResult["split"] }> {
   // 1) ยืนยันงวดอยู่ในใบวางบิลนี้จริง + อ่านยอดงวด + seq + paid_amount ปัจจุบัน
   const { data: inst, error: iErr } = await supabase
     .from("billing_installments")
@@ -96,13 +234,38 @@ export async function applyInstallmentPayment(
   //   เงินอยู่ในมือ 141,240 การบันทึกปิดงวดที่ 123,000 ไม่ได้ทำให้บัญชีเกินความจริงเลย
   //   ส่วนเกิน 18,240 ยังอยู่ครบใน finance_entry ของมัดจำ (โค้ดด้านล่างไม่ทับ amount)
   //   → บล็อกเฉพาะทางที่อันตรายจริง = "บันทึกมากกว่าเงินที่เข้าจริง" เท่านั้น
+  // ── งานนี้เป็นของออเดอร์อื่นไปแล้วหรือเปล่า (เช็ค "ก่อน" แตะเงิน · เฉพาะเงินก้อนแรกของงวด 1) ──
+  //   taken → (ก) ห้ามหยิบ "มัดจำ auto ที่ยังไม่ผูกงวด" ของงานมาผูกงวดนี้ เพราะมันคือมัดจำของออเดอร์อื่น
+  //             (เดิมผูกทับ/เขียนยอดทับได้ = เงินออเดอร์อื่นหาย · นักบัญชี HIGH 9 ธ.ค.69) → ลงรายการเงินใหม่ของงวดนี้เสมอ
+  //           (ข) หลังลงเงิน ลองแตกเป็นงานใหม่ (ดูท้ายฟังก์ชัน)
+  //   hadEntryBefore = งวดนี้เคยมีรายการเงินผูกอยู่แล้ว (รับไว้ก่อนแต่ยอดงวดยังเป็น 0) → ไม่ใช่เงินก้อนแรกจริง ไม่แตก
+  const firstPayment = (Number(inst.paid_amount) || 0) <= 0;
+  let mixState: "taken" | "unsure" | "no" = "no";
+  let hadEntryBefore = false;
   if (inst.seq === 1) {
     const { data: bnJob } = await supabase
       .from("billing_notes")
-      .select("job_id")
+      .select("job_id, quotation_id")
       .eq("id", opts.billingNoteId)
-      .single<{ job_id: string | null }>();
-    const { data: pendingDeposit } = bnJob?.job_id
+      .single<{ job_id: string | null; quotation_id?: number | null }>();
+    // งวดนี้มีรายการเงินของตัวเองผูกอยู่แล้วหรือยัง — ถ้ามี การรับเพิ่ม/ออกใบเสร็จจะไปอัปเดตรายการนั้น ไม่ได้ไปผูกมัดจำค้างของงาน
+    //   → guard มัดจำด้านล่างไม่เกี่ยว ต้องข้าม (ไม่งั้นเทียบยอดกับมัดจำของออเดอร์อื่นแล้วบล็อกออกใบเสร็จ · นักบัญชี MED รอบ 2)
+    //   อ่านไม่ได้ = ถือว่ายังไม่มี สำหรับ guard (ทางเดิม) · แต่ถือว่า "มี" สำหรับการแตกงาน (ไม่แตก ปลอดภัยกว่า)
+    let ownEntry = false;
+    {
+      const { data: prev, error: pErr } = await supabase
+        .from("finance_entries").select("id")
+        .eq("billing_installment_id", opts.installmentId).eq("is_voided", false).limit(1);
+      const readOk = !pErr && Array.isArray(prev);
+      ownEntry = readOk && prev.length > 0;
+      hadEntryBefore = !readOk || ownEntry;
+    }
+    if (firstPayment && bnJob?.job_id && bnJob.quotation_id != null) {
+      try {
+        mixState = await jobTakenByOtherOrder(supabase, bnJob.job_id, Number(bnJob.quotation_id));
+      } catch { mixState = "no"; }
+    }
+    const { data: pendingDeposit } = bnJob?.job_id && mixState !== "taken" && !ownEntry
       ? await supabase
           .from("finance_entries")
           .select("amount")
@@ -187,6 +350,7 @@ export async function applyInstallmentPayment(
       paid,
       paidDate: opts.paidDate || today(),
       receiptId: opts.receiptId != null ? Number(opts.receiptId) : undefined,
+      noDepositLink: mixState === "taken",   // มัดจำ auto ที่ค้างบนงานเป็นของออเดอร์อื่น → ห้ามผูกเข้างวดนี้
     });
     if (syncErr) {
       // best-effort: log แต่ไม่ fail การจ่ายเงิน
@@ -194,7 +358,13 @@ export async function applyInstallmentPayment(
     }
     // จ่ายงวดมัดจำ (seq 1) แล้ว → ดันงานเข้าผลิตอัตโนมัติ (ถ้ายังไม่มัดจำ) — กันเคสงานไม่เด้งเข้าผลิต
     if (inst.seq === 1) {
-      await promoteJobToProductionIfPending(supabase, bn.job_id, opts.paidDate || today());
+      const promo = await promoteJobToProductionIfPending(supabase, bn.job_id, opts.paidDate || today());
+      // งานมัดจำ/ผลิตอยู่ก่อนแล้ว + นี่คือเงินก้อนแรกของงวด 1 → อาจเป็นออเดอร์ใหม่ที่ไปผูกงานของออเดอร์อื่น
+      //   (เฉพาะ "ครั้งแรก" — ออกใบเสร็จ/จ่ายเพิ่มทีหลังไม่เข้า กันไปแตกงานเก่าที่ปนและผลิตจบไปนานแล้ว)
+      if (promo === "already" && firstPayment && mixState !== "no" && !hadEntryBefore) {
+        const auto = await splitOrderIfJobTaken(supabase, opts.billingNoteId);
+        if (auto.notice) return { notice: auto.notice, split: auto.split };
+      }
     }
   }
 
@@ -216,6 +386,8 @@ export async function syncFinanceEntry(
     paid: number;
     paidDate: string;
     receiptId?: number; // [HIGH-3] ผูก receipt_id เพื่อให้ void by receipt ทำงาน
+    /** true = ห้ามเอา "มัดจำ auto ที่ยังไม่ผูกงวด" ของงานมาผูกงวดนี้ (งานเป็นของออเดอร์อื่น) → ลงรายการใหม่เสมอ */
+    noDepositLink?: boolean;
   },
 ): Promise<string | null> {
   const type = seqToType(opts.seq);
@@ -246,7 +418,7 @@ export async function syncFinanceEntry(
 
   // กรณี seq=1 (DEPOSIT): ค้น auto-created DEPOSIT ที่ยังไม่ผูกงวด → link แทน insert ใหม่
   // [HIGH-2] คง is_auto_created=true และ amount เดิมของมัดจำ (ไม่ overwrite ด้วยยอดงวด)
-  if (opts.seq === 1) {
+  if (opts.seq === 1 && !opts.noDepositLink) {
     const { data: autoDeposit } = await supabase
       .from("finance_entries")
       .select("id, amount")

@@ -37,11 +37,13 @@ export const dummyCount = (p: string[]) => countEq(p, "ล็อค+ดัมม
 export const digitalCount = (p: string[]) => countEq(p, "Digital lock");
 
 // แกนมือจับ B: สูง>280→2 · >140→1 · ไม่งั้น 0 (ต่อ 1 ตัวล็อค)
-export const stemB = (H: number) => (H > 280 ? 2 : H > 140 ? 1 : 0);
+export const stemB = (H: number, hi = 280) => (H > hi ? 2 : H > 140 ? 1 : 0);
 
 /** ชุดมือจับ (กุญแจ/ล็อค/ดัมมี่/Digital + แกน/ปลาย/ตัวที/ก้ามปู) ที่ใช้ร่วมประตู/เลื่อนหลายรุ่น
  *   lockScale = คูณจำนวนตัวล็อค (บางรุ่นแกน/ปลาย = 2×ล็อค) · handles="LR"|"L" */
-export function handleHardware(handles: "LR" | "L" = "LR"): HardwareDef[] {
+// opt.stemBHigh: เกณฑ์ความสูงที่แกน B เป็น 2 อัน (ตั้งต้น 280 ทุกรุ่น · รางบนเฟรมปกติ = 200 ตามไฟล์ 10 ธ.ค.69)
+export function handleHardware(handles: "LR" | "L" = "LR", opt: { stemBHigh?: number } = {}): HardwareDef[] {
+  const hi = opt.stemBHigh ?? 280;
   const P = (o: CutInput) => handlePicks(o, handles);
   return [
     { name: (o) => `มือจับ กุญแจ (${brandOf(o)})`, sku: (o) => handleSku(o, "กุญแจ"), qty: (o) => keyCount(P(o)), unit: "ชุด" },
@@ -49,7 +51,7 @@ export function handleHardware(handles: "LR" | "L" = "LR"): HardwareDef[] {
     { name: (o) => `มือจับ ดัมมี่ (${brandOf(o)})`, sku: (o) => handleSku(o, "ดัมมี่"), qty: (o) => dummyCount(P(o)), unit: "ชุด" },
     { name: "Digital lock (ซื้อแยก)", qty: (o) => digitalCount(P(o)), unit: "ชุด", noStock: true, note: "ไม่ตัดสต็อก" },
     { name: "แกนมือจับ A", sku: "JR00478", qty: (o) => 2 * lockCount(P(o)), unit: "อัน" },
-    { name: "แกนมือจับ B", sku: "JR00479", qty: (o) => stemB(o.H) * lockCount(P(o)), unit: "อัน", note: "สูง>140→1 · >280→2" },
+    { name: "แกนมือจับ B", sku: "JR00479", qty: (o) => stemB(o.H, hi) * lockCount(P(o)), unit: "อัน", note: "สูง>140→1 · >" + hi + "→2" },
     { name: "ปลายมือจับ ดำ", sku: "JR00476", qty: (o) => 2 * lockCount(P(o)), unit: "อัน" },
     { name: "ตัวที เงิน", sku: "JR00475", qty: (o) => lockCount(P(o)), unit: "อัน" },
     { name: "ก้ามปูรับล็อค", sku: "JR00477", qty: (o) => 2 * lockCount(P(o)), unit: "อัน" },

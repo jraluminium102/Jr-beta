@@ -308,6 +308,54 @@ setOrs(1.5);
   }
 }
 
+// ⑰ ลูกค้าไม่สะดวก → เสนอตัวเลือกที่ 2, 3 … ไม่ซ้ำกับที่เสนอไปแล้ว (เจ้าของ 8 ธ.ค.69)
+{
+  setOrs(1.5);
+  const P = { ...SATHORN, address: "สาทร กรุงเทพ" };
+  const key = (r) => r.queue_date + " " + r.queue_time;
+  {
+    const r1 = await run([], { sales_id: LAI.id, ...P });
+    ok("⑰ รอบแรก = วันแรกเช้า", key(r1) === D1 + " 10:00", key(r1));
+    const r2 = await run([], { sales_id: LAI.id, ...P, exclude_slots: [{ date: D1, time: "10:00" }] });
+    ok("⑰ ไม่สะดวกเช้า → ตัวเลือก 2 = บ่ายวันเดียวกัน", key(r2) === D1 + " 14:00", key(r2));
+    ok("⑰ ข้อความบอกว่าเป็นตัวเลือกถัดไป", r2.reason.includes("ว่างถัดไป") && !r2.reason.includes("ว่างเร็วสุด"), r2.reason);
+    const r3 = await run([], { sales_id: LAI.id, ...P, exclude_slots: [{ date: D1, time: "10:00" }, { date: D1, time: "14:00" }] });
+    ok("⑰ ไม่สะดวกทั้งเช้าและบ่าย → ตัวเลือก 3 = วันถัดไป", key(r3) === D2 + " 10:00", key(r3));
+    ok("⑰ บอกในรายการวันที่ข้ามว่าลูกค้าไม่สะดวก", r3.skipped.length === 1 && r3.skipped[0].includes("ลูกค้า: ไม่สะดวกวันนี้"), JSON.stringify(r3.skipped));
+    const r4 = await run([], { sales_id: LAI.id, ...P, exclude_slots: [{ date: D1, time: null }] });
+    ok("⑰ ไม่สะดวกทั้งวัน (ไม่ระบุช่วง) → วันถัดไป", key(r4) === D2 + " 10:00", key(r4));
+    const r5 = await run([], { sales_id: LAI.id, ...P, exclude_slots: [{ date: D1 }, { date: D2, time: "10:00" }, { date: D2, time: "14:00" }, { date: D3, time: "10:00" }] });
+    ok("⑰ กดต่อหลายรอบ → ไล่ไปเรื่อย ๆ ไม่ซ้ำ", key(r5) === D3 + " 14:00", key(r5));
+  }
+  // เสนออัตโนมัติ 2 เซลล์: ลูกค้าไม่สะดวกเช้าวันแรก → ห้ามเสนอเช้าวันแรกของอีกคน
+  {
+    const r = await run([], { ...P, exclude_slots: [{ date: D1, time: "10:00" }] });
+    ok("⑰ ไม่เสนอช่วงเดิมด้วยเซลล์อีกคน", key(r) === D1 + " 14:00", key(r) + " " + r.sales_name);
+  }
+  // เลือกเวลาเช้าไว้เอง + ไม่สะดวกเช้าวันแรก → เช้าวันถัดไป
+  {
+    const r = await run([], { sales_id: LAI.id, ...P, fixed_time: "10:00", exclude_slots: [{ date: D1, time: "10:00" }] });
+    ok("⑰ ล็อกเวลาเช้า → ข้ามไปเช้าวันถัดไป", key(r) === D2 + " 10:00", key(r));
+    ok("⑰ บอกเหตุ เช้าลูกค้าไม่สะดวก", r.skipped.some((n) => n.includes("เช้าลูกค้าไม่สะดวก")), JSON.stringify(r.skipped));
+  }
+  // บ่ายมีคิวอยู่แล้ว (ใกล้กัน) + ลูกค้าไม่สะดวกเช้า → วันนั้นหมดช่อง ไปวันถัดไป
+  {
+    const r = await run([entry("nb", LAI, D1, "14:00", SATHORN)], { sales_id: LAI.id, lat: SATHORN.lat + 0.02, lng: SATHORN.lng, address: "สาทร กรุงเทพ", exclude_slots: [{ date: D1, time: "10:00" }] });
+    ok("⑰ ช่องที่เหลือมีคิวแล้ว → วันถัดไป", r.queue_date === D2, key(r));
+    ok("⑰ บอกเหตุครบทั้ง 2 ช่วง", r.skipped.some((n) => n.includes("เช้าลูกค้าไม่สะดวก") && n.includes("บ่ายมีคิวแล้ว")), JSON.stringify(r.skipped));
+  }
+  // งานเต็มวัน: ไม่สะดวกแค่ครึ่งวันก็ต้องข้ามทั้งวัน
+  {
+    const r = await run([], { sales_id: LAI.id, job_size: "FULLDAY", ...P, exclude_slots: [{ date: D1, time: "14:00" }] });
+    ok("⑰ งานเต็มวัน → ข้ามวันที่ลูกค้าไม่สะดวก", r.queue_date === D2, key(r));
+  }
+  // ไม่ส่งรายการ = เหมือนเดิมทุกอย่าง
+  {
+    const r = await run([], { sales_id: LAI.id, ...P, exclude_slots: [] });
+    ok("⑰ รายการว่าง = กติกาเดิม", key(r) === D1 + " 10:00" && r.reason.includes("ว่างเร็วสุด"), key(r) + " " + r.reason);
+  }
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`\nverify-queue-suggest: ผ่าน ${pass} · ไม่ผ่าน ${fail}`);
 process.exit(fail ? 1 : 0);

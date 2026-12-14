@@ -3,6 +3,7 @@ import { requirePermission } from "@/lib/bff/context";
 import { withRoute, audit } from "@/lib/bff/handler";
 import { ok, err, notFound } from "@/lib/bff/response";
 import { getTaxLockBefore } from "@/lib/doc-cutoff";
+import { amountIsNetOfWht } from "@/lib/money";
 
 // PATCH /api/receipts/[id]/amounts — แก้ "ยอด" บนใบเสร็จ/ใบกำกับเอง (Canva/FlowAccount)
 //   พิมพ์ยอดก่อนภาษี/VAT/หัก ณ ที่จ่าย เองได้ · ไม่คิดใหม่บังคับ ไม่บล็อก (ยกเว้น tax-lock ตามกฎหมาย)
@@ -26,7 +27,7 @@ export const PATCH = withRoute(async (req: Request, { params }: { params: { id: 
 
   const { data: rc, error: e } = await ctx.supabase
     .from("receipts")
-    .select("id, code, issue_date, is_voided, base_amt, vat_rate, vat_amt, wht_rate, wht_amt, amount, net")
+    .select("*") // ไม่ล็อกชื่อคอลัมน์ (base_amt/wht_* มาจาก 0095) + ต้องใช้ billing_note_id/installment_id ตัดสินรายการรับเงิน
     .eq("id", params.id)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     .single<any>();
@@ -61,7 +62,27 @@ export const PATCH = withRoute(async (req: Request, { params }: { params: { id: 
   //   เคสแยก VAT ยอดรวมไม่เปลี่ยน = ยอดเดิม (no-op) · เปลี่ยนยอดจริง → ledger ตามเอกสาร
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const sb = ctx.supabase as any;
-  await sb.from("finance_entries").update({ amount: net }).eq("receipt_id", params.id).eq("is_voided", false);
+  // (นักบัญชีสั่ง 10 ธ.ค.69) รายการรับเงิน = ยอดที่ใช้ "ปิดลูกหนี้ของงวด"
+  //   · บิลมีหักระดับใบ / งวด booked ที่มีหัก (ยอดงวด = หลังหัก) → = เงินสดสุทธิ (net) เหมือนเดิม
+  //   · บิลยอดเต็ม (wht_rate=0 · ลูกค้าหักตอนจ่าย) → = ยอดเต็ม (ฐาน+VAT) · ภาษีที่ถูกหักไม่ใช่ลูกหนี้ค้าง
+  //       เดิมตั้ง = net ทุกกรณี → รายการรับเงินลดลงเท่ายอดหัก → ขึ้นค้างรับปลอมตลอดไป
+  //     และแตะเฉพาะเมื่อ "ยอดรวมทั้งสิ้น" เปลี่ยนจริง — แค่เพิ่ม/ลบบรรทัดหัก หรือแยก VAT ใหม่ ยอดปิดลูกหนี้ไม่เปลี่ยน
+  //   · ใบเสร็จไม่ผูกใบวางบิล → พฤติกรรมเดิม (= net)
+  let ledgerAmount: number | null = net;
+  if (rc.billing_note_id) {
+    const { data: bnRow } = await sb.from("billing_notes").select("wht_rate").eq("id", rc.billing_note_id).maybeSingle();
+    let instRow = null;
+    if (rc.installment_id) {
+      ({ data: instRow } = await sb.from("billing_installments").select("*").eq("id", rc.installment_id).maybeSingle());
+    }
+    if (bnRow && !amountIsNetOfWht(bnRow, instRow)) {
+      const oldGross = round2((Number(rc.base_amt ?? (Number(rc.amount) - Number(rc.vat_amt))) || 0) + (Number(rc.vat_amt) || 0));
+      ledgerAmount = Math.abs(oldGross - amount) > 0.005 ? amount : null; // null = ยอดรวมไม่เปลี่ยน → ไม่แตะรายการรับเงิน
+    }
+  }
+  if (ledgerAmount != null) {
+    await sb.from("finance_entries").update({ amount: ledgerAmount }).eq("receipt_id", params.id).eq("is_voided", false);
+  }
 
   await audit({
     userId: ctx.user.id, action: "EDIT_RECEIPT_AMOUNTS", table: "receipts", recordId: params.id,

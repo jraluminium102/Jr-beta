@@ -10,6 +10,8 @@ import { buildLineExport } from "@/lib/floor-queue/line-export.mjs";
 // ช่วงวันทำงาน (วันเริ่ม → วันเสร็จงาน · 0176)
 import { rangeDays, rangeEnd, isMultiDay, dayShort, rangeLabel } from "@/lib/floor-queue/range.mjs";
 import { useFitScale } from "@/components/FitScale";
+// ค้นหาชื่อลูกค้า (ไม่สนช่องว่าง / "คุณ" นำหน้า) — ใช้ตัวเดียวกับปฏิทินนัด
+import { matchesName } from "@/lib/floor-queue/search.mjs";
 import type {
   FloorQueueEntry, FloorQueueStatus, FloorQueueBucket, FloorQueueKind,
 } from "@/lib/floor-queue/types";
@@ -188,7 +190,7 @@ export default function FloorQueuePage() {
   // กรองด้วยคำค้น (ชื่อลูกค้า / รายละเอียดงาน)
   const q = search.trim().toLowerCase();
   const matchQ = (e: QueueEntry) =>
-    !q || (e.customer_name ?? "").toLowerCase().includes(q) || (e.work_desc ?? "").toLowerCase().includes(q);
+    !q || (matchesName(e.customer_name, search) as boolean) || (e.customer_name ?? "").toLowerCase().includes(q) || (e.work_desc ?? "").toLowerCase().includes(q);
 
   // จัดกลุ่ม scheduled → เดือน → วันที่ (เรียงน้อยไปมาก)
   const scheduled = useMemo(
@@ -290,13 +292,22 @@ export default function FloorQueuePage() {
       </div>
 
       {/* ค้นหาชื่อลูกค้า */}
-      <div className="relative max-w-sm">
+      <div className="flex items-center gap-3 flex-wrap">
+      <div className="relative w-full max-w-sm">
         <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none"><Icon name="search" size={15} /></span>
         <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="ค้นหาชื่อลูกค้า / งาน…"
           className={`${fieldCls} pl-8 pr-8`} aria-label="ค้นหาชื่อลูกค้า" />
         {search && (
           <button onClick={() => setSearch("")} aria-label="ล้างคำค้น"
             className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800"><Icon name="close" size={14} /></button>
+        )}
+      </div>
+        {q && (
+          <span role="status" className="text-[14px] text-slate-700">
+            {scheduled.length + afterJr.length + depositWait.length > 0
+              ? <>พบ <b className="text-slate-900">{scheduled.length + afterJr.length + depositWait.length}</b> คิว (ลงวันแล้ว {scheduled.length} · ในถัง {afterJr.length + depositWait.length})</>
+              : <>ไม่พบคิวที่ตรงกับ &quot;{search.trim()}&quot;</>}
+          </span>
         )}
       </div>
 

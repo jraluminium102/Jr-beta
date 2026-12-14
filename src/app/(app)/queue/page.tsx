@@ -10,6 +10,7 @@ import { OfficeCalendarModal } from "@/components/queue/OfficeCalendarModal";
 import { SalesMonthCard, type QueueSettingsLite } from "@/components/queue/SalesMonthCard";
 import { FeeCheckButton } from "@/components/queue/FeeCheck";
 import PhotoQueueModal from "@/components/queue/PhotoQueueModal";
+import { phoneLines } from "@/lib/phone";
 import { isPhotoQueue, photoCrew, buildPhotoCopy, photoConfirmOf, PHOTO_CONFIRMS, PHOTO_CONFIRM_LABEL, PHOTO_CONFIRM_STATUS, type PhotoConfirm, photoSalesOf, photoCopyBlock, queueHalf } from "@/lib/photo-queue";
 import { LeaveSummaryModal } from "@/components/queue/LeaveSummaryModal";
 import {
@@ -1473,7 +1474,7 @@ function QueueRow({ e, onOpen, onToggleFeePaid, onPayment, onNote, canWrite, slo
           <span className="font-medium text-ink">{crew.length ? crew.join(" · ") : "—"}</span>
         </td>
         <td className="px-1.5 py-2.5 font-medium text-ink whitespace-nowrap">{e.customer_name}</td>
-        <td className="px-1.5 py-2.5 text-ink-2 whitespace-nowrap">{e.tel || "—"}</td>
+        <td className="px-1.5 py-2.5 text-ink-2 whitespace-nowrap">{e.tel?.trim() ? phoneLines(e.tel).map((t, i) => <div key={i}>{t}</div>) : "—"}</td>
         <td className="px-1.5 py-2.5 text-ink-2 max-w-[110px] truncate" title={e.address ?? ""}>{e.address || "—"}</td>
         <td className="px-1.5 py-2.5">
           {e.location_url && /^https?:\/\//i.test(e.location_url) ? (
@@ -1508,7 +1509,7 @@ function QueueRow({ e, onOpen, onToggleFeePaid, onPayment, onNote, canWrite, slo
       <td className="px-1.5 py-2.5 text-ink-2 whitespace-nowrap">{e.assistant?.name || "—"}</td>
       <td className="px-1.5 py-2.5 text-ink-2 max-w-[100px] truncate" title={e.line_contact ?? ""}>{e.line_contact ? `${e.contact_channel === "FB" ? "FB" : "Line"}: ${e.line_contact}` : "—"}</td>
       <td className="px-1.5 py-2.5 font-medium text-ink whitespace-nowrap">{e.customer_name}</td>
-      <td className="px-1.5 py-2.5 text-ink-2 whitespace-nowrap">{e.tel || "—"}</td>
+      <td className="px-1.5 py-2.5 text-ink-2 whitespace-nowrap">{e.tel?.trim() ? phoneLines(e.tel).map((t, i) => <div key={i}>{t}</div>) : "—"}</td>
       <td className="px-1.5 py-2.5 text-ink-2 max-w-[110px] truncate" title={e.address ?? ""}>{e.address || "—"}</td>
       <td className="px-1.5 py-2.5">
         {e.location_url && /^https?:\/\//i.test(e.location_url) ? (

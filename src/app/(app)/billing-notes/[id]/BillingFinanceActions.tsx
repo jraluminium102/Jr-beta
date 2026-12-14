@@ -2,7 +2,7 @@
 
 import { useState, useRef, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { baht, computeTotals, splitCashReceived } from "@/lib/money";
+import { baht, computeTotals, splitReceiptAmounts } from "@/lib/money";
 import Icon from "@/components/Icon";
 import DateField from "@/components/ui/DateField";
 
@@ -630,8 +630,13 @@ const RECEIPT_PAY_METHODS = [
 ];
 
 export function IssueReceiptButton({
-  billingNoteId, installmentId, amount, defaultVat = 7, defaultWht = 0, showOnsite = false, onsiteDeposit = false,
-}: { billingNoteId: number; installmentId: number; amount: number; defaultVat?: number; defaultWht?: number; showOnsite?: boolean; onsiteDeposit?: boolean }) {
+  billingNoteId, installmentId, amount, defaultVat = 7, defaultWht = 0, netOfWht = false, billShowsWht = false, showOnsite = false, onsiteDeposit = false,
+}: {
+  billingNoteId: number; installmentId: number; amount: number; defaultVat?: number; defaultWht?: number;
+  netOfWht?: boolean;      // ยอดงวดถูกหัก ณ ที่จ่ายมาแล้ว (บิลมีหักระดับใบ / งวด booked มีหัก) → ต้องตรงกับ POST /api/receipts
+  billShowsWht?: boolean;  // ใบวางบิลโชว์ "หัก 3%" ที่งวดนี้ (บิลบริษัท งวดสุดท้าย) → ติ๊กหักไว้ให้ + บอกผู้ออกใบ
+  showOnsite?: boolean; onsiteDeposit?: boolean;
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -643,10 +648,12 @@ export function IssueReceiptButton({
   const [error, setError] = useState("");
   // (เจ้าของสั่ง 3 ก.ย.69) เลือก VAT/WHT ที่จะโชว์บนใบเสร็จได้ (default = ของบิล) — ถอดจากยอดที่รวม VAT มาแล้ว
   const [vat, setVat] = useState<0 | 7>(defaultVat === 0 ? 0 : 7);
-  const [wht, setWht] = useState<0 | 3>(defaultWht === 3 ? 3 : 0);
+  // อัตราหักที่ติ๊กได้ = อัตราของบิล/งวด ถ้าเป็นอัตราที่ระบบรับ (1/2/3/5) · ไม่งั้น 3% (เดิมรับแค่ 3 → บิลอัตราอื่นติ๊กไม่ติด)
+  const whtOpt = [1, 2, 3, 5].includes(Number(defaultWht)) ? Number(defaultWht) : 3;
+  const [wht, setWht] = useState<number>([1, 2, 3, 5].includes(Number(defaultWht)) ? Number(defaultWht) : 0);
   // มัดจำหน้างาน (เฉพาะงวดแรก) — ตั้งต้นตามธงปัจจุบันของงาน
   const [onsite, setOnsite] = useState(onsiteDeposit);
-  const t = splitCashReceived(Number(amt) || 0, vat, wht); // { base, vat, wht, gross } — พรีวิวยอดแยกบนใบเสร็จ
+  const t = splitReceiptAmounts(Number(amt) || 0, vat, wht, netOfWht); // { base, vat, wht, gross, cash } — พรีวิวยอดแยกบนใบเสร็จ (ตัวเดียวกับฝั่งเซิร์ฟเวอร์)
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -725,7 +732,7 @@ export function IssueReceiptButton({
               <input type="checkbox" checked={vat === 7} onChange={(e) => setVat(e.target.checked ? 7 : 0)} /> ภาษีมูลค่าเพิ่ม 7%
             </label>
             <label className="flex items-center gap-1.5 cursor-pointer">
-              <input type="checkbox" checked={wht === 3} onChange={(e) => setWht(e.target.checked ? 3 : 0)} /> หัก ณ ที่จ่าย 3%
+              <input type="checkbox" checked={wht > 0} onChange={(e) => setWht(e.target.checked ? whtOpt : 0)} /> หัก ณ ที่จ่าย {whtOpt}%
             </label>
           </div>
           <div className="space-y-0.5 text-xs text-gray-500 border-t border-gray-100 pt-2">
@@ -733,7 +740,14 @@ export function IssueReceiptButton({
             <div className="flex justify-between"><span>VAT {vat}%</span><span className="tabular-nums">{baht(t.vat)}</span></div>
             <div className="flex justify-between font-semibold text-gray-700"><span>รวมทั้งสิ้น</span><span className="tabular-nums">{baht(t.gross)} บาท</span></div>
             {wht > 0 && <div className="flex justify-between text-red-600"><span>หัก ณ ที่จ่าย {wht}%</span><span className="tabular-nums">-{baht(t.wht)}</span></div>}
-            {wht > 0 && <div className="flex justify-between font-semibold text-gray-700"><span>เงินสดรับสุทธิ</span><span className="tabular-nums">{baht((Number(amt) || 0))} บาท</span></div>}
+            {wht > 0 && <div className="flex justify-between font-semibold text-gray-700"><span>เงินสดรับสุทธิ</span><span className="tabular-nums">{baht(t.cash)} บาท</span></div>}
+          </div>
+          <div className="text-xs text-gray-500">
+            {billShowsWht
+              ? (wht > 0
+                ? "ใบวางบิลงวดนี้โชว์หัก ณ ที่จ่าย " + whtOpt + "% — ติ๊กไว้ให้แล้ว ยอดจะตรงกับใบวางบิล · ถ้าลูกค้าโอนเต็มไม่หัก ให้เอาติ๊กออก"
+                : "ใบวางบิลงวดนี้โชว์หัก ณ ที่จ่าย " + whtOpt + "% แต่ใบเสร็จนี้ไม่หัก — ใช้เมื่อลูกค้าโอนเต็มจำนวนเท่านั้น")
+              : (wht > 0 && !netOfWht ? "หัก ณ ที่จ่ายคิดจากยอดก่อน VAT ของยอดนี้ แล้วหักออก — ยอดรวมทั้งสิ้นเท่ากับยอดงวดในใบวางบิล" : "")}
           </div>
         </div>
 

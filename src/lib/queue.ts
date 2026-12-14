@@ -61,6 +61,8 @@ export type QueueEntry = {
   note_ai: string | null;
   target_job_id: string | null;      // (0044) เคลียร์แบบ / ลูกค้าเก่าหน้างานเดิม
   target_customer_id: number | null; // (0045) ลูกค้าเก่าหน้างานใหม่: customer_id เดิม
+  site_mode?: "EXISTING" | "NEW" | null; // (0179) ลูกค้าเก่า: หน้างานเดิม / หน้างานใหม่ · null = คิวก่อนมีช่องนี้
+  site_ref_job_id?: string | null;       // (0179) หน้างานเดิม: งานเดิมที่อ้างอิงไซต์
   old_customer?: boolean | null;     // (0168) ลูกค้าเก่าที่ไม่มีในระบบ (รีมาร์คอย่างเดียว)
   bill_choice?: string | null;       // (0070) SITE | OTHER_ADDR | COMPANY
   bill_kind?: string | null;         // (0070) INDIVIDUAL | COMPANY
@@ -154,6 +156,7 @@ export function parseLeadCode(
 const OPTIONAL_QUEUE_COLS: { re: RegExp; cols: string[] }[] = [
   { re: /bill_postal/i, cols: ["bill_postal"] },
   { re: /lead_source/i, cols: ["lead_source", "lead_source_code"] },
+  { re: /site_mode|site_ref_job_id/i, cols: ["site_mode", "site_ref_job_id"] },   // (0179)
 ];
 export function dropMissingQueueCols(row: Record<string, unknown>, errMessage: unknown): Record<string, unknown> | null {
   const msg = String(errMessage ?? "");

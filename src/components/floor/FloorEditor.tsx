@@ -54,6 +54,8 @@ export default function FloorEditor({
   const [err, setErr] = useState<string | null>(null);
   /** ข้อความ "บันทึกแล้ว" หลังกดเซฟ — เดิมโหมดแก้ไขไม่มีอะไรตอบกลับเลย กดแล้วเหมือนไม่ทำงาน */
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  /** เลข rev ปัจจุบันของใบ (โหมดแก้ไข) — ขยับเฉพาะตอนกด "บันทึกเป็น Rev ใหม่" · "บันทึกทับ" คงเลขเดิม (เจ้าของสั่ง 9 ธ.ค.69) */
+  const [rev, setRev] = useState<number>(Number(initial?.rev) || 0);
 
   const initCalc = initial?.calc ?? {};
   const [width, setWidth] = useState<string>(String(initCalc.width ?? "3"));
@@ -144,7 +146,9 @@ export default function FloorEditor({
   };
 
   // ── บันทึก ──
-  const save = async () => {
+  //   newRev = true → นับ rev +1 (ชื่อไฟล์ต่อท้าย revN) · false → บันทึกทับ เลข rev/ชื่อไฟล์คงเดิม (API: skip_rev)
+  //   โหมดสร้างใบใหม่ไม่เกี่ยว (ใบแรก = rev 0 เสมอ)
+  const save = async (newRev: boolean = true) => {
     setErr(null);
     setSavedMsg(null);
     if (!cName.trim()) return setErr("กรุณากรอกชื่อลูกค้า (ช่อง “รายการงาน” บนหัวใบ)");
@@ -172,6 +176,7 @@ export default function FloorEditor({
       },
       items: rows.map((it, i) => ({ ...it, line_total: lineTotalOf(it), sort_order: i })),
       ...(mode === "create" ? { contractor: DEFAULT_CONTRACTOR } : {}),
+      ...(mode === "edit" && !newRev ? { skip_rev: true } : {}),
     };
     try {
       // api client เติม prefix /api ให้เอง และคืน { data } — ห้ามใส่ /api ซ้ำ
@@ -183,7 +188,12 @@ export default function FloorEditor({
         const { data } = await api.patch<{ rev: number }>(`/floor-quotations/${initial.id}`, payload);
         if (rows.length !== items.length) setItems(rows); // บรรทัดว่างที่ตัดทิ้ง ให้หายจากจอด้วย
         savedSnap.current = JSON.stringify({ cName, cAddr, cPhone, issueDate, note, discount: String(discount), jobId, items: rows.length !== items.length ? rows : items, width, length, pileKey, pilesOverride });
-        setSavedMsg(`บันทึกแล้ว — ใบนี้เป็น rev${data?.rev ?? ""} · ชื่อไฟล์เวลาพิมพ์/โหลด = “${quoteFileName(cName, data?.rev)}”`);
+        const r = Number(data?.rev ?? (newRev ? rev + 1 : rev)) || 0;
+        setRev(r);
+        const fileTxt = `ชื่อไฟล์เวลาพิมพ์/โหลด = “${quoteFileName(cName, r)}”`;
+        setSavedMsg(newRev
+          ? `บันทึกเป็น Rev ใหม่แล้ว — ใบนี้เป็น rev${r} · ${fileTxt}`
+          : `บันทึกทับแล้ว — ${r > 0 ? `ยังเป็น rev${r} เหมือนเดิม` : "ยังเป็นใบแรก (ไม่มี rev)"} · ${fileTxt}`);
         router.refresh();
       }
     } catch (e) {
@@ -436,7 +446,7 @@ export default function FloorEditor({
               editable
               customer={{ name: cName, address: cAddr, phone: cPhone }}
               issueDate={issueDate}
-              revLabel={initial?.rev > 0 ? ` (Rev${String(initial.rev).padStart(2, "0")})` : ""}
+              revLabel={rev > 0 ? ` (Rev${String(rev).padStart(2, "0")})` : ""}
               contractor={initial?.contractor ?? DEFAULT_CONTRACTOR}
               note={note}
               items={items}
@@ -479,21 +489,35 @@ export default function FloorEditor({
               </>
             )}
           </div>
-          <button type="button" onClick={save} disabled={saving}
-            className="press rounded-xl bg-brand text-white font-semibold px-8 py-2.5 disabled:opacity-50">
-            {saving ? "กำลังบันทึก…" : mode === "create" ? "บันทึกใบเสนอ" : "บันทึกการแก้ไข"}
-          </button>
+          {mode === "create" ? (
+            <button type="button" onClick={() => save()} disabled={saving}
+              className="press rounded-xl bg-brand text-white font-semibold px-8 py-2.5 disabled:opacity-50">
+              {saving ? "กำลังบันทึก…" : "บันทึกใบเสนอ"}
+            </button>
+          ) : (
+            <div className="flex gap-2 flex-wrap justify-end">
+              <button type="button" onClick={() => save(false)} disabled={saving}
+                className="press rounded-xl border-2 border-brand text-brand bg-white font-semibold px-5 py-2.5 disabled:opacity-50">
+                {saving ? "กำลังบันทึก…" : rev > 0 ? `บันทึกทับ (rev${rev} เดิม)` : "บันทึกทับ (ไม่ขึ้น rev)"}
+              </button>
+              <button type="button" onClick={() => save(true)} disabled={saving}
+                className="press rounded-xl bg-brand text-white font-semibold px-5 py-2.5 disabled:opacity-50">
+                {saving ? "กำลังบันทึก…" : `บันทึกเป็น Rev ใหม่ (rev${rev + 1})`}
+              </button>
+            </div>
+          )}
         </div>
         {mode === "edit" && (
-          <p className="text-xs text-ink-3 text-right">
-            บันทึกทุกครั้ง = นับ rev เพิ่ม 1 · ชื่อไฟล์จะเป็น “{quoteFileName(cName, (Number(initial?.rev) || 0) + 1)}”
-          </p>
+          <div className="text-xs text-ink-3 text-right space-y-0.5">
+            <p><b>บันทึกทับ</b> = เลข rev และชื่อไฟล์คงเดิม “{quoteFileName(cName, rev)}” (เหมาะกับแก้คำผิด/แก้เล็กน้อย)</p>
+            <p><b>บันทึกเป็น Rev ใหม่</b> = ชื่อไฟล์จะเป็น “{quoteFileName(cName, rev + 1)}” (เหมาะกับแก้แล้วต้องส่งลูกค้าใหม่)</p>
+          </div>
         )}
       </section>
 
       {/* แถบบันทึกลอยล่างจอ — ใบ A4 ยาว ถ้าไม่มีอันนี้ต้องเลื่อนสุดหน้าทุกครั้งกว่าจะเจอปุ่มเซฟ */}
       <div className="sticky bottom-3 z-20 flex justify-end pointer-events-none">
-        <div className="pointer-events-auto flex items-center gap-3 rounded-2xl border border-gray-200 bg-white/95 backdrop-blur px-4 py-2.5 shadow-lg">
+        <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-2 max-w-full rounded-2xl border border-gray-200 bg-white/95 backdrop-blur px-4 py-2.5 shadow-lg">
           {/* ผลการบันทึกโชว์ที่แถบนี้ด้วย — เดิมโชว์แค่บนสุดของหน้า กดเซฟจากแถบล่างแล้วไม่เห็นอะไรเลย (เหมือนเซฟไม่ติด) */}
           {err ? (
             <span className="text-xs font-semibold text-red-700 max-w-[420px]">⚠ {err}</span>
@@ -505,10 +529,25 @@ export default function FloorEditor({
           <span className="text-xs text-ink-3 hidden sm:block">
             {items.length} รายการ · ยอดสุทธิ {baht(netTotal(sumItems(items), discount))} บาท
           </span>
-          <button type="button" onClick={save} disabled={saving}
-            className="press rounded-xl bg-brand text-white font-semibold px-6 py-2 disabled:opacity-50 whitespace-nowrap">
-            {saving ? "กำลังบันทึก…" : mode === "create" ? "บันทึกใบเสนอ" : "บันทึกการแก้ไข"}
-          </button>
+          {mode === "create" ? (
+            <button type="button" onClick={() => save()} disabled={saving}
+              className="press rounded-xl bg-brand text-white font-semibold px-6 py-2 disabled:opacity-50 whitespace-nowrap">
+              {saving ? "กำลังบันทึก…" : "บันทึกใบเสนอ"}
+            </button>
+          ) : (
+            <>
+              <button type="button" onClick={() => save(false)} disabled={saving}
+                title={"เลข rev และชื่อไฟล์คงเดิม"}
+                className="press rounded-xl border-2 border-brand text-brand bg-white font-semibold px-4 py-2 disabled:opacity-50 whitespace-nowrap">
+                {saving ? "กำลังบันทึก…" : "บันทึกทับ"}
+              </button>
+              <button type="button" onClick={() => save(true)} disabled={saving}
+                title={"นับ rev เพิ่ม 1 · ชื่อไฟล์ต่อท้าย rev ใหม่"}
+                className="press rounded-xl bg-brand text-white font-semibold px-4 py-2 disabled:opacity-50 whitespace-nowrap">
+                {saving ? "กำลังบันทึก…" : `บันทึกเป็น Rev ใหม่ (rev${rev + 1})`}
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>

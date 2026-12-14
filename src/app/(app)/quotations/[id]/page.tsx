@@ -116,6 +116,8 @@ export default async function QuotationDetail({ params, searchParams }: { params
                 items={items}
                 revisionNo={Number((q as { revision_no?: number }).revision_no ?? 0)}
                 revisionLabel={(q as { revision_label?: string }).revision_label ?? ""}
+                hasBilling={hasActiveBilling}
+                origMoney={{ subtotal: Number(q.subtotal) || 0, discount_amt: Number(q.discount_amt) || 0, vat_amt: Number(q.vat_amt) || 0, total: Number(q.total) || 0, wht_amt: Number(q.wht_amt) || 0, net: Number(q.net) || 0 }}
               />
             </>
           )}
