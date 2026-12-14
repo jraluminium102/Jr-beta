@@ -1226,7 +1226,8 @@ export function computeCost(PB, prod, opt) {
     if (irate > 0) lines.push({ cat: 'labor', name: 'ค่าแรงติดตั้ง', qty: round2(aSell), unit: 'ตร.ม.', unitPrice: irate, amount: round2(aSell * irate) });
     // ⚠️ รุ่นที่ให้กรอกราคาเอง (ระแนงบานเกล็ด/ระแนงหมุน R3.9 ข้อ 38.1/38.3) ถ้ายังไม่กรอก ราคาจะเป็น 0 เงียบ ๆ
     //   เจ้าของเจอ 5 ต.ค.69 ว่ามีของเข้าไปในราคาเป็น 0 โดยไม่มีใครเตือน → ขึ้นคำเตือนให้เห็นที่หน้าคิดราคา
-    if (!(rate > 0)) lines.push({ cat: 'warn', name: '⚠️ ยังไม่ได้กรอกราคาขาย/ตร.ม. ของรุ่นนี้ — ราคาจะออกเป็น 0', amount: 0 });
+    //   14 ธ.ค.69: เตือนเฉพาะตอนราคาออกเป็น 0 จริง — บานสำเร็จ YKK ไม่มีราคาต่อ ตร.ม. (ขายเป็นราคาต่อชุด sellAdd) เดิมขึ้นเตือนทั้งที่ราคาออกครบ
+    if (!(rate > 0) && !(matBase > 0)) lines.push({ cat: 'warn', name: '⚠️ ยังไม่ได้กรอกราคาขาย/ตร.ม. ของรุ่นนี้ — ราคาจะออกเป็น 0', amount: 0 });
   } else if (R41N) {
     const vk = r41VariantKey(r41Id === prod.id ? prod : { ...prod, id: r41Id }, material, opt.spec || {}, form);
     const small = !r41AnyEdit && !!(SELL_RAW && SELL_RAW.small && area > 0 && area < SELL_RAW.small.maxArea);
