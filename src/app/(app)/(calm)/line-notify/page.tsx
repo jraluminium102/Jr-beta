@@ -352,6 +352,22 @@ function SetupCard({ data, busy, act, onPickTester, defaultOpen }: { data: Data;
     setChannelId(""); setSecret(""); setToken("");
     return "บันทึกค่าเชื่อมต่อแล้ว";
   });
+  // ตรวจ/ตั้ง webhook: ถามไลน์ตรง ๆ แล้วแปลผลเป็นภาษาคน
+  type WhCheck = { tokenError: string; expected: string; endpoint: string; active: boolean | null; endpointError: string; test: { success: boolean | null; statusCode: number | null; reason: string; detail: string; error: string } };
+  const [wh, setWh] = useState<{ ok: boolean; text: string; canFix: boolean } | null>(null);
+  const readWh = (c: WhCheck) => {
+    if (c.tokenError) return { ok: false, canFix: false, text: `ต่อไลน์ไม่ได้ — ${c.tokenError}` };
+    if (c.endpointError) return { ok: false, canFix: true, text: `ไลน์ร้านยังไม่ได้ตั้งที่อยู่ Webhook (${c.endpointError})` };
+    if (c.endpoint !== c.expected) return { ok: false, canFix: true, text: `ที่อยู่ Webhook ในไลน์ร้านไม่ใช่ของเว็บนี้ (ตอนนี้ตั้งเป็น ${c.endpoint || "ว่าง"}) — ไลน์จึงส่งมาไม่ถึง` };
+    if (c.active === false) return { ok: false, canFix: false, text: "ที่อยู่ถูกแล้ว แต่สวิตช์ Webhook ในไลน์ร้านยังปิดอยู่ (ตั้งค่า → ตั้งค่าการตอบกลับ)" };
+    if (c.test.success) return { ok: true, canFix: false, text: "เชื่อมต่อถูกต้อง — ไลน์ยิงมาถึงเว็บแล้ว ลองทักไลน์ร้าน 1 ข้อความแล้วกดโหลดใหม่" };
+    return { ok: false, canFix: false, text: `ไลน์ยิงมาแล้วแต่ไม่ผ่าน (${c.test.statusCode ?? c.test.error ?? "?"} ${c.test.reason})${c.test.statusCode === 401 ? " — ความลับแชนแนลในข้อ 1 ไม่ตรงกับไลน์ร้าน" : ""}` };
+  };
+  const whRun = (action: "webhook-check" | "webhook-set") => act(action, async () => {
+    setWh(null);
+    const c = await api.post<WhCheck>("/line/send", { action });
+    setWh(readWh(c.data));
+  });
   const copy = async () => { try { await navigator.clipboard.writeText(data.webhookUrl); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* คัดลอกเองได้จากช่อง */ } };
   const step = (n: number, done: boolean) => (
     <span className={`w-6 h-6 rounded-full text-xs font-bold flex items-center justify-center shrink-0 ${done ? "bg-emerald-600 text-white" : "bg-slate-200 text-slate-700"}`}>{done ? "✓" : n}</span>
@@ -390,6 +406,11 @@ function SetupCard({ data, busy, act, onPickTester, defaultOpen }: { data: Data;
                 <input className={`${fieldCls} font-mono text-[13px]`} readOnly value={data.webhookUrl} onFocus={(e) => e.currentTarget.select()} />
                 <button className={`${btnBase} ${btnPlain} shrink-0`} onClick={copy}><Copy className="w-4 h-4" /> {copied ? "คัดลอกแล้ว" : "คัดลอก"}</button>
               </div>
+              <div className="flex flex-wrap items-center gap-2 mt-2">
+                <button className={`${btnBase} ${btnPlain}`} disabled={!!busy || !conn.hasToken} onClick={() => whRun("webhook-check")}>{busy === "webhook-check" ? "กำลังตรวจ…" : "ตรวจการเชื่อมต่อ"}</button>
+                {wh?.canFix && <button className={`${btnBase} ${btnPrimary}`} disabled={!!busy} onClick={() => whRun("webhook-set")}>{busy === "webhook-set" ? "กำลังตั้ง…" : "ตั้งที่อยู่ให้อัตโนมัติ"}</button>}
+              </div>
+              {wh && <div className={`text-sm mt-1.5 font-medium ${wh.ok ? "text-emerald-800" : "text-rose-700"}`}>{wh.text}</div>}
               <div className="text-sm text-slate-600 mt-1">
                 {data.contactsCount > 0 ? `ใช้ได้แล้ว — มีคนทักเข้ามา ${data.contactsCount} คน` : "ยังไม่มีใครทักเข้ามา — ลองทักไลน์ร้าน 1 ข้อความจากมือถือ แล้วกดโหลดใหม่ · ทักแล้วยังไม่ขึ้น = Channel secret ในข้อ 1 ผิด หรือยังไม่ได้เปิด Use webhook"}
               </div>

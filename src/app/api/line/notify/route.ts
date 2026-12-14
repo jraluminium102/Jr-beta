@@ -3,7 +3,7 @@ import { requirePermission } from "@/lib/bff/context";
 import { withRoute, audit } from "@/lib/bff/handler";
 import { ok, err } from "@/lib/bff/response";
 import { can } from "@/lib/rbac";
-import { buildOverview, getNotifyConfig, setNotifyConfig, getLineCreds, hasSendCreds, svc, isMissingTable, NEED_MIGRATION_MSG } from "@/lib/line-server";
+import { buildOverview, getNotifyConfig, setNotifyConfig, getLineCreds, hasSendCreds, PUBLIC_WEBHOOK_URL, svc, isMissingTable, NEED_MIGRATION_MSG } from "@/lib/line-server";
 import { TEMPLATE_MAX } from "@/lib/line-notify";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +14,7 @@ export const GET = withRoute(async (req: Request) => {
   const data = await buildOverview(7);
   return ok({
     ...data,
-    webhookUrl: `${new URL(req.url).origin}/api/line/webhook`,
+    webhookUrl: PUBLIC_WEBHOOK_URL,
     canAdmin: can(ctx.role, "settings", "write"),
     canLink: can(ctx.role, "queue", "write"),
   });

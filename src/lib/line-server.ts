@@ -146,6 +146,20 @@ async function lineCall(token: string, path: string, init?: { method?: string; b
 }
 
 // ── ตรวจการเชื่อมต่อ webhook ──────────────────────────────────
+/**
+ * ที่อยู่ webhook ที่ไลน์ต้องใช้ = ที่อยู่ "สาธารณะ" ของเว็บเท่านั้น
+ *   เว็บนี้มีอีกที่อยู่ (jr-beta-<ชื่อบัญชี>.vercel.app) ที่ Vercel บังคับล็อกอินก่อน — คนในร้านที่ล็อกอิน Vercel เปิดได้ปกติ
+ *   แต่ไลน์เข้าไม่ได้ (401) → ห้ามสร้างที่อยู่จากหน้าที่ผู้ใช้เปิดอยู่ (14 ธ.ค.69 เจ้าของคัดลอกที่อยู่แบบนั้นไปวาง ไลน์ยิงมาไม่ถึง)
+ */
+export const PUBLIC_SITE = (process.env.LINE_WEBHOOK_BASE ?? "").trim().replace(/\/+$/, "") || "https://jr-beta-azure.vercel.app";
+export const PUBLIC_WEBHOOK_URL = PUBLIC_SITE + "/api/line/webhook";
+/** สั่งไลน์ให้ใช้ที่อยู่ webhook ของเว็บเรา (แทนการเข้าไปวางเองในหน้าตั้งค่าไลน์ร้าน) */
+export async function setWebhookEndpoint(): Promise<{ ok: boolean; error: string }> {
+  const at = await getAccessToken(await getLineCreds(svc()));
+  if (!at.token) return { ok: false, error: at.error || "ยังไม่ได้ใส่ค่าเชื่อมต่อไลน์" };
+  const r = await lineCall(at.token, "/v2/bot/channel/webhook/endpoint", { method: "PUT", body: { endpoint: PUBLIC_WEBHOOK_URL } });
+  return r.status === 200 ? { ok: true, error: "" } : { ok: false, error: r.error || `HTTP ${r.status}` };
+}
 const WEBHOOK_LAST_KEY = "line_webhook_last";
 export type WebhookNote = { at: string; ok: boolean; events: number; users: number; saved: number; error: string };
 /** จดผลการเรียก webhook ครั้งล่าสุด (ไว้ให้ปุ่ม "ตรวจการเชื่อมต่อ" บอกได้ว่าไลน์ยิงมาถึงไหม ติดตรงไหน) — พังก็ไม่เป็นไร */
@@ -154,6 +168,7 @@ export async function noteWebhook(sb: Sb, n: Omit<WebhookNote, "at">): Promise<v
 }
 export type WebhookCheck = {
   tokenError: string;
+  expected: string;
   endpoint: string; active: boolean | null; endpointError: string;
   test: { success: boolean | null; statusCode: number | null; reason: string; detail: string; error: string };
   last: WebhookNote | null;
@@ -161,7 +176,7 @@ export type WebhookCheck = {
 /** ถามไลน์ว่าตั้ง webhook ไว้ที่ไหน เปิดอยู่ไหม + ให้ไลน์ลองยิงมาที่เว็บเราจริง 1 ครั้ง (ไม่มีข้อความออกไปหาใคร) */
 export async function checkWebhook(): Promise<WebhookCheck> {
   const sb = svc();
-  const out: WebhookCheck = { tokenError: "", endpoint: "", active: null, endpointError: "", test: { success: null, statusCode: null, reason: "", detail: "", error: "" }, last: null };
+  const out: WebhookCheck = { tokenError: "", expected: PUBLIC_WEBHOOK_URL, endpoint: "", active: null, endpointError: "", test: { success: null, statusCode: null, reason: "", detail: "", error: "" }, last: null };
   const at = await getAccessToken(await getLineCreds(sb));
   if (!at.token) { out.tokenError = at.error || "ยังไม่ได้ใส่ค่าเชื่อมต่อไลน์"; return out; }
   const info = await lineCall(at.token, "/v2/bot/channel/webhook/endpoint");

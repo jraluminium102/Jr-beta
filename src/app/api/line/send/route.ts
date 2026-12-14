@@ -2,7 +2,7 @@ import { z } from "zod";
 import { requirePermission } from "@/lib/bff/context";
 import { withRoute, audit } from "@/lib/bff/handler";
 import { ok, err } from "@/lib/bff/response";
-import { runReminders, sendSample, checkWebhook, svc, isMissingTable, NEED_MIGRATION_MSG } from "@/lib/line-server";
+import { runReminders, sendSample, checkWebhook, setWebhookEndpoint, PUBLIC_WEBHOOK_URL, svc, isMissingTable, NEED_MIGRATION_MSG } from "@/lib/line-server";
 import { addDays, thaiToday, SKIP_USER } from "@/lib/line-notify";
 
 export const dynamic = "force-dynamic";
@@ -14,6 +14,7 @@ const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("sample"), kind }),
   z.object({ action: z.literal("run") }),
   z.object({ action: z.literal("webhook-check") }),
+  z.object({ action: z.literal("webhook-set") }),
   z.object({ action: z.literal("skip"), kind, ref_id: z.string().trim().min(1).max(64), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), customer_name: z.string().trim().max(200).optional() }),
   z.object({ action: z.literal("unskip"), kind, ref_id: z.string().trim().min(1).max(64), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }),
 ]);
@@ -39,6 +40,15 @@ export const POST = withRoute(async (req: Request) => {
   // ตรวจการเชื่อมต่อ: ถามไลน์ว่า webhook ตั้งไว้ที่ไหน/เปิดไหม + ให้ไลน์ลองยิงมา 1 ครั้ง (ไม่มีข้อความออกไปหาใคร)
   if (b.action === "webhook-check") {
     await requirePermission("settings", "write");
+    return ok(await checkWebhook());
+  }
+
+  // ตั้งที่อยู่ webhook ของไลน์ร้านให้ชี้มาเว็บเรา (ที่อยู่สาธารณะ) แล้วตรวจซ้ำทันที
+  if (b.action === "webhook-set") {
+    const ctx = await requirePermission("settings", "write");
+    const r = await setWebhookEndpoint();
+    await audit({ userId: ctx.user.id, action: "LINE_WEBHOOK_SET", table: "app_config", newValue: { endpoint: PUBLIC_WEBHOOK_URL, ok: r.ok, error: r.error || null } });
+    if (!r.ok) return err(`ตั้งที่อยู่ Webhook ไม่สำเร็จ — ${r.error}`, 400);
     return ok(await checkWebhook());
   }
 
