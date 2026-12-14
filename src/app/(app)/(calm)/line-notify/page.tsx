@@ -32,7 +32,7 @@ const MODE_LABEL: Record<NotifyMode, string> = { OFF: "ปิดอยู่", T
 type Contact = { line_user_id: string; display_name: string; picture_url: string | null; following: boolean; last_seen_at: string | null };
 type Data = {
   needsMigration: boolean; dbMsg?: string; today: string; tomorrow: string; config: NotifyConfig;
-  conn: { hasSecret: boolean; hasToken: boolean; fromEnv: boolean; bot: { basicId: string; displayName: string; chatMode: string } | null; botError: string; quota: { limit: number | null; used: number | null } };
+  conn: { hasSecret: boolean; hasToken: boolean; autoToken?: boolean; fromEnv: boolean; bot: { basicId: string; displayName: string; chatMode: string } | null; botError: string; quota: { limit: number | null; used: number | null } };
   contactsCount: number;
   tester: { line_user_id: string; display_name: string; following: boolean } | null;
   appts: ApptView[]; warnings: string[];
@@ -339,13 +339,14 @@ function ApptRow({ a, data, busy, act, onLink }: { a: ApptView; data: Data; busy
 
 function SetupCard({ data, busy, act, onPickTester, defaultOpen }: { data: Data; busy: string; act: Act; onPickTester: () => void; defaultOpen: boolean }) {
   const [open, setOpen] = useState(defaultOpen);
+  const [channelId, setChannelId] = useState("");
   const [secret, setSecret] = useState("");
   const [token, setToken] = useState("");
   const [copied, setCopied] = useState(false);
   const { conn } = data;
   const saveCreds = () => act("creds", async () => {
-    await api.post("/line/secrets", { ...(secret.trim() ? { secret: secret.trim() } : {}), ...(token.trim() ? { token: token.trim() } : {}) });
-    setSecret(""); setToken("");
+    await api.post("/line/secrets", { ...(channelId.trim() ? { channelId: channelId.trim() } : {}), ...(secret.trim() ? { secret: secret.trim() } : {}), ...(token.trim() ? { token: token.trim() } : {}) });
+    setChannelId(""); setSecret(""); setToken("");
     return "บันทึกค่าเชื่อมต่อแล้ว";
   });
   const copy = async () => { try { await navigator.clipboard.writeText(data.webhookUrl); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* คัดลอกเองได้จากช่อง */ } };
@@ -366,13 +367,14 @@ function SetupCard({ data, busy, act, onPickTester, defaultOpen }: { data: Data;
               <div className="font-medium">ใส่ค่าเชื่อมต่อของไลน์ร้าน</div>
               <div className="text-sm text-slate-600">
                 {conn.fromEnv ? "ตั้งค่าไว้ที่ Vercel แล้ว (แก้ที่ Vercel)" :
-                 conn.hasSecret && conn.hasToken ? "ใส่ไว้แล้ว — ใส่ใหม่เฉพาะเมื่อจะเปลี่ยนค่า (ระบบไม่แสดงค่าเดิม)" : "คัดลอก 2 ค่าจากหน้าตั้งค่าไลน์ร้านมาวาง"}
+                 conn.hasSecret && conn.hasToken ? "ใส่ไว้แล้ว — ใส่ใหม่เฉพาะเมื่อจะเปลี่ยนค่า (ระบบไม่แสดงค่าเดิม)" : "เปิดหน้าไลน์ร้าน → ตั้งค่า → Messaging API แล้วคัดลอก “แชนแนล ID” กับ “ความลับแชนแนล” มาวาง 2 ช่องแรก (ช่องที่สามเว้นว่างได้)"}
               </div>
               {!conn.fromEnv && (
                 <div className="grid sm:grid-cols-2 gap-2 mt-2">
-                  <input className={fieldCls} type="password" autoComplete="off" placeholder="Channel secret" value={secret} onChange={(e) => setSecret(e.target.value)} />
-                  <input className={fieldCls} type="password" autoComplete="off" placeholder="Channel access token" value={token} onChange={(e) => setToken(e.target.value)} />
-                  <button className={`${btnBase} ${btnPrimary} sm:w-max`} disabled={!!busy || (!secret.trim() && !token.trim())} onClick={saveCreds}>บันทึกค่าเชื่อมต่อ</button>
+                  <input className={fieldCls} type="text" inputMode="numeric" autoComplete="off" placeholder="แชนแนล ID (ตัวเลข)" value={channelId} onChange={(e) => setChannelId(e.target.value)} />
+                  <input className={fieldCls} type="password" autoComplete="off" placeholder="ความลับแชนแนล (Channel secret)" value={secret} onChange={(e) => setSecret(e.target.value)} />
+                  <input className={fieldCls} type="password" autoComplete="off" placeholder="Channel access token (ไม่มีก็เว้นว่าง)" value={token} onChange={(e) => setToken(e.target.value)} />
+                  <button className={`${btnBase} ${btnPrimary} sm:w-max`} disabled={!!busy || (!channelId.trim() && !secret.trim() && !token.trim())} onClick={saveCreds}>บันทึกค่าเชื่อมต่อ</button>
                 </div>
               )}
             </div>
@@ -380,7 +382,7 @@ function SetupCard({ data, busy, act, onPickTester, defaultOpen }: { data: Data;
           <div className="flex gap-3">
             {step(2, data.contactsCount > 0)}
             <div className="flex-1 min-w-0">
-              <div className="font-medium">วางที่อยู่นี้ในช่อง Webhook URL ของไลน์ร้าน แล้วเปิด “Use webhook”</div>
+              <div className="font-medium">วางที่อยู่นี้ในช่อง “ลิงก์ Webhook” ของไลน์ร้าน (ตั้งค่า → Messaging API) กดบันทึก แล้วเปิดสวิตช์ “Webhook” ที่ ตั้งค่า → ตั้งค่าการตอบกลับ</div>
               <div className="flex gap-2 mt-1.5">
                 <input className={`${fieldCls} font-mono text-[13px]`} readOnly value={data.webhookUrl} onFocus={(e) => e.currentTarget.select()} />
                 <button className={`${btnBase} ${btnPlain} shrink-0`} onClick={copy}><Copy className="w-4 h-4" /> {copied ? "คัดลอกแล้ว" : "คัดลอก"}</button>

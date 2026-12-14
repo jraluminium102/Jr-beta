@@ -31,6 +31,7 @@ export const NEED_MIGRATION_MSG = "ระบบแจ้งเตือนไล
 const CFG_KEY = "line_notify";
 const SECRET_KEY = "line_channel_secret";
 const TOKEN_KEY = "line_channel_token";
+const CHANNEL_ID_KEY = "line_channel_id";
 
 async function cfgGet(sb: Sb, key: string): Promise<string> {
   try {
@@ -53,18 +54,68 @@ export async function setNotifyConfig(cfg: NotifyConfig, sb: Sb = svc()): Promis
   return clean;
 }
 
-export type LineCreds = { secret: string; token: string; fromEnv: boolean };
-/** ค่าเชื่อมต่อไลน์ — env (LINE_CHANNEL_SECRET / LINE_CHANNEL_ACCESS_TOKEN) มาก่อน ไม่มีค่อยอ่านที่บันทึกจากหน้าเว็บ */
+/**
+ * ค่าเชื่อมต่อไลน์ร้าน
+ *   secret    = Channel secret (ตรวจลายเซ็น webhook + ใช้ออกโทเคน)
+ *   channelId = Channel ID (ตัวเลข) — มีคู่กับ secret = ระบบออกโทเคนอายุสั้นเองทุกครั้งที่ใช้ (ไม่ต้องเข้า LINE Developers Console)
+ *   token     = Channel access token แบบถาวร (ไม่บังคับ · ถ้ามี ใช้ตัวนี้ก่อน)
+ *   env (LINE_CHANNEL_SECRET + LINE_CHANNEL_ACCESS_TOKEN หรือ LINE_CHANNEL_ID) มาก่อน ไม่มีค่อยอ่านที่บันทึกจากหน้าเว็บ
+ */
+export type LineCreds = { secret: string; token: string; channelId: string; fromEnv: boolean };
 export async function getLineCreds(sb: Sb = svc()): Promise<LineCreds> {
   const envS = (process.env.LINE_CHANNEL_SECRET ?? "").trim();
   const envT = (process.env.LINE_CHANNEL_ACCESS_TOKEN ?? "").trim();
-  if (envS && envT) return { secret: envS, token: envT, fromEnv: true };
-  const [s, t] = await Promise.all([cfgGet(sb, SECRET_KEY), cfgGet(sb, TOKEN_KEY)]);
-  return { secret: envS || s.trim(), token: envT || t.trim(), fromEnv: false };
+  const envC = (process.env.LINE_CHANNEL_ID ?? "").trim();
+  if (envS && (envT || envC)) return { secret: envS, token: envT, channelId: envC, fromEnv: true };
+  const [s, t, c] = await Promise.all([cfgGet(sb, SECRET_KEY), cfgGet(sb, TOKEN_KEY), cfgGet(sb, CHANNEL_ID_KEY)]);
+  return { secret: envS || s.trim(), token: envT || t.trim(), channelId: envC || c.trim(), fromEnv: false };
 }
-export async function setLineCreds(v: { secret?: string; token?: string }, sb: Sb = svc()): Promise<void> {
+export async function setLineCreds(v: { secret?: string; token?: string; channelId?: string }, sb: Sb = svc()): Promise<void> {
   if (v.secret != null) await cfgSet(sb, SECRET_KEY, v.secret.trim());
   if (v.token != null) await cfgSet(sb, TOKEN_KEY, v.token.trim());
+  if (v.channelId != null) await cfgSet(sb, CHANNEL_ID_KEY, v.channelId.trim());
+  dropAccessToken();
+}
+/** มีค่าพอจะส่งข้อความได้ไหม (โทเคนถาวร หรือ Channel ID + Channel secret) */
+export function hasSendCreds(c: LineCreds): boolean {
+  return !!c.token || (!!c.channelId && !!c.secret);
+}
+
+// ── โทเคนอายุสั้น (stateless channel access token) ────────────
+//   POST https://api.line.me/oauth2/v3/token · grant_type=client_credentials + client_id (Channel ID) + client_secret (Channel secret)
+//   อายุ 15 นาที · ออกได้ไม่จำกัดจำนวน · ไม่กระทบโทเคนอื่นของแชนแนล (ระบบอื่นที่ต่อไลน์ร้านอยู่ไม่หลุด)
+//   จำไว้ในหน่วยความจำของเซิร์ฟเวอร์ตัวนั้น เผื่อเวลา 2 นาที (รอบส่งหนึ่งรอบยาวไม่เกิน 1 นาที)
+let tokCache: { key: string; token: string; until: number } | null = null;
+export function dropAccessToken(): void { tokCache = null; }
+export async function issueStatelessToken(channelId: string, secret: string, timeoutMs = 6000): Promise<{ token: string; expiresIn: number; error: string }> {
+  try {
+    const r = await fetch("https://api.line.me/oauth2/v3/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant_type: "client_credentials", client_id: channelId, client_secret: secret }).toString(),
+      signal: AbortSignal.timeout(timeoutMs),
+      cache: "no-store",
+    });
+    const j = (await r.json().catch(() => null)) as { access_token?: string; expires_in?: number; error?: string; error_description?: string; message?: string } | null;
+    if (r.ok && j?.access_token) return { token: j.access_token, expiresIn: Number(j.expires_in) || 900, error: "" };
+    const why = String(j?.error_description || j?.error || j?.message || "").slice(0, 160);
+    return { token: "", expiresIn: 0, error: `ไลน์ไม่ออกโทเคนให้ (${r.status})${why ? " " + why : ""}` };
+  } catch (e) {
+    return { token: "", expiresIn: 0, error: "ต่อไลน์ไม่ได้ (" + (e instanceof Error ? e.name : "error") + ")" };
+  }
+}
+/**
+ * โทเคนที่ใช้เรียกไลน์ตอนนี้ — มี Channel ID + Channel secret = ออกโทเคนอายุสั้น (คู่นี้ถูกตรวจกับไลน์ตอนบันทึกแล้ว)
+ *   ออกไม่ได้ หรือไม่มีคู่ → ใช้ Channel access token แบบถาวรที่บันทึกไว้ (ถ้ามี) · โทเคนถาวรหมดอายุ/ถูกยกเลิกทีหลัง จึงไม่ทำให้ระบบเงียบ
+ */
+export async function getAccessToken(creds: LineCreds, opts?: { timeoutMs?: number }): Promise<{ token: string; error: string }> {
+  if (!creds.channelId || !creds.secret) return { token: creds.token, error: "" };
+  const key = creds.channelId + ":" + creds.secret;
+  if (tokCache && tokCache.key === key && tokCache.until > Date.now()) return { token: tokCache.token, error: "" };
+  const r = await issueStatelessToken(creds.channelId, creds.secret, opts?.timeoutMs);
+  if (!r.token) return creds.token ? { token: creds.token, error: "" } : { token: "", error: r.error };
+  tokCache = { key, token: r.token, until: Date.now() + Math.max(60, r.expiresIn - 120) * 1000 };
+  return { token: r.token, error: "" };
 }
 
 // ── LINE Messaging API ────────────────────────────────────────
@@ -147,7 +198,7 @@ const LINE_UID_RE = /^U[0-9a-f]{32}$/;
 export const isLineUserId = (s: unknown): s is string => typeof s === "string" && LINE_UID_RE.test(s);
 
 /** จด/อัปเดตคนที่ทักไลน์ร้าน · follow=false = ลูกค้าบล็อก/เลิกเป็นเพื่อน */
-export async function touchContact(sb: Sb, token: string, userId: string, ev: { follow?: boolean; at?: number; noProfile?: boolean }): Promise<void> {
+export async function touchContact(sb: Sb, token: string | (() => Promise<string>), userId: string, ev: { follow?: boolean; at?: number; noProfile?: boolean }): Promise<void> {
   if (!isLineUserId(userId)) return;
   if (ev.follow === false) {
     await sb.from("line_contacts").update({ following: false }).eq("line_user_id", userId);
@@ -156,7 +207,9 @@ export async function touchContact(sb: Sb, token: string, userId: string, ev: { 
   const { data: ex, error } = await sb.from("line_contacts").select("line_user_id, profile_at").eq("line_user_id", userId).maybeSingle();
   if (error) throw new Error(error.message);
   const stale = !ex?.profile_at || Date.now() - Date.parse(ex.profile_at as string) > PROFILE_TTL_MS;
-  const prof = stale && token && !ev.noProfile ? await getProfile(token, userId) : null;
+  // โทเคนแบบฟังก์ชัน = ขอเมื่อต้องดึงชื่อ/รูปจริงเท่านั้น (คนที่รู้จักแล้วไม่ต้องเสียเวลาออกโทเคน)
+  const tk = stale && !ev.noProfile ? (typeof token === "function" ? await token() : token) : "";
+  const prof = tk ? await getProfile(tk, userId) : null;
   const seen = new Date(ev.at && Number.isFinite(ev.at) ? ev.at : Date.now()).toISOString();
   const row: Record<string, unknown> = { line_user_id: userId, following: true, last_seen_at: seen };
   if (prof) { row.display_name = prof.displayName; row.picture_url = prof.pictureUrl; row.profile_at = new Date().toISOString(); }
@@ -292,7 +345,7 @@ export type Overview = {
   today: string;
   tomorrow: string;
   config: NotifyConfig;
-  conn: { hasSecret: boolean; hasToken: boolean; fromEnv: boolean; bot: BotInfo | null; botError: string; quota: { limit: number | null; used: number | null } };
+  conn: { hasSecret: boolean; hasToken: boolean; autoToken: boolean; fromEnv: boolean; bot: BotInfo | null; botError: string; quota: { limit: number | null; used: number | null } };
   contactsCount: number;
   tester: { line_user_id: string; display_name: string; following: boolean } | null;
   appts: ApptView[];
@@ -307,7 +360,7 @@ export async function buildOverview(days = 7): Promise<Overview> {
   const [config, creds] = await Promise.all([getNotifyConfig(sb), getLineCreds(sb)]);
   const base: Overview = {
     needsMigration: false, today, tomorrow, config,
-    conn: { hasSecret: !!creds.secret, hasToken: !!creds.token, fromEnv: creds.fromEnv, bot: null, botError: "", quota: { limit: null, used: null } },
+    conn: { hasSecret: !!creds.secret, hasToken: hasSendCreds(creds), autoToken: !!creds.channelId && !!creds.secret, fromEnv: creds.fromEnv, bot: null, botError: "", quota: { limit: null, used: null } },
     contactsCount: 0, tester: null, appts: [], warnings: [], recent: [],
   };
 
@@ -319,10 +372,11 @@ export async function buildOverview(days = 7): Promise<Overview> {
   base.contactsCount = cnt.count ?? 0;
 
   const to = addDays(today, Math.max(1, Math.min(days, 14)));
+  const tokP = getAccessToken(creds);
   const [{ appts, warnings }, botR, quota, recentCt, logsR, recentR] = await Promise.all([
     loadAppointments(sb, today, to, config),
-    getBotInfo(creds.token),
-    getQuota(creds.token),
+    tokP.then((t) => (t.token ? getBotInfo(t.token) : { bot: null, error: t.error })),
+    tokP.then((t) => getQuota(t.token)),
     sb.from("line_contacts").select("line_user_id, display_name, picture_url, following, last_seen_at").order("last_seen_at", { ascending: false }).limit(300),
     sb.from("line_notify_log").select(LOG_COLS).gte("appt_date", today).lte("appt_date", to).limit(2000),
     sb.from("line_notify_log").select(LOG_COLS).neq("line_user_id", SKIP_USER).order("created_at", { ascending: false }).limit(40),
@@ -392,8 +446,10 @@ export async function runReminders(opts: { date: string; by: string }): Promise<
   const [cfg, creds] = await Promise.all([getNotifyConfig(sb), getLineCreds(sb)]);
   const res: RunResult = { date: opts.date, mode: cfg.mode, ran: false, total: 0, sent: 0, failed: 0, already: 0, noLink: 0, skipped: 0, blocked: 0, quotaHit: false, partial: false, warnings: [] };
   if (cfg.mode === "OFF") return { ...res, reason: "ปิดการแจ้งเตือนอยู่" };
-  if (!creds.token) return { ...res, reason: "ยังไม่ได้ใส่ค่าเชื่อมต่อไลน์" };
+  if (!hasSendCreds(creds)) return { ...res, reason: "ยังไม่ได้ใส่ค่าเชื่อมต่อไลน์" };
   if (cfg.mode === "TEST" && !cfg.test_user_id) return { ...res, reason: "โหมดทดสอบ: ยังไม่ได้เลือกไลน์ผู้ทดสอบ" };
+  const at = await getAccessToken(creds);
+  if (!at.token) return { ...res, reason: at.error || "ต่อไลน์ไม่ได้", warnings: [at.error || "ต่อไลน์ไม่ได้"] };
   const isTest = cfg.mode === "TEST";
 
   const { appts, warnings } = await loadAppointments(sb, opts.date, opts.date, cfg);
@@ -466,7 +522,7 @@ export async function runReminders(opts: { date: string; by: string }): Promise<
         rowId = existing!.id;
       }
 
-      const p = await pushText(creds.token, t.to, t.text, retryKey);
+      const p = await pushText(at.token, t.to, t.text, retryKey);
       await sb.from("line_notify_log").update(
         p.ok ? { status: "SENT", http_status: p.status, error: null, sent_at: new Date().toISOString() }
              : { status: "FAILED", http_status: p.status, error: p.error },
@@ -475,6 +531,7 @@ export async function runReminders(opts: { date: string; by: string }): Promise<
       res.failed++;
       if (p.status === 429 || p.status === 401) {
         stop = true;
+        if (p.status === 401) dropAccessToken();
         if (p.status === 429) res.quotaHit = true;
         res.warnings.push(p.error);
         break;
@@ -488,12 +545,15 @@ export async function runReminders(opts: { date: string; by: string }): Promise<
 export async function sendSample(kind: Appt["kind"], by: string): Promise<PushResult & { to: string }> {
   const sb = svc();
   const [cfg, creds] = await Promise.all([getNotifyConfig(sb), getLineCreds(sb)]);
-  if (!creds.token) return { ok: false, status: 0, error: "ยังไม่ได้ใส่ค่าเชื่อมต่อไลน์", to: "" };
+  if (!hasSendCreds(creds)) return { ok: false, status: 0, error: "ยังไม่ได้ใส่ค่าเชื่อมต่อไลน์", to: "" };
   if (!cfg.test_user_id) return { ok: false, status: 0, error: "ยังไม่ได้เลือกไลน์ผู้ทดสอบ", to: "" };
+  const at = await getAccessToken(creds);
+  if (!at.token) return { ok: false, status: 0, error: at.error || "ต่อไลน์ไม่ได้", to: "" };
   const date = addDays(thaiToday(), 1);
   const text = "[ตัวอย่าง] ข้อความที่ลูกค้าจะได้รับ\n──────────\n" + renderMessage(cfg.templates[kind], { date, time: kind === "INSTALL" ? "" : "10:00", customer_name: "คุณตัวอย่าง" });
   const id = crypto.randomUUID();
-  const p = await pushText(creds.token, cfg.test_user_id, text, id);
+  const p = await pushText(at.token, cfg.test_user_id, text, id);
+  if (p.status === 401) dropAccessToken();
   const c = (await loadContacts(sb, [cfg.test_user_id])).get(cfg.test_user_id);
   await sb.from("line_notify_log").insert({
     id, retry_key: id, kind: "TEST", ref_id: id, appt_date: date, line_user_id: TEST_USER_PREFIX + cfg.test_user_id, to_name: c?.display_name ?? "", customer_name: "ข้อความตัวอย่าง",

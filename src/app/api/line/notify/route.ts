@@ -3,7 +3,7 @@ import { requirePermission } from "@/lib/bff/context";
 import { withRoute, audit } from "@/lib/bff/handler";
 import { ok, err } from "@/lib/bff/response";
 import { can } from "@/lib/rbac";
-import { buildOverview, getNotifyConfig, setNotifyConfig, getLineCreds, svc, isMissingTable, NEED_MIGRATION_MSG } from "@/lib/line-server";
+import { buildOverview, getNotifyConfig, setNotifyConfig, getLineCreds, hasSendCreds, svc, isMissingTable, NEED_MIGRATION_MSG } from "@/lib/line-server";
 import { TEMPLATE_MAX } from "@/lib/line-notify";
 
 export const dynamic = "force-dynamic";
@@ -52,7 +52,7 @@ export const POST = withRoute(async (req: Request) => {
   }
   if (next.mode !== "OFF" && next.mode !== cur.mode) {
     const creds = await getLineCreds(sb);
-    if (!creds.token || !creds.secret) return err("ยังไม่ได้ใส่ค่าเชื่อมต่อไลน์ — เปิดใช้ไม่ได้", 400);
+    if (!hasSendCreds(creds) || !creds.secret) return err("ยังไม่ได้ใส่ค่าเชื่อมต่อไลน์ — เปิดใช้ไม่ได้", 400);
     if (next.mode === "TEST" && !next.test_user_id) return err("เลือกไลน์ผู้ทดสอบก่อน แล้วค่อยเปิดโหมดทดสอบ", 400);
   }
 

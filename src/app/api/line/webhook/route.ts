@@ -1,4 +1,4 @@
-import { getLineCreds, verifySignature, touchContact, svc } from "@/lib/line-server";
+import { getLineCreds, getAccessToken, verifySignature, touchContact, svc } from "@/lib/line-server";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -30,10 +30,13 @@ export async function POST(req: Request) {
     const uid = ev?.source?.type === "user" ? ev.source.userId : undefined;
     if (uid) latest.set(uid, ev);   // แชทกลุ่ม/ห้อง ไม่จด
   }
+  // โทเคนไว้ดึงชื่อ/รูปไลน์ — ขอครั้งเดียวต่อชุด และเฉพาะเมื่อมีคนที่ต้องดึงชื่อจริง · ออกไม่ได้ก็ยังจดรหัสไลน์ไว้ (ชื่อตามมารอบหน้า)
+  let tokP: Promise<string> | null = null;
+  const token = () => (tokP ??= getAccessToken(creds, { timeoutMs: 3000 }).then((t) => t.token, () => ""));
   let n = 0;
   for (const [uid, ev] of latest) {
     try {
-      await touchContact(sb, creds.token, uid, { follow: ev.type === "unfollow" ? false : true, at: ev.timestamp, noProfile: n >= 8 });
+      await touchContact(sb, token, uid, { follow: ev.type === "unfollow" ? false : true, at: ev.timestamp, noProfile: n >= 8 });
     } catch (e) {
       // ยังไม่รัน 0180 / ฐานข้อมูลสะดุด — ตอบ 200 ต่อไป (ไลน์จะได้ไม่ปิด webhook) แค่จดไม่ได้รอบนี้
       console.error("[line webhook]", e instanceof Error ? e.message : e);
