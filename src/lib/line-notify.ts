@@ -301,21 +301,42 @@ export function recipientIds(a: Pick<Appt, "phone_key" | "customer_id">, links: 
   return [...new Set(linksFor(a, links).map((l) => l.line_user_id))];
 }
 
-/** ชื่อสำหรับเทียบ: ตัวเล็ก ตัดช่องว่าง/อีโมจิ/เครื่องหมาย */
+/** ชื่อสำหรับเทียบ: ตัวเล็ก ตัดช่องว่าง/อีโมจิ/เครื่องหมาย (สระ-วรรณยุกต์ไทยเก็บไว้) */
 export function nameKey(s: string | null | undefined): string {
-  return String(s ?? "").toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, "");
+  return String(s ?? "").toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
 }
 
-/** แนะนำไลน์ที่น่าจะใช่ จากชื่อไลน์ที่พนักงานพิมพ์ไว้ (ตรงกันทั้งชื่อมาก่อน · มีอยู่ในกันและกัน ≥ 3 ตัวอักษรตามมา) */
+/**
+ * ชื่อไลน์ที่เป็นไปได้ จากช่อง "ชื่อไลน์" ที่พนักงานจดไว้ในคิว/ทะเบียน
+ *   ของจริงจดปนชื่อลูกค้า เช่น "Mine (คุณติมา)" · "Pla-Whale(คุณภวรร)" · "puisitangคุณสิตางศุ์" → ชื่อไลน์ = ส่วนหน้า
+ *   คืนกุญแจเทียบ (nameKey) เรียงจากเจาะจงสุด: ตัดวงเล็บ+ตัดหลัง "คุณ" → ตัดวงเล็บ → ทั้งช่อง
+ */
+export function hintNames(hint: string | null | undefined): string[] {
+  const raw = String(hint ?? "");
+  const noParen = raw.replace(/[(（][^)）]*[)）]?/g, " ");
+  const cut = noParen.indexOf("คุณ");
+  const beforeKhun = cut > 0 ? noParen.slice(0, cut) : "";
+  const out: string[] = [];
+  for (const c of [beforeKhun, noParen, raw]) {
+    const k = nameKey(c);
+    if (k.length >= 2 && !out.includes(k)) out.push(k);
+  }
+  return out;
+}
+
+/**
+ * แนะนำไลน์ที่น่าจะใช่ จากชื่อไลน์ที่พนักงานจดไว้ — ให้คนกดยืนยันเอง ระบบไม่ผูกให้เอง (ชื่อไลน์ซ้ำกันได้)
+ *   ชื่อตรงกันทั้งชื่อมาก่อน · ชื่อที่มีอยู่ในกันและกัน (≥ 3 ตัวอักษร) ตามมา
+ */
 export function suggestContacts<C extends { display_name: string }>(hint: string, contacts: C[], max = 3): C[] {
-  const h = nameKey(hint);
-  if (h.length < 2) return [];
+  const names = hintNames(hint);
+  if (!names.length) return [];
   const exact: C[] = [], part: C[] = [];
   for (const c of contacts ?? []) {
     const n = nameKey(c.display_name);
     if (!n) continue;
-    if (n === h) exact.push(c);
-    else if (h.length >= 3 && n.length >= 3 && (n.includes(h) || h.includes(n))) part.push(c);
+    if (names.includes(n)) exact.push(c);
+    else if (n.length >= 3 && names.some((h) => h.length >= 3 && (n.includes(h) || h.includes(n)))) part.push(c);
   }
   return [...exact, ...part].slice(0, max);
 }

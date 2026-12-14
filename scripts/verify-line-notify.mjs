@@ -125,6 +125,13 @@ eq("รหัสลูกค้าเป็นข้อความในฐา�
 const cs = [{ display_name: "Mint 🌿" }, { display_name: "มิ้นท์" }, { display_name: "Somchai K." }, { display_name: "A" }];
 eq("ชื่อตรง (ไม่สนอีโมจิ/ตัวพิมพ์)", L.suggestContacts("mint", cs).map((c) => c.display_name), ["Mint 🌿"]);
 eq("ชื่อมีอยู่ในกัน", L.suggestContacts("Somchai", cs).map((c) => c.display_name), ["Somchai K."]);
+eq("ชื่อที่จดปนชื่อลูกค้าในวงเล็บ", L.hintNames("Mine (คุณติมา)"), ["mine", "mineคุณติมา"]);
+eq("วงเล็บติดชื่อ", L.hintNames("Pla-Whale(คุณภวรร)")[0], "plawhale");
+eq("ต่อท้ายด้วยคุณ ไม่มีวงเล็บ", L.hintNames("puisitangคุณสิตางศุ์")[0], "puisitang");
+eq("ชื่อไลน์ขึ้นต้นด้วยคุณ = ใช้ทั้งชื่อ", L.hintNames("คุณpan"), ["คุณpan"]);
+eq("ช่องว่าง = ไม่มีชื่อ", L.hintNames("  "), []);
+eq("จดปนชื่อลูกค้า → เจอไลน์ตรงชื่อ ขึ้นก่อนชื่อคล้าย", L.suggestContacts("Mine (คุณติมา)", [{ display_name: "Mineral" }, { display_name: "mine" }, { display_name: "Somchai" }]).map((c) => c.display_name), ["mine", "Mineral"]);
+eq("ชื่อไลน์สั้น 2 ตัว ตรงเป๊ะก็แนะนำ", L.suggestContacts("Jo (คุณโจ)", [{ display_name: "JO" }, { display_name: "John" }]).map((c) => c.display_name), ["JO"]);
 eq("คำใบ้สั้นไป = ไม่แนะนำ", L.suggestContacts("a", cs), []);
 eq("คำใบ้ว่าง", L.suggestContacts("", cs), []);
 eq("ไม่ตรงเลย", L.suggestContacts("คุณหญิง", cs), []);
