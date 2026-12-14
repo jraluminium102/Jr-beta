@@ -145,6 +145,35 @@ async function lineCall(token: string, path: string, init?: { method?: string; b
   }
 }
 
+// ── ตรวจการเชื่อมต่อ webhook ──────────────────────────────────
+const WEBHOOK_LAST_KEY = "line_webhook_last";
+export type WebhookNote = { at: string; ok: boolean; events: number; users: number; saved: number; error: string };
+/** จดผลการเรียก webhook ครั้งล่าสุด (ไว้ให้ปุ่ม "ตรวจการเชื่อมต่อ" บอกได้ว่าไลน์ยิงมาถึงไหม ติดตรงไหน) — พังก็ไม่เป็นไร */
+export async function noteWebhook(sb: Sb, n: Omit<WebhookNote, "at">): Promise<void> {
+  try { await cfgSet(sb, WEBHOOK_LAST_KEY, JSON.stringify({ at: new Date().toISOString(), ...n, error: String(n.error ?? "").slice(0, 200) })); } catch { /* ไม่กระทบการรับข้อความ */ }
+}
+export type WebhookCheck = {
+  tokenError: string;
+  endpoint: string; active: boolean | null; endpointError: string;
+  test: { success: boolean | null; statusCode: number | null; reason: string; detail: string; error: string };
+  last: WebhookNote | null;
+};
+/** ถามไลน์ว่าตั้ง webhook ไว้ที่ไหน เปิดอยู่ไหม + ให้ไลน์ลองยิงมาที่เว็บเราจริง 1 ครั้ง (ไม่มีข้อความออกไปหาใคร) */
+export async function checkWebhook(): Promise<WebhookCheck> {
+  const sb = svc();
+  const out: WebhookCheck = { tokenError: "", endpoint: "", active: null, endpointError: "", test: { success: null, statusCode: null, reason: "", detail: "", error: "" }, last: null };
+  const at = await getAccessToken(await getLineCreds(sb));
+  if (!at.token) { out.tokenError = at.error || "ยังไม่ได้ใส่ค่าเชื่อมต่อไลน์"; return out; }
+  const info = await lineCall(at.token, "/v2/bot/channel/webhook/endpoint");
+  if (info.status === 200 && info.json) { out.endpoint = String(info.json.endpoint ?? ""); out.active = info.json.active === true; }
+  else out.endpointError = info.error || `HTTP ${info.status}`;
+  const t = await lineCall(at.token, "/v2/bot/channel/webhook/test", { method: "POST", body: {}, timeoutMs: 15000 });
+  if (t.status === 200 && t.json) out.test = { success: t.json.success === true, statusCode: Number(t.json.statusCode ?? 0) || null, reason: String(t.json.reason ?? ""), detail: String(t.json.detail ?? "").slice(0, 200), error: "" };
+  else out.test.error = t.error || `HTTP ${t.status}`;
+  try { const raw = await cfgGet(sb, WEBHOOK_LAST_KEY); out.last = raw ? (JSON.parse(raw) as WebhookNote) : null; } catch { out.last = null; }
+  return out;
+}
+
 /** ตรวจลายเซ็น webhook: base64(HMAC-SHA256(channel secret, เนื้อหาดิบ)) */
 export function verifySignature(rawBody: string, signature: string | null, secret: string): boolean {
   if (!secret || !signature) return false;

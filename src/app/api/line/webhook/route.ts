@@ -1,4 +1,4 @@
-import { getLineCreds, getAccessToken, verifySignature, touchContact, svc } from "@/lib/line-server";
+import { getLineCreds, getAccessToken, verifySignature, touchContact, noteWebhook, svc } from "@/lib/line-server";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -16,6 +16,8 @@ export async function POST(req: Request) {
   const creds = await getLineCreds(sb);
   if (!creds.secret) return new Response("not configured", { status: 503 });
   if (!verifySignature(raw, req.headers.get("x-line-signature"), creds.secret)) {
+    // จดเฉพาะคำขอที่ "มีลายเซ็นแต่ไม่ตรง" (= ไลน์ยิงมาแต่ความลับแชนแนลไม่ตรง) — คำขอมั่ว ๆ ไม่มีลายเซ็น ไม่จด
+    if (req.headers.get("x-line-signature")) await noteWebhook(sb, { ok: false, events: 0, users: 0, saved: 0, error: "ลายเซ็นไม่ตรง (ความลับแชนแนลไม่ตรงกับไลน์ร้าน)" });
     return new Response("bad signature", { status: 401 });
   }
   let events: Ev[] = [];
@@ -33,16 +35,19 @@ export async function POST(req: Request) {
   // โทเคนไว้ดึงชื่อ/รูปไลน์ — ขอครั้งเดียวต่อชุด และเฉพาะเมื่อมีคนที่ต้องดึงชื่อจริง · ออกไม่ได้ก็ยังจดรหัสไลน์ไว้ (ชื่อตามมารอบหน้า)
   let tokP: Promise<string> | null = null;
   const token = () => (tokP ??= getAccessToken(creds, { timeoutMs: 3000 }).then((t) => t.token, () => ""));
-  let n = 0;
+  let n = 0, saved = 0, lastErr = "";
   for (const [uid, ev] of latest) {
     try {
       await touchContact(sb, token, uid, { follow: ev.type === "unfollow" ? false : true, at: ev.timestamp, noProfile: n >= 8 });
+      saved++;
     } catch (e) {
+      lastErr = e instanceof Error ? e.message : String(e);
       // ยังไม่รัน 0180 / ฐานข้อมูลสะดุด — ตอบ 200 ต่อไป (ไลน์จะได้ไม่ปิด webhook) แค่จดไม่ได้รอบนี้
       console.error("[line webhook]", e instanceof Error ? e.message : e);
     }
     n++;
   }
+  await noteWebhook(sb, { ok: true, events: events.length, users: latest.size, saved, error: lastErr });
   return Response.json({ ok: true });
 }
 

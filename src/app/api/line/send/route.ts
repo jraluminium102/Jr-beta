@@ -2,7 +2,7 @@ import { z } from "zod";
 import { requirePermission } from "@/lib/bff/context";
 import { withRoute, audit } from "@/lib/bff/handler";
 import { ok, err } from "@/lib/bff/response";
-import { runReminders, sendSample, svc, isMissingTable, NEED_MIGRATION_MSG } from "@/lib/line-server";
+import { runReminders, sendSample, checkWebhook, svc, isMissingTable, NEED_MIGRATION_MSG } from "@/lib/line-server";
 import { addDays, thaiToday, SKIP_USER } from "@/lib/line-notify";
 
 export const dynamic = "force-dynamic";
@@ -13,6 +13,7 @@ const kind = z.enum(["ASSESS", "MEASURE", "INSTALL"]);
 const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("sample"), kind }),
   z.object({ action: z.literal("run") }),
+  z.object({ action: z.literal("webhook-check") }),
   z.object({ action: z.literal("skip"), kind, ref_id: z.string().trim().min(1).max(64), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), customer_name: z.string().trim().max(200).optional() }),
   z.object({ action: z.literal("unskip"), kind, ref_id: z.string().trim().min(1).max(64), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }),
 ]);
@@ -33,6 +34,12 @@ export const POST = withRoute(async (req: Request) => {
     const r = await sendSample(b.kind, ctx.profile.full_name?.trim() || "แอดมิน");
     if (!r.ok) return err(`ส่งไม่สำเร็จ — ${r.error}`, 400);
     return ok({ sent: true, to: r.to });
+  }
+
+  // ตรวจการเชื่อมต่อ: ถามไลน์ว่า webhook ตั้งไว้ที่ไหน/เปิดไหม + ให้ไลน์ลองยิงมา 1 ครั้ง (ไม่มีข้อความออกไปหาใคร)
+  if (b.action === "webhook-check") {
+    await requirePermission("settings", "write");
+    return ok(await checkWebhook());
   }
 
   if (b.action === "run") {
