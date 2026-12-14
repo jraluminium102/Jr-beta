@@ -47,7 +47,8 @@ export const DEFAULT_TEMPLATES: Record<NotifyKind, string> = {
 export function defaultConfig(): NotifyConfig {
   return {
     mode: "OFF",
-    kinds: { ASSESS: true, MEASURE: true, INSTALL: true },
+    // ติดตั้ง = ปิดไว้ก่อน (เจ้าของ 14 ธ.ค.69: "ติดตั้งยังไม่ต้องแจ้งเอง ขอคิดก่อน") — เปิดได้ที่หน้าเว็บ
+    kinds: { ASSESS: true, MEASURE: true, INSTALL: false },
     include_pending: false,
     templates: { ...DEFAULT_TEMPLATES },
     test_user_id: "",
@@ -371,7 +372,10 @@ export function sendDecision(existing: LogRow | undefined, nowMs: number): "send
 }
 
 /** ช่วงเวลาที่ตัวตั้งเวลาอัตโนมัติส่งได้ (เวลาไทย) — นอกช่วงนี้ไม่ส่ง กันคนนอกเรียกลิงก์ตั้งเวลาเองกลางดึก */
-export const CRON_WINDOW = { from: 16, to: 21 };
+//   เจ้าของกำหนด 14 ธ.ค.69: ส่ง 09:30 น. · เก็บตก 17:00 น. (vercel.json)
+export const CRON_WINDOW = { from: 9, to: 19 };
+export const SEND_TIME_TEXT = "09:30 น.";
+export const SWEEP_TIME_TEXT = "17:00 น.";
 export function inCronWindow(now = new Date()): boolean {
   const h = thaiHour(now);
   return h >= CRON_WINDOW.from && h < CRON_WINDOW.to;

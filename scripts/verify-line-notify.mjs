@@ -171,11 +171,14 @@ ok("แถวส่งแล้วธรรมดา ไม่ใช่แถว
 // ── ช่วงเวลาตั้งเวลา ──
 ok("17:00 ไทย อยู่ในช่วง", L.inCronWindow(new Date("2026-12-14T10:00:00Z")));
 ok("17:59 ไทย อยู่ในช่วง", L.inCronWindow(new Date("2026-12-14T10:59:00Z")));
+ok("09:30 ไทย อยู่ในช่วง", L.inCronWindow(new Date("2026-12-14T02:30:00Z")));
+ok("08:59 ไทย นอกช่วง", !L.inCronWindow(new Date("2026-12-14T01:59:00Z")));
+ok("19:00 ไทย นอกช่วง", !L.inCronWindow(new Date("2026-12-14T12:00:00Z")));
+eq("ค่าเริ่มต้น: ติดตั้งยังไม่ส่ง", L.defaultConfig().kinds, { ASSESS: true, MEASURE: true, INSTALL: false });
+eq("ค่าที่บันทึกไม่มีช่องประเภท = ติดตั้งยังไม่ส่ง", L.normConfig({ mode: "LIVE" }).kinds.INSTALL, false);
 ok("03:00 ไทย นอกช่วง", !L.inCronWindow(new Date("2026-12-14T20:00:00Z")));
 ok("21:00 ไทย นอกช่วง", !L.inCronWindow(new Date("2026-12-14T14:00:00Z")));
-ok("11:59 ไทย นอกช่วง", !L.inCronWindow(new Date("2026-12-14T04:59:00Z")));
-ok("15:59 ไทย นอกช่วง", !L.inCronWindow(new Date("2026-12-14T08:59:00Z")));
-ok("16:00 ไทย อยู่ในช่วง", L.inCronWindow(new Date("2026-12-14T09:00:00Z")));
+ok("11:59 ไทย อยู่ในช่วง", L.inCronWindow(new Date("2026-12-14T04:59:00Z")));
 
 // ── ตัวตั้งเวลาใน vercel.json ต้องตกในช่วงที่ส่งได้ ──
 const vj = JSON.parse(read("vercel.json"));
@@ -185,7 +188,7 @@ for (const cron of crons) {
   const [mi, h, dom, mon, dow] = cron.schedule.split(" ");
   ok("ตั้งเวลาวันละครั้ง (ชั่วโมง/นาทีเป็นเลขตัวเดียว)", /^\d+$/.test(mi) && /^\d+$/.test(h) && dom === "*" && mon === "*" && dow === "*");
   const at = new Date(Date.UTC(2026, 11, 14, Number(h), Number(mi)));
-  ok("เวลาที่ตั้ง อยู่ในช่วงที่ส่งได้ (รวมเลื่อนช้าได้ 59 นาที)", L.inCronWindow(at) && L.inCronWindow(new Date(at.getTime() + 59 * 60000)));
+  ok("เวลาที่ตั้ง อยู่ในช่วงที่ส่งได้ (รวมคลาดได้ ±59 นาทีในชั่วโมงนั้น)", L.inCronWindow(at) && L.inCronWindow(new Date(at.getTime() + 59 * 60000)) && L.inCronWindow(new Date(Date.UTC(2026, 11, 14, Number(h), 0))));
 }
 
 // ── สุ่ม: ผู้รับต้องมาจากลิงก์ที่กุญแจตรงจริงเท่านั้น ──

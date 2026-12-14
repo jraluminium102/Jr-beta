@@ -3,7 +3,7 @@
 /**
  * แจ้งเตือนลูกค้าทางไลน์ก่อนวันนัด (0180) — เจ้าของสั่ง 14 ธ.ค.69: เตือนก่อนถึงวัน ประเมิน / วัดจริง / ติดตั้ง
  *   หน้านี้ทำ 4 อย่าง: ต่อไลน์ร้าน · เปิด/ปิด/ทดสอบ · ผูก "ไลน์ไหน = ลูกค้าคนไหน" ของนัดที่จะถึง · ดูประวัติการส่ง
- *   ตรรกะ src/lib/line-notify.ts · เซิร์ฟเวอร์ src/lib/line-server.ts · ตัวส่งอัตโนมัติ /api/line/cron (ทุกวัน ~17:00)
+ *   ตรรกะ src/lib/line-notify.ts · เซิร์ฟเวอร์ src/lib/line-server.ts · ตัวส่งอัตโนมัติ /api/line/cron (ทุกวัน ~09:30 · เก็บตก ~17:00)
  */
 
 import { useEffect, useMemo, useState } from "react";
@@ -11,7 +11,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, Link2, X, RefreshCw, Copy, CheckCircle2, AlertTriangle, Search, Send, Ban, Undo2, UserCheck } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import {
-  KIND_LABEL, NOTIFY_KINDS, DEFAULT_TEMPLATES, TEMPLATE_MAX, renderMessage, thaiDateShort, addDays,
+  KIND_LABEL, NOTIFY_KINDS, DEFAULT_TEMPLATES, TEMPLATE_MAX, SEND_TIME_TEXT, SWEEP_TIME_TEXT, renderMessage, thaiDateShort,
   type NotifyKind, type NotifyMode, type NotifyConfig, type ApptView,
 } from "@/lib/line-notify";
 
@@ -113,7 +113,7 @@ export default function LineNotifyPage() {
   const setMode = (mode: NotifyMode) => {
     if (mode === cfg.mode) return;
     if (mode === "LIVE" && !window.confirm(
-      `เปิดใช้จริง = ลูกค้าจะได้รับข้อความจากไลน์ร้านจริง ทุกวันราว 17:00 น. (เตือนนัดของวันถัดไป)\n\nพรุ่งนี้มีนัดที่ผูกไลน์แล้ว ${willSend.length} ราย\n\nยืนยันเปิดใช้จริง?`)) return;
+      `เปิดใช้จริง = ลูกค้าจะได้รับข้อความจากไลน์ร้านจริง ทุกวันราว ${SEND_TIME_TEXT} (เตือนนัดของวันถัดไป · เก็บตกราว ${SWEEP_TIME_TEXT})\n\nพรุ่งนี้มีนัดที่ผูกไลน์แล้ว ${willSend.length} ราย\n\nยืนยันเปิดใช้จริง?`)) return;
     void act("mode", async () => { await api.post("/line/notify", { mode }); return `เปลี่ยนเป็น "${MODE_LABEL[mode]}" แล้ว`; });
   };
   const runNow = () => {
@@ -132,7 +132,7 @@ export default function LineNotifyPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold flex items-center gap-2"><Bell className="w-5 h-5" /> แจ้งเตือนลูกค้าทางไลน์</h1>
-          <p className="text-sm text-slate-600 mt-0.5">ระบบส่งข้อความจากไลน์ร้านเตือนลูกค้า 1 วันก่อนวันนัด ประเมินหน้างาน / วัดจริง / ติดตั้ง — ทุกวันราว 17:00 น.</p>
+          <p className="text-sm text-slate-600 mt-0.5">ระบบส่งข้อความจากไลน์ร้านเตือนลูกค้า 1 วันก่อนวันนัด (ประเมินหน้างาน / วัดจริง) — ทุกวันราว {SEND_TIME_TEXT} และเก็บตกนัดที่เพิ่งยืนยันหรือเพิ่งผูกไลน์อีกรอบราว {SWEEP_TIME_TEXT}</p>
         </div>
         <button className={`${btnBase} ${btnPlain}`} onClick={() => refetch()} disabled={isFetching}>
           <RefreshCw className={`w-4 h-4 ${isFetching ? "animate-spin" : ""}`} /> โหลดใหม่
@@ -206,7 +206,7 @@ export default function LineNotifyPage() {
                   {d === data.today ? "วันนี้ · " : d === data.tomorrow ? "พรุ่งนี้ · " : ""}{thaiDateShort(d)}
                 </div>
                 <div className="text-xs text-slate-600">{list.length} นัด · ผูกไลน์แล้ว {linked}</div>
-                {d === data.tomorrow && cfg.mode !== "OFF" && <div className="text-xs text-emerald-800 font-semibold">ส่งเย็นนี้ราว 17:00</div>}
+                {d === data.tomorrow && cfg.mode !== "OFF" && <div className="text-xs text-emerald-800 font-semibold">ส่งวันนี้ราว {SEND_TIME_TEXT} · เก็บตก {SWEEP_TIME_TEXT}</div>}
               </div>
               <div className="divide-y divide-slate-100">
                 {list.map((a) => (
