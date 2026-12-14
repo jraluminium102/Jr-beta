@@ -1,0 +1,509 @@
+"use client";
+
+/**
+ * แจ้งเตือนลูกค้าทางไลน์ก่อนวันนัด (0180) — เจ้าของสั่ง 14 ธ.ค.69: เตือนก่อนถึงวัน ประเมิน / วัดจริง / ติดตั้ง
+ *   หน้านี้ทำ 4 อย่าง: ต่อไลน์ร้าน · เปิด/ปิด/ทดสอบ · ผูก "ไลน์ไหน = ลูกค้าคนไหน" ของนัดที่จะถึง · ดูประวัติการส่ง
+ *   ตรรกะ src/lib/line-notify.ts · เซิร์ฟเวอร์ src/lib/line-server.ts · ตัวส่งอัตโนมัติ /api/line/cron (ทุกวัน ~17:00)
+ */
+
+import { useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Bell, Link2, X, RefreshCw, Copy, CheckCircle2, AlertTriangle, Search, Send, Ban, Undo2, UserCheck } from "lucide-react";
+import { api, ApiError } from "@/lib/api";
+import {
+  KIND_LABEL, NOTIFY_KINDS, DEFAULT_TEMPLATES, TEMPLATE_MAX, renderMessage, thaiDateShort, addDays,
+  type NotifyKind, type NotifyMode, type NotifyConfig, type ApptView,
+} from "@/lib/line-notify";
+
+const fieldCls =
+  "w-full bg-white text-slate-900 text-[15px] px-2.5 py-2 rounded-lg border border-slate-300 " +
+  "focus:border-[#1F4E78] focus:ring-2 focus:ring-[#1F4E78]/20 outline-none placeholder-slate-500 min-h-[40px]";
+const btnBase = "inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed";
+const btnPrimary = "bg-[#1F4E78] hover:bg-[#183d5e] text-white";
+const btnPlain = "bg-white hover:bg-slate-50 border border-slate-300 text-slate-800";
+const card = "bg-white border border-slate-200 rounded-xl p-4";
+const KIND_CLS: Record<NotifyKind, string> = {
+  ASSESS: "bg-sky-100 text-sky-900 border-sky-200",
+  MEASURE: "bg-violet-100 text-violet-900 border-violet-200",
+  INSTALL: "bg-emerald-100 text-emerald-900 border-emerald-200",
+};
+const MODE_LABEL: Record<NotifyMode, string> = { OFF: "ปิดอยู่", TEST: "ทดสอบ", LIVE: "เปิดใช้จริง" };
+
+type Contact = { line_user_id: string; display_name: string; picture_url: string | null; following: boolean; last_seen_at: string | null };
+type Data = {
+  needsMigration: boolean; dbMsg?: string; today: string; tomorrow: string; config: NotifyConfig;
+  conn: { hasSecret: boolean; hasToken: boolean; fromEnv: boolean; bot: { basicId: string; displayName: string; chatMode: string } | null; botError: string; quota: { limit: number | null; used: number | null } };
+  contactsCount: number;
+  tester: { line_user_id: string; display_name: string; following: boolean } | null;
+  appts: ApptView[]; warnings: string[];
+  recent: { id: string; kind: string; appt_date: string; customer_name: string; to_name: string; status: string; error: string | null; at: string | null; test_mode: boolean }[];
+  webhookUrl: string; canAdmin: boolean; canLink: boolean;
+};
+type PickTarget = { mode: "link"; appt: ApptView } | { mode: "tester" };
+
+const errMsg = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
+
+function ago(iso: string | null): string {
+  if (!iso) return "";
+  const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
+  if (m < 1) return "เมื่อครู่";
+  if (m < 60) return `${m} นาทีที่แล้ว`;
+  if (m < 1440) return `${Math.round(m / 60)} ชม.ที่แล้ว`;
+  return `${Math.round(m / 1440)} วันที่แล้ว`;
+}
+function clock(iso: string | null): string {
+  if (!iso) return "";
+  const d = new Date(Date.parse(iso) + 7 * 3600_000);
+  return `${d.getUTCDate()}/${d.getUTCMonth() + 1} ${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+}
+
+function Avatar({ url, name }: { url: string | null; name: string }) {
+  return url
+    // eslint-disable-next-line @next/next/no-img-element
+    ? <img src={url} alt="" referrerPolicy="no-referrer" className="w-7 h-7 rounded-full object-cover bg-slate-200 shrink-0" />
+    : <span className="w-7 h-7 rounded-full bg-slate-200 text-slate-600 text-xs font-bold flex items-center justify-center shrink-0">{(name || "?").slice(0, 1)}</span>;
+}
+
+export default function LineNotifyPage() {
+  const qc = useQueryClient();
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
+    queryKey: ["line-notify"],
+    queryFn: () => api.get<Data>("/line/notify").then((r) => r.data),
+    refetchOnWindowFocus: false,
+  });
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pick, setPick] = useState<PickTarget | null>(null);
+  const reload = () => qc.invalidateQueries({ queryKey: ["line-notify"] });
+
+  /** ทำงาน 1 อย่าง: ล็อกปุ่ม → เรียก → แจ้งผล → โหลดใหม่ */
+  async function act(key: string, fn: () => Promise<string | void>) {
+    if (busy) return;
+    setBusy(key); setMsg(null);
+    try { const t = await fn(); if (t) setMsg({ ok: true, text: t }); await reload(); }
+    catch (e) { setMsg({ ok: false, text: errMsg(e) }); }
+    finally { setBusy(""); }
+  }
+
+  if (isLoading) return <div className="p-6 text-slate-600">กำลังโหลด…</div>;
+  if (error || !data) return (
+    <div className="p-6">
+      <div className="text-rose-700 font-semibold">โหลดไม่ได้ — {errMsg(error)}</div>
+      <button className={`${btnBase} ${btnPlain} mt-3`} onClick={() => refetch()}>ลองใหม่</button>
+    </div>
+  );
+
+  if (data.needsMigration) return (
+    <div className="max-w-2xl">
+      <h1 className="text-xl font-bold flex items-center gap-2"><Bell className="w-5 h-5" /> แจ้งเตือนลูกค้าทางไลน์</h1>
+      <div className="mt-4 bg-amber-50 border border-amber-300 rounded-xl p-4 text-amber-900">
+        <div className="font-semibold">ยังใช้ไม่ได้ — ต้องรันไฟล์ 0180_line_notify.sql ก่อน</div>
+        <div className="text-sm mt-1">รันแล้วกดปุ่มด้านล่างเพื่อโหลดหน้านี้ใหม่ ส่วนอื่นของเว็บใช้งานได้ตามปกติ</div>
+        {data.dbMsg && <div className="text-xs mt-2 text-amber-800/80 break-all">{data.dbMsg}</div>}
+        <button className={`${btnBase} ${btnPlain} mt-3`} onClick={() => refetch()}><RefreshCw className="w-4 h-4" /> โหลดใหม่</button>
+      </div>
+    </div>
+  );
+
+  const { config: cfg, conn } = data;
+  const connected = conn.hasSecret && conn.hasToken && !!conn.bot;
+  const tomorrowAppts = data.appts.filter((a) => a.date === data.tomorrow && cfg.kinds[a.kind]);
+  const willSend = tomorrowAppts.filter((a) => !a.blocked && !a.skipped && a.recipients.some((r) => r.following));
+
+  const setMode = (mode: NotifyMode) => {
+    if (mode === cfg.mode) return;
+    if (mode === "LIVE" && !window.confirm(
+      `เปิดใช้จริง = ลูกค้าจะได้รับข้อความจากไลน์ร้านจริง ทุกวันราว 17:00 น. (เตือนนัดของวันถัดไป)\n\nพรุ่งนี้มีนัดที่ผูกไลน์แล้ว ${willSend.length} ราย\n\nยืนยันเปิดใช้จริง?`)) return;
+    void act("mode", async () => { await api.post("/line/notify", { mode }); return `เปลี่ยนเป็น "${MODE_LABEL[mode]}" แล้ว`; });
+  };
+  const runNow = () => {
+    const who = cfg.mode === "TEST" ? "เข้าไลน์ผู้ทดสอบ (ยังไม่ถึงลูกค้า)" : "ถึงลูกค้าจริง";
+    if (!window.confirm(`ส่งแจ้งเตือนนัดของพรุ่งนี้ (${thaiDateShort(data.tomorrow)}) ตอนนี้เลย ${willSend.length} ราย — ${who}\n\nรายที่ส่งไปแล้วจะไม่ถูกส่งซ้ำ ยืนยัน?`)) return;
+    void act("run", async () => {
+      const r = (await api.post<{ sent: number; failed: number; already: number; noLink: number; partial: boolean; warnings: string[] }>("/line/send", { action: "run" })).data;
+      return `ส่งแล้ว ${r.sent} ราย${r.failed ? ` · ไม่สำเร็จ ${r.failed}` : ""}${r.already ? ` · ส่งไปก่อนแล้ว ${r.already}` : ""}${r.noLink ? ` · ยังไม่ผูกไลน์ ${r.noLink}` : ""}${r.partial ? " · ยังส่งไม่ครบ กดส่งอีกครั้งเพื่อส่งรายที่เหลือ" : ""}${r.warnings?.length ? ` · ${r.warnings.join(" · ")}` : ""}`;
+    });
+  };
+
+  const days = [...new Set(data.appts.map((a) => a.date))];
+
+  return (
+    <div className="max-w-5xl space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold flex items-center gap-2"><Bell className="w-5 h-5" /> แจ้งเตือนลูกค้าทางไลน์</h1>
+          <p className="text-sm text-slate-600 mt-0.5">ระบบส่งข้อความจากไลน์ร้านเตือนลูกค้า 1 วันก่อนวันนัด ประเมินหน้างาน / วัดจริง / ติดตั้ง — ทุกวันราว 17:00 น.</p>
+        </div>
+        <button className={`${btnBase} ${btnPlain}`} onClick={() => refetch()} disabled={isFetching}>
+          <RefreshCw className={`w-4 h-4 ${isFetching ? "animate-spin" : ""}`} /> โหลดใหม่
+        </button>
+      </div>
+
+      {msg && (
+        <div className={`rounded-lg px-3 py-2 text-sm flex items-start gap-2 border ${msg.ok ? "bg-emerald-50 border-emerald-200 text-emerald-900" : "bg-rose-50 border-rose-200 text-rose-900"}`}>
+          {msg.ok ? <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" /> : <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />}
+          <span className="flex-1">{msg.text}</span>
+          <button onClick={() => setMsg(null)} aria-label="ปิดข้อความ"><X className="w-4 h-4" /></button>
+        </div>
+      )}
+      {data.warnings.map((w) => (
+        <div key={w} className="rounded-lg px-3 py-2 text-sm bg-amber-50 border border-amber-200 text-amber-900">{w}</div>
+      ))}
+
+      {/* ── สถานะ + เปิด/ปิด ── */}
+      <section className={card}>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <div className="font-semibold">สถานะ</div>
+          <span className={`px-2.5 py-1 rounded-full text-sm font-semibold border ${
+            cfg.mode === "LIVE" ? "bg-emerald-100 border-emerald-300 text-emerald-900" :
+            cfg.mode === "TEST" ? "bg-amber-100 border-amber-300 text-amber-900" : "bg-slate-100 border-slate-300 text-slate-700"}`}>
+            {MODE_LABEL[cfg.mode]}
+          </span>
+          <span className="text-sm text-slate-600">
+            {connected ? <>ต่อกับไลน์ <b>{conn.bot!.displayName}</b> ({conn.bot!.basicId}) แล้ว</> : "ยังไม่ได้ต่อกับไลน์ร้าน"}
+            {conn.quota.used != null && <> · เดือนนี้ส่งไป {conn.quota.used}{conn.quota.limit != null ? ` จาก ${conn.quota.limit}` : ""} ข้อความ</>}
+          </span>
+        </div>
+        {data.canAdmin && (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {(["OFF", "TEST", "LIVE"] as NotifyMode[]).map((m) => (
+              <button key={m} disabled={!!busy || (m !== "OFF" && !connected)} onClick={() => setMode(m)}
+                className={`${btnBase} ${cfg.mode === m ? btnPrimary : btnPlain}`}>
+                {m === "OFF" ? "ปิด" : m === "TEST" ? "ทดสอบ (ส่งเข้าไลน์ผู้ทดสอบ)" : "เปิดใช้จริง (ส่งถึงลูกค้า)"}
+              </button>
+            ))}
+            {cfg.mode !== "OFF" && (
+              <button className={`${btnBase} ${btnPlain} ml-auto`} disabled={!!busy || !willSend.length} onClick={runNow}>
+                <Send className="w-4 h-4" /> ส่งของพรุ่งนี้ตอนนี้ ({willSend.length})
+              </button>
+            )}
+          </div>
+        )}
+        <div className="text-sm text-slate-600 mt-2">
+          {cfg.mode === "OFF" && "ตอนนี้ระบบไม่ส่งอะไรเลย"}
+          {cfg.mode === "TEST" && <>ทุกข้อความไปเข้าไลน์ผู้ทดสอบ{data.tester ? <> (<b>{data.tester.display_name || "ไม่มีชื่อ"}</b>)</> : ""} พร้อมบอกว่าของจริงจะถึงใคร — ลูกค้ายังไม่ได้รับ</>}
+          {cfg.mode === "LIVE" && "ลูกค้าที่ผูกไลน์ไว้จะได้รับข้อความจริง"}
+          {conn.botError && <span className="text-rose-700"> · {conn.botError}</span>}
+        </div>
+      </section>
+
+      {data.canAdmin && <SetupCard data={data} busy={busy} act={act} onPickTester={() => setPick({ mode: "tester" })} defaultOpen={!connected || !data.tester} />}
+
+      {/* ── นัดที่จะถึง ── */}
+      <section className={card}>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div className="font-semibold">นัดที่จะถึง (7 วัน)</div>
+          <div className="text-sm text-slate-600">คนที่ทักไลน์ร้านเข้ามาแล้ว {data.contactsCount} คน — ผูกได้เฉพาะคนที่ทักเข้ามาหลังต่อระบบ</div>
+        </div>
+        {!days.length && <div className="text-sm text-slate-600 mt-3">ไม่มีนัดใน 7 วันข้างหน้า</div>}
+        {days.map((d) => {
+          const list = data.appts.filter((a) => a.date === d);
+          const linked = list.filter((a) => a.recipients.length).length;
+          return (
+            <div key={d} className="mt-4">
+              <div className="flex items-baseline gap-2 border-b border-slate-200 pb-1">
+                <div className="font-semibold text-slate-900">
+                  {d === data.today ? "วันนี้ · " : d === data.tomorrow ? "พรุ่งนี้ · " : ""}{thaiDateShort(d)}
+                </div>
+                <div className="text-xs text-slate-600">{list.length} นัด · ผูกไลน์แล้ว {linked}</div>
+                {d === data.tomorrow && cfg.mode !== "OFF" && <div className="text-xs text-emerald-800 font-semibold">ส่งเย็นนี้ราว 17:00</div>}
+              </div>
+              <div className="divide-y divide-slate-100">
+                {list.map((a) => (
+                  <ApptRow key={`${a.kind}|${a.ref_id}|${a.date}`} a={a} data={data} busy={busy} act={act} onLink={() => setPick({ mode: "link", appt: a })} />
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </section>
+
+      {data.canAdmin && <TemplateCard cfg={cfg} tomorrow={data.tomorrow} busy={busy} act={act} hasTester={!!data.tester} />}
+
+      {/* ── ประวัติ ── */}
+      <section className={card}>
+        <div className="font-semibold">ประวัติการส่งล่าสุด</div>
+        {!data.recent.length ? <div className="text-sm text-slate-600 mt-2">ยังไม่มีการส่ง</div> : (
+          <div className="overflow-x-auto mt-2">
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-slate-600 border-b border-slate-200">
+                <th className="py-1.5 pr-3 font-medium">ส่งเมื่อ</th><th className="py-1.5 pr-3 font-medium">นัด</th>
+                <th className="py-1.5 pr-3 font-medium">ลูกค้า</th><th className="py-1.5 pr-3 font-medium">ส่งถึงไลน์</th><th className="py-1.5 font-medium">ผล</th>
+              </tr></thead>
+              <tbody>
+                {data.recent.map((r) => (
+                  <tr key={r.id} className="border-b border-slate-100 align-top">
+                    <td className="py-1.5 pr-3 tabular-nums whitespace-nowrap">{clock(r.at)}</td>
+                    <td className="py-1.5 pr-3 whitespace-nowrap">{r.kind === "TEST" ? "ตัวอย่าง" : `${KIND_LABEL[r.kind as NotifyKind] ?? r.kind} ${thaiDateShort(r.appt_date)}`}</td>
+                    <td className="py-1.5 pr-3">{r.customer_name || "—"}</td>
+                    <td className="py-1.5 pr-3">{r.to_name || "—"}{r.test_mode && <span className="text-amber-800"> (ทดสอบ)</span>}</td>
+                    <td className="py-1.5">
+                      {r.status === "SENT" ? <span className="text-emerald-800 font-semibold">ส่งแล้ว</span> :
+                       r.status === "FAILED" ? <span className="text-rose-700">ไม่สำเร็จ — {r.error}</span> :
+                       r.status === "SKIPPED" ? <span className="text-slate-600">ไม่ส่งซ้ำ — {r.error}</span> :
+                       <span className="text-slate-600">กำลังส่ง / ไม่ทราบผล</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {pick && <ContactPicker target={pick} tester={data.tester?.line_user_id ?? ""} onClose={() => setPick(null)} onPicked={(c) => {
+        const t = pick; setPick(null);
+        if (t.mode === "tester") void act("tester", async () => { await api.post("/line/notify", { test_user_id: c.line_user_id }); return `ตั้ง "${c.display_name || "ไม่มีชื่อ"}" เป็นผู้ทดสอบแล้ว`; });
+        else void act("link", async () => {
+          await api.post("/line/links", { line_user_id: c.line_user_id, phone_key: t.appt.phone_key || null, customer_id: t.appt.customer_id, label: t.appt.customer_name });
+          return `ผูกไลน์ "${c.display_name || "ไม่มีชื่อ"}" กับ ${t.appt.customer_name || "ลูกค้า"} แล้ว`;
+        });
+      }} />}
+    </div>
+  );
+}
+
+type Act = (key: string, fn: () => Promise<string | void>) => Promise<void>;
+
+function ApptRow({ a, data, busy, act, onLink }: { a: ApptView; data: Data; busy: string; act: Act; onLink: () => void }) {
+  const canKey = !!a.phone_key || a.customer_id != null;
+  const off = !data.config.kinds[a.kind];
+  const past = a.date <= data.today;
+  const link = (lineUserId: string, name: string) => act("link", async () => {
+    await api.post("/line/links", { line_user_id: lineUserId, phone_key: a.phone_key || null, customer_id: a.customer_id, label: a.customer_name });
+    return `ผูกไลน์ "${name || "ไม่มีชื่อ"}" กับ ${a.customer_name || "ลูกค้า"} แล้ว`;
+  });
+  const unlink = (id: string, name: string) => {
+    if (!window.confirm(`เลิกผูกไลน์ "${name || "ไม่มีชื่อ"}" กับ ${a.customer_name || "ลูกค้านี้"}?\nนัดครั้งต่อไปของลูกค้านี้จะไม่ส่งถึงไลน์นี้ (ผูกใหม่ได้ทุกเมื่อ)`)) return;
+    void act("unlink", async () => { await api.del(`/line/links/${id}`); return "เลิกผูกแล้ว"; });
+  };
+  const skip = (on: boolean) => act("skip", async () => {
+    await api.post("/line/send", { action: on ? "skip" : "unskip", kind: a.kind, ref_id: a.ref_id, date: a.date, customer_name: a.customer_name });
+    return on ? "นัดนี้จะไม่ส่งแจ้งเตือน" : "กลับมาส่งแจ้งเตือนนัดนี้ตามปกติ";
+  });
+
+  return (
+    <div className="py-2.5 flex flex-col sm:flex-row sm:items-start gap-2">
+      <div className="sm:w-[44%] min-w-0">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className={`text-xs font-semibold px-2 py-0.5 rounded-full border ${KIND_CLS[a.kind]}`}>{KIND_LABEL[a.kind]}</span>
+          {a.time && <span className="text-sm tabular-nums text-slate-700">{a.time} น.</span>}
+          <span className="font-medium text-slate-900 break-words">{a.customer_name || "ไม่มีชื่อ"}</span>
+        </div>
+        <div className="text-xs text-slate-600 mt-0.5">
+          {[a.code, a.who && `ผู้เข้า: ${a.who}`, a.line_hint && `ชื่อไลน์ที่จดไว้: ${a.line_hint}`].filter(Boolean).join(" · ") || "—"}
+        </div>
+      </div>
+      <div className="flex-1 min-w-0 text-sm">
+        {off ? <span className="text-slate-500">ปิดการเตือนนัดประเภทนี้อยู่</span> :
+         a.blocked ? <span className="text-slate-600">ไม่ส่ง — {a.blocked}</span> : (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {a.recipients.map((r) => (
+              <span key={r.link_id} className={`inline-flex items-center gap-1.5 pl-1 pr-1.5 py-0.5 rounded-full border ${r.following ? "bg-emerald-50 border-emerald-200" : "bg-rose-50 border-rose-200"}`}>
+                <Avatar url={r.picture_url} name={r.display_name} />
+                <span className="max-w-[160px] truncate">{r.display_name || "ไม่มีชื่อ"}</span>
+                {!r.following && <span className="text-xs text-rose-700">บล็อกร้าน</span>}
+                {data.canLink && <button disabled={!!busy} onClick={() => unlink(r.link_id, r.display_name)} aria-label="เลิกผูกไลน์นี้" className="text-slate-500 hover:text-rose-700"><X className="w-3.5 h-3.5" /></button>}
+              </span>
+            ))}
+            {!a.recipients.length && !canKey && <span className="text-slate-600">นัดนี้ไม่มีเบอร์โทร — ใส่เบอร์ก่อนจึงผูกไลน์ได้</span>}
+            {!a.recipients.length && canKey && <span className="text-amber-800 font-medium">ยังไม่ผูกไลน์</span>}
+            {!a.recipients.length && canKey && data.canLink && a.suggestions.map((s) => (
+              <button key={s.line_user_id} disabled={!!busy} onClick={() => link(s.line_user_id, s.display_name)}
+                className="inline-flex items-center gap-1.5 pl-1 pr-2 py-0.5 rounded-full border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-900">
+                <Avatar url={s.picture_url} name={s.display_name} />
+                <span className="max-w-[150px] truncate">น่าจะใช่: {s.display_name}</span>
+              </button>
+            ))}
+            {canKey && data.canLink && (
+              <button disabled={!!busy} onClick={onLink} className="inline-flex items-center gap-1 text-[#1F4E78] font-semibold hover:underline">
+                <Link2 className="w-3.5 h-3.5" /> {a.recipients.length ? "เพิ่มไลน์" : "ผูกไลน์"}
+              </button>
+            )}
+            {a.skipped && <span className="inline-flex items-center gap-1 text-slate-700"><Ban className="w-3.5 h-3.5" /> ตั้งไว้ว่าไม่ต้องส่ง</span>}
+            {data.canLink && !past && (a.skipped
+              ? <button disabled={!!busy} onClick={() => skip(false)} className="inline-flex items-center gap-1 text-slate-600 hover:underline"><Undo2 className="w-3.5 h-3.5" /> กลับมาส่ง</button>
+              : a.recipients.length > 0 && !a.sent.some((s) => s.status === "SENT" && !s.test_mode) &&
+                <button disabled={!!busy} onClick={() => skip(true)} className="text-slate-500 hover:underline">ไม่ต้องส่งนัดนี้</button>)}
+          </div>
+        )}
+        {a.sent.map((s, i) => (
+          <div key={i} className={`text-xs mt-1 ${s.status === "SENT" ? "text-emerald-800" : s.status === "FAILED" ? "text-rose-700" : "text-slate-600"}`}>
+            {s.status === "SENT" ? "ส่งแล้ว" : s.status === "FAILED" ? `ส่งไม่สำเร็จ — ${s.error}` : s.status === "SKIPPED" ? `ไม่ส่งซ้ำ — ${s.error}` : "กำลังส่ง / ไม่ทราบผล"} · {s.to_name || "—"}{s.test_mode ? " (ทดสอบ)" : ""} · {clock(s.at)}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SetupCard({ data, busy, act, onPickTester, defaultOpen }: { data: Data; busy: string; act: Act; onPickTester: () => void; defaultOpen: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const [secret, setSecret] = useState("");
+  const [token, setToken] = useState("");
+  const [copied, setCopied] = useState(false);
+  const { conn } = data;
+  const saveCreds = () => act("creds", async () => {
+    await api.post("/line/secrets", { ...(secret.trim() ? { secret: secret.trim() } : {}), ...(token.trim() ? { token: token.trim() } : {}) });
+    setSecret(""); setToken("");
+    return "บันทึกค่าเชื่อมต่อแล้ว";
+  });
+  const copy = async () => { try { await navigator.clipboard.writeText(data.webhookUrl); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* คัดลอกเองได้จากช่อง */ } };
+  const step = (n: number, done: boolean) => (
+    <span className={`w-6 h-6 rounded-full text-xs font-bold flex items-center justify-center shrink-0 ${done ? "bg-emerald-600 text-white" : "bg-slate-200 text-slate-700"}`}>{done ? "✓" : n}</span>
+  );
+  return (
+    <section className={card}>
+      <button className="w-full flex items-center justify-between text-left" onClick={() => setOpen((v) => !v)}>
+        <span className="font-semibold">ต่อไลน์ร้าน + ทดสอบ (ทำครั้งเดียว)</span>
+        <span className="text-sm text-slate-600">{open ? "ซ่อน" : "แสดง"}</span>
+      </button>
+      {open && (
+        <div className="mt-3 space-y-4">
+          <div className="flex gap-3">
+            {step(1, conn.hasSecret && conn.hasToken && !!conn.bot)}
+            <div className="flex-1 min-w-0">
+              <div className="font-medium">ใส่ค่าเชื่อมต่อของไลน์ร้าน</div>
+              <div className="text-sm text-slate-600">
+                {conn.fromEnv ? "ตั้งค่าไว้ที่ Vercel แล้ว (แก้ที่ Vercel)" :
+                 conn.hasSecret && conn.hasToken ? "ใส่ไว้แล้ว — ใส่ใหม่เฉพาะเมื่อจะเปลี่ยนค่า (ระบบไม่แสดงค่าเดิม)" : "คัดลอก 2 ค่าจากหน้าตั้งค่าไลน์ร้านมาวาง"}
+              </div>
+              {!conn.fromEnv && (
+                <div className="grid sm:grid-cols-2 gap-2 mt-2">
+                  <input className={fieldCls} type="password" autoComplete="off" placeholder="Channel secret" value={secret} onChange={(e) => setSecret(e.target.value)} />
+                  <input className={fieldCls} type="password" autoComplete="off" placeholder="Channel access token" value={token} onChange={(e) => setToken(e.target.value)} />
+                  <button className={`${btnBase} ${btnPrimary} sm:w-max`} disabled={!!busy || (!secret.trim() && !token.trim())} onClick={saveCreds}>บันทึกค่าเชื่อมต่อ</button>
+                </div>
+              )}
+            </div>
+          </div>
+          <div className="flex gap-3">
+            {step(2, data.contactsCount > 0)}
+            <div className="flex-1 min-w-0">
+              <div className="font-medium">วางที่อยู่นี้ในช่อง Webhook URL ของไลน์ร้าน แล้วเปิด “Use webhook”</div>
+              <div className="flex gap-2 mt-1.5">
+                <input className={`${fieldCls} font-mono text-[13px]`} readOnly value={data.webhookUrl} onFocus={(e) => e.currentTarget.select()} />
+                <button className={`${btnBase} ${btnPlain} shrink-0`} onClick={copy}><Copy className="w-4 h-4" /> {copied ? "คัดลอกแล้ว" : "คัดลอก"}</button>
+              </div>
+              <div className="text-sm text-slate-600 mt-1">
+                {data.contactsCount > 0 ? `ใช้ได้แล้ว — มีคนทักเข้ามา ${data.contactsCount} คน` : "ยังไม่มีใครทักเข้ามา — ลองทักไลน์ร้าน 1 ข้อความจากมือถือ แล้วกดโหลดใหม่ · ทักแล้วยังไม่ขึ้น = Channel secret ในข้อ 1 ผิด หรือยังไม่ได้เปิด Use webhook"}
+              </div>
+            </div>
+          </div>
+          <div className="flex gap-3">
+            {step(3, !!data.tester)}
+            <div className="flex-1 min-w-0">
+              <div className="font-medium">เลือกไลน์ผู้ทดสอบ (ไลน์ของคุณเอง)</div>
+              <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                {data.tester && <span className="inline-flex items-center gap-1.5 text-sm"><UserCheck className="w-4 h-4 text-emerald-700" /> {data.tester.display_name || "ไม่มีชื่อ"}</span>}
+                <button className={`${btnBase} ${btnPlain}`} disabled={!!busy || !data.contactsCount} onClick={onPickTester}>{data.tester ? "เปลี่ยนผู้ทดสอบ" : "เลือกผู้ทดสอบ"}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function TemplateCard({ cfg, tomorrow, busy, act, hasTester }: { cfg: NotifyConfig; tomorrow: string; busy: string; act: Act; hasTester: boolean }) {
+  const [tpl, setTpl] = useState(cfg.templates);
+  const [kinds, setKinds] = useState(cfg.kinds);
+  const [pending, setPending] = useState(cfg.include_pending);
+  // โหลดค่าที่บันทึกไว้เข้าฟอร์มเฉพาะตอน "ค่าที่บันทึกเปลี่ยนจริง" (สลับโหมด/โหลดใหม่ ไม่ล้างข้อความที่พิมพ์ค้าง)
+  const savedSig = JSON.stringify([cfg.templates, cfg.kinds, cfg.include_pending]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { setTpl(cfg.templates); setKinds(cfg.kinds); setPending(cfg.include_pending); }, [savedSig]);
+  const dirty = useMemo(() => JSON.stringify([tpl, kinds, pending]) !== JSON.stringify([cfg.templates, cfg.kinds, cfg.include_pending]), [tpl, kinds, pending, cfg]);
+  const save = () => act("tpl", async () => { await api.post("/line/notify", { templates: tpl, kinds, include_pending: pending }); return "บันทึกข้อความแล้ว"; });
+  const sample = (k: NotifyKind) => act("sample", async () => {
+    const r = (await api.post<{ to: string }>("/line/send", { action: "sample", kind: k })).data;
+    return `ส่งตัวอย่างเข้าไลน์ "${r.to || "ผู้ทดสอบ"}" แล้ว`;
+  });
+  return (
+    <section className={card}>
+      <div className="font-semibold">ข้อความที่ลูกค้าจะได้รับ</div>
+      <div className="text-sm text-slate-600 mt-0.5">ใส่ <code>{"{วัน}"}</code> <code>{"{เวลา}"}</code> <code>{"{ชื่อ}"}</code> ตรงที่อยากให้ระบบเติมให้ · นัดที่ไม่มีเวลา ช่อง {"{เวลา}"} จะว่าง</div>
+      <div className="grid lg:grid-cols-3 gap-3 mt-3">
+        {NOTIFY_KINDS.map((k) => (
+          <div key={k} className="min-w-0">
+            <label className="flex items-center gap-2 text-sm font-medium">
+              <input type="checkbox" className="w-4 h-4" checked={kinds[k]} onChange={(e) => setKinds({ ...kinds, [k]: e.target.checked })} />
+              เตือนนัด{KIND_LABEL[k]}
+            </label>
+            <textarea className={`${fieldCls} mt-1.5 h-36 leading-snug`} maxLength={TEMPLATE_MAX} value={tpl[k]} onChange={(e) => setTpl({ ...tpl, [k]: e.target.value })} />
+            <div className="text-xs text-slate-600 mt-1">ตัวอย่างที่ลูกค้าเห็น:</div>
+            <div className="mt-1 text-sm whitespace-pre-wrap bg-[#E7F5E9] border border-emerald-200 rounded-lg px-2.5 py-2 text-slate-900">
+              {renderMessage(tpl[k], { date: tomorrow, time: k === "INSTALL" ? "" : "10:00", customer_name: "คุณตัวอย่าง" }) || "—"}
+            </div>
+            <div className="flex gap-3 mt-1.5 text-sm">
+              <button className="text-slate-600 hover:underline" onClick={() => setTpl({ ...tpl, [k]: DEFAULT_TEMPLATES[k] })}>คืนข้อความตั้งต้น</button>
+              <button className="text-[#1F4E78] font-semibold hover:underline disabled:opacity-50" disabled={!!busy || dirty || !hasTester} onClick={() => sample(k)}
+                title={dirty ? "บันทึกข้อความก่อน" : !hasTester ? "เลือกไลน์ผู้ทดสอบก่อน" : ""}>ส่งตัวอย่างเข้าไลน์ผู้ทดสอบ</button>
+            </div>
+          </div>
+        ))}
+      </div>
+      <label className="flex items-start gap-2 text-sm mt-4">
+        <input type="checkbox" className="w-4 h-4 mt-0.5" checked={pending} onChange={(e) => setPending(e.target.checked)} />
+        <span>เตือนคิวประเมินที่สถานะยังเป็น “รอ” ด้วย <span className="text-slate-600">(ปกติส่งเฉพาะคิวที่ “ยืนยัน” แล้ว · คิวสถานะ “เสนอ” ไม่ส่งเสมอ)</span></span>
+      </label>
+      <button className={`${btnBase} ${btnPrimary} mt-3`} disabled={!!busy || !dirty || NOTIFY_KINDS.some((k) => !tpl[k].trim())} onClick={save}>บันทึกข้อความ</button>
+    </section>
+  );
+}
+
+function ContactPicker({ target, tester, onClose, onPicked }: { target: PickTarget; tester: string; onClose: () => void; onPicked: (c: Contact) => void }) {
+  const [q, setQ] = useState("");
+  const [term, setTerm] = useState("");
+  useEffect(() => { const t = setTimeout(() => setTerm(q.trim()), 300); return () => clearTimeout(t); }, [q]);
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [onClose]);
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["line-contacts", term],
+    queryFn: () => api.get<{ contacts: Contact[] }>(`/line/contacts${term ? `?q=${encodeURIComponent(term)}` : ""}`).then((r) => r.data.contacts),
+  });
+  const linkedIds = target.mode === "link" ? new Set(target.appt.recipients.map((r) => r.line_user_id)) : new Set([tester]);
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-start sm:items-center justify-center p-3" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-md max-h-[85dvh] flex flex-col text-slate-900">
+        <div className="p-4 border-b border-slate-200 flex items-start justify-between gap-3">
+          <div>
+            <div className="font-semibold">{target.mode === "tester" ? "เลือกไลน์ผู้ทดสอบ" : `ผูกไลน์ให้ ${target.appt.customer_name || "ลูกค้า"}`}</div>
+            <div className="text-sm text-slate-600">
+              {target.mode === "tester" ? "เลือกไลน์ของคุณเอง (ต้องทักไลน์ร้านมาก่อน 1 ข้อความ)" :
+               <>เลือกไลน์ของลูกค้าคนนี้จากคนที่ทักเข้ามา{target.appt.line_hint ? <> · ชื่อไลน์ที่จดไว้: <b>{target.appt.line_hint}</b></> : ""}</>}
+            </div>
+          </div>
+          <button onClick={onClose} aria-label="ปิด"><X className="w-5 h-5" /></button>
+        </div>
+        <div className="p-3 border-b border-slate-100 relative">
+          <Search className="w-4 h-4 absolute left-5 top-1/2 -translate-y-1/2 text-slate-500" />
+          <input autoFocus className={`${fieldCls} pl-8`} placeholder="ค้นชื่อไลน์" value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>
+        <div className="overflow-y-auto flex-1">
+          {isLoading && <div className="p-4 text-sm text-slate-600">กำลังโหลด…</div>}
+          {error && <div className="p-4 text-sm text-rose-700">{errMsg(error)}</div>}
+          {data && !data.length && <div className="p-4 text-sm text-slate-600">{term ? "ไม่พบชื่อนี้ — ลูกค้าต้องทักไลน์ร้านเข้ามาหลังต่อระบบก่อน จึงจะขึ้นในรายชื่อ" : "ยังไม่มีใครทักเข้ามา"}</div>}
+          {data?.map((c) => {
+            const already = linkedIds.has(c.line_user_id);
+            return (
+              <button key={c.line_user_id} disabled={already || !c.following} onClick={() => onPicked(c)}
+                className="w-full flex items-center gap-3 px-4 py-2.5 text-left border-b border-slate-100 hover:bg-slate-50 disabled:opacity-50 disabled:hover:bg-white">
+                <Avatar url={c.picture_url} name={c.display_name} />
+                <span className="flex-1 min-w-0">
+                  <span className="block font-medium truncate">{c.display_name || "ไม่มีชื่อ"}</span>
+                  <span className="block text-xs text-slate-600">ทักล่าสุด {ago(c.last_seen_at)}{!c.following ? " · บล็อกร้านอยู่" : ""}</span>
+                </span>
+                {already && <span className="text-xs text-emerald-800 font-semibold">{target.mode === "tester" ? "ผู้ทดสอบตอนนี้" : "ผูกแล้ว"}</span>}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
