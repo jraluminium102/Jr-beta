@@ -337,6 +337,9 @@ function ApptRow({ a, data, busy, act, onLink }: { a: ApptView; data: Data; busy
   );
 }
 
+// ช่องค่าลับ: ไม่ใช้ type="password" (เบราว์เซอร์จะมองเป็นฟอร์มล็อกอิน แล้วเติมอีเมล/รหัสผ่านของเว็บลงมาเอง) — บังตัวอักษรด้วย CSS แทน
+const maskStyle = { WebkitTextSecurity: "disc" } as React.CSSProperties;
+
 function SetupCard({ data, busy, act, onPickTester, defaultOpen }: { data: Data; busy: string; act: Act; onPickTester: () => void; defaultOpen: boolean }) {
   const [open, setOpen] = useState(defaultOpen);
   const [channelId, setChannelId] = useState("");
@@ -371,9 +374,9 @@ function SetupCard({ data, busy, act, onPickTester, defaultOpen }: { data: Data;
               </div>
               {!conn.fromEnv && (
                 <div className="grid sm:grid-cols-2 gap-2 mt-2">
-                  <input className={fieldCls} type="text" inputMode="numeric" autoComplete="off" placeholder="แชนแนล ID (ตัวเลข)" value={channelId} onChange={(e) => setChannelId(e.target.value)} />
-                  <input className={fieldCls} type="password" autoComplete="off" placeholder="ความลับแชนแนล (Channel secret)" value={secret} onChange={(e) => setSecret(e.target.value)} />
-                  <input className={fieldCls} type="password" autoComplete="off" placeholder="Channel access token (ไม่มีก็เว้นว่าง)" value={token} onChange={(e) => setToken(e.target.value)} />
+                  <input className={fieldCls} type="text" inputMode="numeric" autoComplete="off" name="line-ch-no" data-lpignore="true" data-1p-ignore="true" placeholder="แชนแนล ID (ตัวเลข)" value={channelId} onChange={(e) => setChannelId(e.target.value)} />
+                  <input className={fieldCls} type="text" style={maskStyle} spellCheck={false} autoComplete="off" name="line-ch-key" data-lpignore="true" data-1p-ignore="true" placeholder="ความลับแชนแนล (Channel secret)" value={secret} onChange={(e) => setSecret(e.target.value)} />
+                  <input className={fieldCls} type="text" style={maskStyle} spellCheck={false} autoComplete="off" name="line-ch-tk" data-lpignore="true" data-1p-ignore="true" placeholder="Channel access token (ไม่มีก็เว้นว่าง)" value={token} onChange={(e) => setToken(e.target.value)} />
                   <button className={`${btnBase} ${btnPrimary} sm:w-max`} disabled={!!busy || (!channelId.trim() && !secret.trim() && !token.trim())} onClick={saveCreds}>บันทึกค่าเชื่อมต่อ</button>
                 </div>
               )}
