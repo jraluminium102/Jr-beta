@@ -979,9 +979,11 @@ export function QueueModal({
     const norm = (a: string | null | undefined) => String(a ?? "").replace(/\s+/g, " ").replace(/\s*\d{5}\s*$/, "").trim();
     const groups: { key: string; area: string; jobs: JobSearchResult[] }[] = [];
     for (const j of custJobs) {
-      const key = norm(j.customer_area) || `#${j.id}`;
+      // ที่อยู่หน้างานจริง (จากคิวประเมินของงาน) มาก่อน — ตรงกับที่ฟอร์มเติมให้ตอนกดเลือก
+      const siteAddr = (j.site_address ?? "").trim() || (j.customer_area ?? "").trim();
+      const key = norm(siteAddr) || `#${j.id}`;
       const g = groups.find((x) => x.key === key);
-      if (g) g.jobs.push(j); else groups.push({ key, area: j.customer_area?.trim() || "(ไม่มีที่อยู่)", jobs: [j] });
+      if (g) g.jobs.push(j); else groups.push({ key, area: siteAddr || "(ไม่มีที่อยู่)", jobs: [j] });
     }
     return groups;
   }, [custJobs]);
@@ -1753,7 +1755,7 @@ export function QueueModal({
                           )}
                           <div className="flex-1 min-w-0">
                             <div className="font-semibold text-brand-dark text-sm">
-                              ไซต์อ้างอิง: {selectedJob.job_code ?? "—"} · {selectedJob.customer_area ?? selectedJob.customer_name}
+                              ไซต์อ้างอิง: {selectedJob.job_code ?? "—"} · {selectedJob.site_address || selectedJob.customer_area || selectedJob.customer_name}
                             </div>
                             <div className="text-xs text-ink-3 mt-0.5">
                               {selectedJob.customer_name}
@@ -1855,7 +1857,7 @@ export function QueueModal({
                                   <div className="text-xs text-ink-3 mt-0.5">
                                     แบบ: {DESIGN_STATE_LABEL[j.design_state] ?? j.design_state}
                                     {j.customer_tel && ` · ${j.customer_tel}`}
-                                    {j.customer_area && ` · ${j.customer_area}`}
+                                    {(j.site_address || j.customer_area) && ` · ${j.site_address || j.customer_area}`}
                                   </div>
                                 </button>
                               ))}

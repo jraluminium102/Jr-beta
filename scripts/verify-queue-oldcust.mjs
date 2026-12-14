@@ -175,6 +175,13 @@ const CUST_B = { customer_name: "คุณบี", tel: null, address: null, lin
   eq("jobs ไม่ใช่ array ไม่พัง", findSiteJob({ address: "x" }, null), null);
   eq("entry null ไม่พัง", findSiteJob(null, jobs), null);
   eq("normSiteAddr", normSiteAddr("  ก  ข   10110 "), "ก ข");
+  // ที่อยู่หน้างานจริง (site_address) มาก่อนที่อยู่บนตัวงาน — งาน j1 หน้างานจริงคือ "A331…", งาน j2 บนตัวงานเขียน "A331…" แต่หน้างานจริงคือที่อื่น
+  const real = [
+    { id: "j2", customer_area: "A331 Artra", site_address: "เลขที่ 999/88 บางนา" },
+    { id: "j1", customer_area: "กรุงเทพ-กลาง", site_address: "A331 Artra" },
+  ];
+  eq("site_address มาก่อน customer_area", findSiteJob({ address: "A331 Artra" }, real)?.id, "j1");
+  eq("site_address ตรง", findSiteJob({ address: "เลขที่ 999/88 บางนา 10260" }, real)?.id, "j2");
 }
 
 // ───────────── 10) สุ่มลำดับการกด: ของที่ผู้ใช้กรอกเองล่าสุดต้องกู้คืนได้เสมอ ─────────────

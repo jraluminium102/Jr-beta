@@ -90,5 +90,8 @@ export function findSiteJob(entry, jobs) {
   }
   const addr = normSiteAddr(entry?.address);
   if (!addr) return null;
-  return list.find((j) => j && normSiteAddr(j.customer_area) === addr) ?? null;
+  // ที่อยู่หน้างานจริงของงาน (site_address จากคิวประเมิน) ก่อน แล้วค่อยที่อยู่บนตัวงาน
+  return list.find((j) => j && normSiteAddr(j.site_address) === addr)
+    ?? list.find((j) => j && normSiteAddr(j.customer_area) === addr)
+    ?? null;
 }

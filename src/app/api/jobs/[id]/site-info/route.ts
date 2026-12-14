@@ -61,7 +61,7 @@ export const GET = withRoute(async (_req: Request, { params }: { params: { id: s
     j.queue_entry_id
       ? sb.from("queue_entries").select(QF).eq("id", j.queue_entry_id).maybeSingle()
       : Promise.resolve({ data: null }),
-    sb.from("queue_entries").select(QF).eq("job_id", params.id).order("created_at", { ascending: false }).limit(1),
+    sb.from("queue_entries").select(QF).eq("job_id", params.id).order("created_at", { ascending: false }).limit(10),
     j.customer_id
       ? sb.from("jobs").select("id", { count: "exact", head: true }).eq("customer_id", j.customer_id)
       : Promise.resolve({ count: 1 }),
@@ -75,7 +75,7 @@ export const GET = withRoute(async (_req: Request, { params }: { params: { id: s
     custLineId = c.line_id;
     custPhone = c.phone;
   }
-  const linked: Q | null = ((linkRes?.data ?? null) as Q | null) ?? (((backRes?.data ?? []) as Q[])[0] ?? null);
+  const linked: Q | null = ((linkRes?.data ?? null) as Q | null) ?? (((backRes?.data ?? []) as Q[]).find((q) => !isPhotoQueue(q)) ?? null);   // คิวถ่ายผลงานไม่ใช่คิวที่สร้างงาน
   const custJobCount = Number((cntRes as { count?: number | null })?.count ?? 1);
 
   // คิวที่จับด้วยเบอร์ของลูกค้า (กันงาน import ไม่ลิงก์คิว)
