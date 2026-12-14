@@ -7,6 +7,7 @@ import { fetchAllPaged } from "@/lib/supabase/fetch-all";
 import { LEDGER_ADJUST_KEY, MANUAL_PREFIX, parseLedgerAdjust, type LedgerManual } from "@/lib/stats-ledger";
 import { buildKpiIndex, KPI_BILL_AUDIT_ACTIONS, type KpiAudit, type KpiQuoteRev, type KpiDepositEntry } from "@/lib/stats-kpi";
 import { isPhotoQueue } from "@/lib/photo-queue";
+import { primaryPhoneDigits } from "@/lib/phone";
 import { LEAD_SOURCES, LEAD_SOURCE_LABEL, leadSourceKey, leadSourceFromCode, normLeadCode, hasLeadInfo, type LeadSource } from "@/lib/queue";
 
 export const dynamic = "force-dynamic";
@@ -369,7 +370,8 @@ export const GET = withRoute(async (req: Request) => {
   //              ไม่มีคิวประเมิน (ช่างวัดจริง) = ADDON (งานเพิ่ม) · มีคิว = OLD
   //        4) ที่เหลือ NEW
   const normName = (n: unknown) => String(n ?? "").replace(/\(.*?\)|—.*$/g, "").replace(/คุ+ณ|^K\.|^k\./g, "").replace(/[\s\u200b\u00a0]+/g, "").toLowerCase();
-  const normTel = (t: unknown) => { const d = String(t ?? "").replace(/\D/g, ""); return d.length >= 9 ? d.slice(-9) : ""; };
+  //   (14 ธ.ค.69) ช่องเบอร์ใส่ได้หลายเบอร์ → ใช้เบอร์แรก (เบอร์หลัก) · เบอร์เดียวผลเท่าเดิม
+  const normTel = (t: unknown) => { const d = primaryPhoneDigits(String(t ?? "")); return d.length >= 9 ? d.slice(-9) : ""; };
   const GENERIC_NAME = new Set(["ลูกค้า", "ทดสอบ", "test", ""]);
   // ดัชนี: key → รายการ (วันอ้างอิง = วันมัดจำ ถ้าไม่มีใช้วันประเมิน) ของงานที่ไม่ยกเลิก
   const custIdx = new Map<string, { id: string; date: string }[]>();

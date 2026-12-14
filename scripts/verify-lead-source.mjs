@@ -19,7 +19,8 @@ const transpile = (src) =>
   ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
 
 fs.writeFileSync(path.join(tmp, "queue.mjs"), transpile(read("src/lib/queue.ts")));
-fs.writeFileSync(path.join(tmp, "queue-paste.mjs"), transpile(read("src/lib/queue-paste.ts")).replace(/"\.\/queue"/, '"./queue.mjs"'));
+fs.writeFileSync(path.join(tmp, "phone.mjs"), transpile(read("src/lib/phone.ts")));
+fs.writeFileSync(path.join(tmp, "queue-paste.mjs"), transpile(read("src/lib/queue-paste.ts")).replace(/"\.\/queue"/, '"./queue.mjs"').replace(/"\.\/phone"/, '"./phone.mjs"'));
 const Q = await import(pathToFileURL(path.join(tmp, "queue.mjs")).href);
 const P = await import(pathToFileURL(path.join(tmp, "queue-paste.mjs")).href);
 

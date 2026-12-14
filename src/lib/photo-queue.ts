@@ -13,7 +13,7 @@
  */
 
 import { parseContactBlob } from "./queue-paste";
-import { formatThaiPhone, normalizePhone } from "./phone";
+import { formatThaiPhone, primaryPhoneDigits } from "./phone";
 
 export const PHOTO_JOB_TYPE = "ถ่ายผลงาน";
 export const PHOTO_CREW_MAX = 3;
@@ -157,7 +157,9 @@ export function photoPaste(text: string): PhotoPaste {
   if (p.tel) { fields.tel = formatThaiPhone(p.tel) || p.tel; got.push("เบอร์"); }
   if (p.address) { fields.address = p.address; got.push("ที่อยู่"); }
   if (p.location_url) { fields.location_url = p.location_url; got.push("ลิงก์แผนที่"); }
-  if (normalizePhone(p.tel).length >= 9) searchKeys.push({ q: formatThaiPhone(p.tel), by: "tel" });
+  //   หลายเบอร์ → ค้นด้วยเบอร์แรก (เบอร์หลัก) · ค้นทั้งก้อน "081-…, 082-…" ไม่มีทางเจอ
+  const telKey = primaryPhoneDigits(p.tel);
+  if (telKey.length >= 9) searchKeys.push({ q: formatThaiPhone(telKey), by: "tel" });
   const core = String(p.customer_name ?? "").replace(NAME_PREFIX_RE, "").trim().split(/\s+/)[0] ?? "";
   if (core.length >= 3) searchKeys.push({ q: core, by: "name" });
   return { fields, got, searchKeys };

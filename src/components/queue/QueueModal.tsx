@@ -2113,17 +2113,18 @@ export function QueueModal({
             )}
           </Field>
 
-          {/* เบอร์โทร — onBlur format ใส่ขีด (ฟีเจอร์ C) */}
-          <Field label="เบอร์โทร">
+          {/* เบอร์โทร — onBlur format ใส่ขีด (ฟีเจอร์ C) · หลายเบอร์ได้ (14 ธ.ค.69): คั่น , หรือ / · ชื่อเจ้าของเบอร์ในวงเล็บ */}
+          <Field label="เบอร์โทร (ใส่ได้หลายเบอร์)">
             <input
               value={f.tel}
               onChange={(e) => set("tel", e.target.value)}
               onBlur={(e) => {
                 set("tel", formatThaiPhone(e.target.value));
               }}
-              placeholder="085-691-9545"
+              placeholder="085-691-9545, 081-234-5678 (ชื่อเจ้าของเบอร์)"
               className={inp}
               inputMode="tel"
+              title="หลายเบอร์: คั่นด้วย , หรือ / · ใส่ชื่อเจ้าของเบอร์ในวงเล็บหลังเบอร์ได้ · เบอร์แรก = เบอร์หลัก"
               // readonly ถ้าเคลียร์แบบ + เลือกงานแล้ว หรือ ลูกค้าเก่าหน้างานเดิม + เลือกงานแล้ว
               readOnly={
                 (jobCat === "เคลียร์แบบ" && !!selectedJob) ||

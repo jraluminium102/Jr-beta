@@ -13,6 +13,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { cn, baht, thDate } from "@/lib/format";
 import { PHASE_META, type PhaseKey } from "@/lib/followup";
+import { primaryPhoneDigits } from "@/lib/phone";
 import { Spinner, StatCard, EmptyState } from "@/components/ui/primitives";
 import { Search, Clock, TriangleAlert, ChevronRight, Phone } from "@/components/ui/icons";
 import { JobDrawer } from "@/components/jobs/JobDrawer";
@@ -297,7 +298,7 @@ function JobCell({ row }: { row: ClosureRow }) {
     <div className="flex items-center gap-2">
       {row.customer_tel && (
         <a
-          href={`tel:${row.customer_tel}`}
+          href={`tel:${primaryPhoneDigits(row.customer_tel) || row.customer_tel}`}
           aria-label={`โทร ${row.customer_tel}`}
           className="focusable inline-flex items-center justify-center w-9 h-9 rounded-xl bg-sky-400/15 text-sky-200 hover:bg-sky-400/30 shrink-0 min-h-[44px] min-w-[36px]"
           onClick={(e) => e.stopPropagation()}
@@ -384,7 +385,7 @@ function AwaitTable({ rows, canWrite, onRefetch, onHold }: { rows: ClosureRow[];
             </div>
             <div className="flex items-center gap-2 flex-wrap">
               {row.customer_tel && (
-                <a href={`tel:${row.customer_tel}`}
+                <a href={`tel:${primaryPhoneDigits(row.customer_tel) || row.customer_tel}`}
                   className="focusable pressable inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-400/15 text-sky-200 border border-sky-300/20 text-[12px] min-h-[40px]">
                   <Phone size={14} /> {row.customer_tel}
                 </a>
@@ -547,7 +548,7 @@ function SentTable({ rows, canWrite, onRefetch, onHold }: { rows: ClosureRow[]; 
               </div>
               <div className="flex items-center gap-2 flex-wrap">
                 {row.customer_tel && (
-                  <a href={`tel:${row.customer_tel}`}
+                  <a href={`tel:${primaryPhoneDigits(row.customer_tel) || row.customer_tel}`}
                     className="focusable pressable inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-400/15 text-sky-200 border border-sky-300/20 text-[12px] min-h-[40px]">
                     <Phone size={14} /> {row.customer_tel}
                   </a>
@@ -649,7 +650,7 @@ function RevisingTable({ rows, canWrite, onRefetch, onHold }: { rows: ClosureRow
             </div>
             <div className="flex items-center gap-2 flex-wrap">
               {row.customer_tel && (
-                <a href={`tel:${row.customer_tel}`}
+                <a href={`tel:${primaryPhoneDigits(row.customer_tel) || row.customer_tel}`}
                   className="focusable pressable inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-400/15 text-sky-200 border border-sky-300/20 text-[12px] min-h-[40px]">
                   <Phone size={14} /> {row.customer_tel}
                 </a>
