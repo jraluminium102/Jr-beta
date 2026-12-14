@@ -19,6 +19,7 @@ import {
   type QueueEntry, type QueueSales, type JobSize, type QueueStatus, type QueueTeam,
 } from "@/lib/queue";
 import { parseContactBlob } from "@/lib/queue-paste";
+import { sysFill as sysFillRaw, backToOwn as backToOwnRaw, markAuto as markAutoRaw, findSiteJob, MEM_FIELDS as MEM_FIELDS_RAW } from "@/lib/queue-form-memory.mjs";
 import { isPhotoQueue, queueOfSales, queueHalf } from "@/lib/photo-queue";
 import type { JobSearchResult } from "@/app/api/jobs/search/route";
 
@@ -114,6 +115,20 @@ type CustMode = "new" | "old" | "old_ext";
 const CUST_MODE_LABEL: Record<CustMode, string> = { new: "ลูกค้าใหม่", old: "ลูกค้าเก่า (มีในระบบ)", old_ext: "ลูกค้าเก่า (ไม่มีในระบบ)" };
 type OldCustomerMode = "" | "existing_site" | "new_site";
 
+// ---- จำค่าที่ผู้ใช้กรอกเอง แยกจากค่าที่ระบบเติมจากลูกค้าเดิม/ไซต์เดิม (เจ้าของ 14 ธ.ค.69 "กดแล้วเด้ง ต้องเลือกใหม่แต่แรก") ----
+type MemField = "customer_name" | "tel" | "address" | "location_url" | "line_contact" | "contact_channel";
+type FormMem = { own: Record<string, string>; auto: Record<string, string> };
+const MEM_FIELDS = MEM_FIELDS_RAW as MemField[];
+type MemPatch = Partial<Record<MemField, string | null | undefined>>;
+const sysFill = sysFillRaw as (s: FormState, patch: MemPatch) => FormState;
+const backToOwn = backToOwnRaw as (s: FormState, fields?: MemField[]) => FormState;
+const markAuto = markAutoRaw as (s: FormState, fields?: MemField[], from?: Partial<Record<MemField, string>>) => FormState;
+type SiteInfoLite = {
+  customer_name: string; tel: string | null; address: string | null;
+  location_url: string | null; lat: number | null; lng: number | null;
+  line_contact: string | null; contact_channel: string;
+};
+
 type FormState = {
   status: QueueStatus;
   queue_date: string;
@@ -142,6 +157,7 @@ type FormState = {
   target_customer_id: number | null; // (0045) ลูกค้าเก่าหน้างานใหม่
   custMode: CustMode;                // (0045) ลูกค้าใหม่ / ลูกค้าเก่า
   oldCustomerMode: OldCustomerMode;  // (0045) หน้างานเดิม / หน้างานใหม่
+  mem: FormMem;                      // ค่าที่ผู้ใช้กรอกเอง vs ค่าที่ระบบเติม (ไม่ส่งไปเซิร์ฟเวอร์) — ดู queue-form-memory.mjs
   // (0070) ออกเอกสารในนาม
   bill_choice: "SITE" | "OTHER_ADDR" | "COMPANY";
   bill_kind: "INDIVIDUAL" | "COMPANY";
@@ -207,6 +223,7 @@ function initForm(e?: QueueEntry | null): FormState {
     clear_revise: true,
     target_customer_id: e?.target_customer_id ?? null, // (BUG-1) restore จาก entry จริง
     custMode: initCustMode,
+    mem: { own: {}, auto: {} },
     oldCustomerMode: initOldCustomerMode,
     // (0070) ออกเอกสารในนาม
     bill_choice: (eb?.bill_choice as FormState["bill_choice"]) ?? "SITE",
@@ -247,6 +264,9 @@ export function QueueModal({
   const [err, setErr] = useState("");
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) =>
     setF((s) => ({ ...s, [k]: v }));
+  // ค่าฟอร์มล่าสุด — ใช้ในงานที่รอโหลด (หลัง await ตัวแปร f ที่จับไว้เป็นของเก่า)
+  const fRef = useRef(f);
+  fRef.current = f;
 
   // ---- วางข้อความแล้วเติมข้อมูลอัตโนมัติ ----
   const [pasteText, setPasteText] = useState("");
@@ -341,16 +361,25 @@ export function QueueModal({
   }
 
   // แกะลิงก์แผนที่ผ่าน server (รองรับ maps.app.goo.gl) เมื่อ parse ตรงๆ ไม่ได้
-  async function resolveLink() {
-    const raw = f.location_url.trim();
+  const resolveReqRef = useRef(0);
+  async function resolveUrl(rawIn: string) {
+    const req = ++resolveReqRef.current;
+    const raw = String(rawIn ?? "").trim();
     if (!raw || parseLatLng(raw)) { setResolved(null); return; }
     if (!/^https?:\/\//i.test(raw)) { setResolved(null); return; }
     setResolving(true);
     try {
       const r = await api.post<{ lat: number; lng: number }>("/queue/resolve-location", { url: raw });
-      setResolved(r.data ?? null);
-    } catch { setResolved(null); }
-    finally { setResolving(false); }
+      if (req === resolveReqRef.current) setResolved(r.data ?? null);
+    } catch { if (req === resolveReqRef.current) setResolved(null); }
+    finally { if (req === resolveReqRef.current) setResolving(false); }
+  }
+  function resolveLink() { void resolveUrl(f.location_url); }
+  // ระบบเปลี่ยนลิงก์โลเคชั่นให้ (ไซต์เดิม ↔ ที่ผู้ใช้กรอกเอง) → หมุด/พิกัดของที่เก่าใช้ไม่ได้แล้ว
+  function locationMoved(nextUrl: string, known?: { lat: number; lng: number } | null) {
+    setManualCoords(null); setCoordText(""); setGeoLabel(null);
+    if (known) { resolveReqRef.current++; setResolving(false); setResolved(known); }
+    else void resolveUrl(nextUrl);
   }
 
   // ---- slot-conflict check ----
@@ -610,80 +639,169 @@ export function QueueModal({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [custSearch, f.custMode, jobCat]);
 
+  // ---- ลูกค้าเก่า: กันผลโหลดเก่ามาทับ + จำสิ่งที่เลือก (เจ้าของ 14 ธ.ค.69 "กดแล้วเด้ง ต้องเลือกใหม่แต่แรก") ----
+  //   siteReqRef  = เลขรอบการโหลดไซต์ — เปลี่ยนลูกค้า/โหมดระหว่างรอ → ผลรอบเก่าถูกทิ้ง (เดิมข้อมูลของคนก่อนมาทับ)
+  //   siteTouched = ผู้ใช้แตะส่วนลูกค้า/หน้างานแล้วหรือยัง — เปิดคิวเดิมแล้วไม่แตะ = คงค่าที่บันทึกไว้ทุกตัว
+  //   oldStash    = สิ่งที่เลือกไว้ตอนอยู่ "ลูกค้าเก่า" — กดไปปุ่มอื่นแล้วกดกลับ ได้ของเดิมคืนครบ
+  const siteReqRef = useRef(0);
+  const [siteTouched, setSiteTouched] = useState(false);
+  const [restoringCust, setRestoringCust] = useState(false);
+  const [siteLoadErr, setSiteLoadErr] = useState(false);
+  const lastSiteRef = useRef<{ custId: number; job: JobSearchResult } | null>(null);
+  type OldStash = {
+    cust: CustomerSearchResult | null; job: JobSearchResult | null; jobs: JobSearchResult[]; noJobs: boolean;
+    mode: OldCustomerMode; tcid: number | null; tjid: string | null;
+    fields: Record<MemField, string>; autoKeys: MemField[];
+    pending: boolean;   // ตอนจำไว้ ไซต์ยังโหลดไม่เสร็จ/โหลดพลาด → คืนกลับมาต้องโหลดต่อ
+  };
+  const oldStashRef = useRef<OldStash | null>(null);
+  const catStashRef = useRef<{ custMode: CustMode; old: OldStash | null } | null>(null);
+  function touchSite() { siteReqRef.current++; setSiteInfoBusy(false); setSiteLoadErr(false); setSiteTouched(true); }
+  function resetPickers() {
+    setSelectedCust(null); setSelectedJob(null); setCustJobs([]); setNoJobsForCust(false); setChangingSite(false);
+    setCustSearch(""); setCustSearchResults([]); setJobSearch(""); setJobSearchResults([]);
+    lastAutoJobRef.current = null;
+  }
+  function makeOldStash(): OldStash | null {
+    if (!selectedCust && f.target_customer_id == null && f.target_job_id == null) return null;
+    const fields = {} as Record<MemField, string>;
+    for (const k of MEM_FIELDS) fields[k] = f[k];
+    return {
+      cust: selectedCust, job: selectedJob ?? (changingSite ? lastAutoJobRef.current : null), jobs: custJobs, noJobs: noJobsForCust,
+      mode: f.oldCustomerMode, tcid: f.target_customer_id, tjid: f.target_job_id,
+      fields, autoKeys: Object.keys(f.mem.auto) as MemField[],
+      pending: siteInfoBusy || siteLoadErr,
+    };
+  }
+  // คืนสิ่งที่เคยเลือกไว้ใน "ลูกค้าเก่า" (refill = เติมค่าที่ระบบเคยเติมกลับเข้าช่องด้วย)
+  function restoreOldStash(st: OldStash, refill: boolean, extra?: Partial<FormState>) {
+    const fill: MemPatch = {};
+    if (refill) for (const k of st.autoKeys) fill[k] = st.fields[k];
+    const next = sysFill(f, fill);
+    setF((s) => ({ ...sysFill(s, fill), ...extra, custMode: "old", oldCustomerMode: st.mode, target_customer_id: st.tcid, target_job_id: st.tjid }));
+    if (next.location_url !== f.location_url) locationMoved(next.location_url);
+    setSelectedCust(st.cust); setSelectedJob(st.job); setCustJobs(st.jobs); setNoJobsForCust(st.noJobs); setChangingSite(false);
+    setCustSearch(""); setCustSearchResults([]); setJobSearch(""); setJobSearchResults([]);
+    lastAutoJobRef.current = st.job;
+    if (st.job && st.cust) lastSiteRef.current = { custId: st.cust.id, job: st.job };
+    // หน้างานเดิมที่ตอนจำไว้ยังโหลดไม่เสร็จ → โหลดต่อให้ (ไม่ปล่อยค้างแบบไม่มีไซต์ ไม่มีปุ่ม)
+    if (st.cust && st.mode === "existing_site" && (st.pending || (!st.job && !st.noJobs))) {
+      if (st.job) void selectTargetJob(st.job, { existingSiteCustId: st.cust.id });
+      else void autoLoadLatestJob(st.cust.id);
+    }
+  }
+
+  // ปุ่ม ลูกค้าใหม่ / ลูกค้าเก่า (มีในระบบ) / ลูกค้าเก่า (ไม่มีในระบบ)
+  //   เดิม: กดสลับทีไร ล้างชื่อ+เบอร์+ลูกค้า/หน้างานที่เลือกทิ้งหมด → ตอนนี้ไม่ล้างของที่กรอกเอง และจำที่เลือกไว้
+  function switchCustMode(mode: CustMode) {
+    const from = f.custMode;
+    if (from === mode) return;
+    touchSite();
+    // ใหม่ ↔ เก่า (ไม่มีในระบบ): คนเดียวกัน แค่ติด/ถอดป้าย — ค่าที่กรอกอยู่ครบ
+    if (from !== "old" && mode !== "old") { setF((s) => ({ ...s, custMode: mode })); return; }
+    if (from === "old") {
+      oldStashRef.current = makeOldStash();
+      const next = backToOwn(f);
+      setF((s) => ({ ...backToOwn(s), custMode: mode, oldCustomerMode: "", target_job_id: null, target_customer_id: null }));
+      if (next.location_url !== f.location_url) locationMoved(next.location_url);
+      resetPickers();
+      return;
+    }
+    const st = oldStashRef.current;
+    if (st) { restoreOldStash(st, true); return; }
+    setF((s) => ({ ...s, custMode: "old", oldCustomerMode: "", target_job_id: null, target_customer_id: null }));
+    resetPickers();
+    setCustSearch(f.customer_name.trim());   // พิมพ์ชื่อไว้แล้ว → ค้นทะเบียนให้เลย ไม่ต้องพิมพ์ซ้ำ
+  }
+
+  // เปลี่ยนประเภทงาน — เดิมล้างลูกค้าที่เลือกทิ้ง · ตอนนี้จำไว้ กลับมา "ประเมินหน้างาน" ได้ของเดิมคืน
+  function switchJobCat(cat: JobCat) {
+    if (cat === jobCat) return;
+    touchSite();
+    if (jobCat === "ประเมินหน้างาน") catStashRef.current = { custMode: f.custMode, old: f.custMode === "old" ? makeOldStash() : null };
+    setJobCat(cat);
+    resetPickers();
+    const job_type = cat === "ประเมินหน้างาน" ? ASSESS_JOB_TYPE : cat === "โชว์รูม" ? "โชว์รูม" : cat === "เคลียร์แบบ" ? "เคลียร์แบบ" : "";
+    const cs = cat === "ประเมินหน้างาน" ? catStashRef.current : null;
+    // คืนลูกค้าเก่าที่เลือกไว้ + เติมชื่อ/เบอร์/ที่อยู่ของลูกค้านั้นกลับ (กันชื่อคนอื่นที่พิมพ์ระหว่างนั้นไปติดลูกค้าที่ผูก)
+    if (cs && cs.custMode === "old" && cs.old) { restoreOldStash(cs.old, true, { job_type }); return; }
+    setF((s) => ({ ...s, job_type, custMode: cs?.custMode ?? "new", oldCustomerMode: "", target_job_id: null, target_customer_id: null }));
+  }
+
   async function selectTargetJob(j: JobSearchResult, opts?: { existingSiteCustId?: number }) {
+    // โหมด: เคลียร์แบบ (ผูกงานเดิม target_job_id) vs ประเมินหน้างานเดิม (สร้างงานใหม่ target_customer_id)
+    //   forced = ถูกเรียกจากโฟลว์ "หน้างานเดิม" ตรง ๆ (ตอนเพิ่งสลับประเภทงานกลับมา jobCat ที่จับไว้ยังเป็นค่าเก่า)
+    const forced = opts?.existingSiteCustId != null;
+    const isClearDesign = !forced && jobCat === "เคลียร์แบบ";
+    const existingCustId = opts?.existingSiteCustId ?? (f.oldCustomerMode === "existing_site" ? selectedCust?.id : undefined);
+    const isExistingSite = existingCustId != null && (forced || jobCat === "ประเมินหน้างาน");
+    const req = ++siteReqRef.current;
+    setSiteTouched(true);
+    setSiteLoadErr(false);
     setSelectedJob(j);
     setJobSearch("");
     setJobSearchResults([]);
-
-    // โหมด: เคลียร์แบบ (ผูกงานเดิม target_job_id) vs ประเมินหน้างานเดิม (สร้างงานใหม่ target_customer_id)
-    const isClearDesign = jobCat === "เคลียร์แบบ";
-    const existingCustId = opts?.existingSiteCustId ?? (f.oldCustomerMode === "existing_site" ? selectedCust?.id : undefined);
-    const isExistingSite = jobCat === "ประเมินหน้างาน" && existingCustId != null;
-    if (isExistingSite) setChangingSite(false);
+    if (isExistingSite) {
+      setChangingSite(false);
+      lastAutoJobRef.current = j;
+      lastSiteRef.current = { custId: existingCustId as number, job: j };
+    }
+    // ผูกทันที ไม่รอโหลดข้อมูลไซต์ (เดิมผูกหลังโหลดเสร็จ → เน็ตช้า/กดต่อเร็ว ค่าที่ผูกหาย)
+    setF((s) => ({
+      ...s,
+      target_job_id: isClearDesign ? j.id : null,
+      target_customer_id: isExistingSite ? existingCustId ?? null : null,
+    }));
 
     // ทั้ง 2 โหมด: ดึง site-info ของงานนั้นมา auto-fill ให้ครบ (ที่อยู่/โลเคชั่น/เบอร์/Line)
     setSiteInfoBusy(true);
+    let info: SiteInfoLite | null = null;
     try {
-      const r = await api.get<{
-        customer_name: string; tel: string | null; address: string | null;
-        location_url: string | null; lat: number | null; lng: number | null;
-        line_contact: string | null; contact_channel: string;
-      }>(`/jobs/${j.id}/site-info`);
-      const info = r.data;
-      const target = {
-        target_job_id: isClearDesign ? j.id : null,
-        target_customer_id: isExistingSite ? existingCustId ?? null : null,
-      };
-      if (info) {
-        setF((s) => ({
-          ...s,
-          customer_name: info.customer_name || j.customer_name,
-          tel: info.tel ? formatThaiPhone(info.tel) : s.tel,
-          address: info.address ?? s.address,
-          location_url: info.location_url ?? s.location_url,
-          line_contact: info.line_contact ?? s.line_contact,
-          contact_channel: info.contact_channel || s.contact_channel,
-          ...target,
-        }));
-        if (info.lat != null && info.lng != null) setResolved({ lat: info.lat, lng: info.lng });
-      } else {
-        setF((s) => ({
-          ...s,
-          customer_name: j.customer_name,
-          tel: j.customer_tel ? formatThaiPhone(j.customer_tel) : s.tel,
-          address: j.customer_area ?? s.address,
-          ...target,
-        }));
-      }
-    } catch {
-      setF((s) => ({
-        ...s,
-        customer_name: j.customer_name,
-        tel: j.customer_tel ? formatThaiPhone(j.customer_tel) : s.tel,
-        address: j.customer_area ?? s.address,
-        target_job_id: isClearDesign ? j.id : null,
-        target_customer_id: isExistingSite ? existingCustId ?? null : null,
-      }));
-    } finally {
-      setSiteInfoBusy(false);
-    }
+      // จำกัดเวลา: เน็ตค้างแล้วปุ่มบันทึกต้องไม่ถูกล็อกค้าง — เกินเวลา = ใช้ข้อมูลจากตัวงานเท่าที่มี
+      const r = await Promise.race([
+        api.get<SiteInfoLite>(`/jobs/${j.id}/site-info`),
+        new Promise<never>((_, rej) => setTimeout(() => rej(new Error("timeout")), 12000)),
+      ]);
+      info = r.data ?? null;
+    } catch { info = null; }
+    if (req !== siteReqRef.current) return;   // เปลี่ยนลูกค้า/ไซต์/โหมดไปแล้วระหว่างรอ → ทิ้งผลรอบนี้
+    const got = info;
+    const patch: MemPatch = got ? {
+      customer_name: got.customer_name || j.customer_name,
+      tel: got.tel ? formatThaiPhone(got.tel) : null,
+      address: got.address,
+      location_url: got.location_url,
+      line_contact: got.line_contact,
+      contact_channel: got.contact_channel || null,
+    } : {
+      customer_name: j.customer_name,
+      tel: j.customer_tel ? formatThaiPhone(j.customer_tel) : null,
+      address: j.customer_area,
+    };
+    // หน้างานเดิม: ไซต์นี้ไม่มีที่อยู่/ลิงก์แผนที่ → ต้องไม่ค้างของไซต์ก่อนหน้า (ถอนกลับเป็นของที่ผู้ใช้กรอกเอง)
+    const drop: MemField[] = isExistingSite ? (["address", "location_url"] as MemField[]).filter((k) => patch[k] == null) : [];
+    const apply = (s: FormState) => sysFill(drop.length ? backToOwn(s, drop) : s, patch);
+    const cur = fRef.current;
+    const next = apply(cur);
+    setF(apply);
+    const known = got && got.lat != null && got.lng != null ? { lat: got.lat, lng: got.lng } : null;
+    if (known || next.location_url !== cur.location_url) locationMoved(next.location_url, known);
+    setSiteInfoBusy(false);
   }
 
   function clearTargetJob() {
     // ถ้าอยู่ใน existing_site mode → เปิด search box ให้เลือกไซต์ใหม่ (คงค่า address/location ไว้)
     if (jobCat === "ประเมินหน้างาน" && f.oldCustomerMode === "existing_site") {
+      touchSite();
       // บันทึกงานเดิมไว้ให้ [ยกเลิก] กู้คืน
       if (selectedJob) lastAutoJobRef.current = selectedJob;
       setSelectedJob(null);
       setChangingSite(true);
       setJobSearch("");
       setJobSearchResults([]);
-      setF((s) => ({
-        ...s,
-        target_job_id: null,
-        target_customer_id: null, // จะถูก set ใหม่ตอนเลือกงาน
-      }));
+      // ลูกค้าที่ผูกไว้ (target_customer_id) คงอยู่ — เดิมล้างตรงนี้ กด [ยกเลิก] แล้วบันทึกไม่ผ่านทั้งที่เห็นไซต์อยู่
     } else {
+      touchSite();
       setSelectedJob(null);
       setF((s) => ({ ...s, target_job_id: null, customer_name: "", tel: "" }));
     }
@@ -691,19 +809,17 @@ export function QueueModal({
 
   // ---- (0045) เลือก / ล้างลูกค้าเดิม ----
   function selectCustomer(c: CustomerSearchResult) {
+    touchSite();
     setSelectedCust(c);
     setCustSearch("");
     setCustSearchResults([]);
-    // auto-fill ชื่อ+เบอร์+ที่อยู่+line จากลูกค้า (เติมเบื้องต้นก่อน fetch ไซต์)
+    // เติมชื่อ+เบอร์+ที่อยู่+line จากลูกค้า (ของที่ผู้ใช้กรอกไว้ถูกจำไว้ — เลือก "หน้างานใหม่"/เปลี่ยนลูกค้า แล้วได้คืน)
+    const fill: MemPatch = { customer_name: c.name, tel: c.phone ? formatThaiPhone(c.phone) : null, address: c.address, line_contact: c.line_id };
     setF((s) => ({
-      ...s,
-      customer_name: c.name,
-      tel: c.phone ? formatThaiPhone(c.phone) : s.tel,
-      address: c.address ?? s.address,
-      line_contact: c.line_id ?? s.line_contact,
-      target_customer_id: null,    // reset จนกว่าจะเลือก mode หน้างาน
+      ...sysFill(s, fill),
+      target_customer_id: null,    // ยังไม่ผูกจนกว่าจะเลือก หน้างานเดิม/หน้างานใหม่
       target_job_id: null,
-      oldCustomerMode: "",         // reset mode เผื่อเปลี่ยนลูกค้า
+      oldCustomerMode: "",
     }));
     // reset job picker + flags ถ้าเปลี่ยนลูกค้า
     setSelectedJob(null);
@@ -712,10 +828,13 @@ export function QueueModal({
     setNoJobsForCust(false);
     setChangingSite(false);
     lastAutoJobRef.current = null;
+    lastSiteRef.current = null;
+    oldStashRef.current = null;
     setCustJobs([]);
   }
 
   function clearCustomer() {
+    touchSite();
     setSelectedCust(null);
     setSelectedJob(null);
     setJobSearch("");
@@ -723,96 +842,137 @@ export function QueueModal({
     setNoJobsForCust(false);
     setChangingSite(false);
     lastAutoJobRef.current = null;
+    lastSiteRef.current = null;
+    oldStashRef.current = null;
     setCustJobs([]);
-    setF((s) => ({
-      ...s,
-      customer_name: "",
-      tel: "",
-      address: "",
-      line_contact: "",
-      target_customer_id: null,
-      target_job_id: null,
-      oldCustomerMode: "",
-    }));
+    // ถอนเฉพาะค่าที่ระบบเติมจากลูกค้า/ไซต์คนนี้ — ของที่ผู้ใช้กรอกเองกลับมา (เดิมล้างทุกช่อง)
+    const next = backToOwn(f);
+    setF((s) => ({ ...backToOwn(s), target_customer_id: null, target_job_id: null, oldCustomerMode: "" }));
+    if (next.location_url !== f.location_url) locationMoved(next.location_url);
   }
 
   function selectOldCustomerMode(mode: OldCustomerMode) {
-    if (!selectedCust) return;
-    setF((s) => ({
-      ...s,
-      oldCustomerMode: mode,
-      // หน้างานใหม่ → set target_customer_id ทันที, เคลียร์ target_job_id
-      // หน้างานเดิม → target_customer_id จะถูก set ตอนเลือกงาน (selectTargetJob), ต้องเป็น null ก่อน
-      target_customer_id: mode === "new_site" ? selectedCust.id : null,
-      target_job_id: null, // ทั้ง 2 mode เคลียร์ target_job_id (เคลียร์แบบเท่านั้นที่ใช้ target_job_id)
-      // หน้างานใหม่ = ไซต์ใหม่ → ล้างที่อยู่/โลเคชั่นของไซต์เก่า (เก็บชื่อ/เบอร์/Line ของลูกค้าไว้)
-      ...(mode === "new_site" ? { address: "", location_url: "" } : {}),
-    }));
+    if (!selectedCust || !mode) return;
+    // กดปุ่มที่เลือกอยู่แล้วซ้ำ = ไม่ทำอะไร (เดิมโหลด "ไซต์ล่าสุด" มาทับไซต์ที่เพิ่งเลือก)
+    if (f.oldCustomerMode === mode) {
+      // ยกเว้น: หน้างานเดิมที่ยังไม่มีไซต์ขึ้น (โหลดพลาด/ค้าง) → กดซ้ำ = ลองโหลดใหม่
+      if (mode === "existing_site" && !selectedJob && !noJobsForCust && !siteInfoBusy && !changingSite) void autoLoadLatestJob(selectedCust.id);
+      return;
+    }
+    touchSite();
+    const cid = selectedCust.id;
+    setJobSearch("");
+    setJobSearchResults([]);
+    setChangingSite(false);
     if (mode === "new_site") {
-      setResolved(null);
+      // หน้างานใหม่ = ไซต์ใหม่ → ถอนที่อยู่/โลเคชั่นของไซต์เก่า กลับเป็นที่ผู้ใช้กรอก/วางไว้เอง (ไม่มี = ว่าง) · ชื่อ/เบอร์/Line คงไว้
+      const next = backToOwn(f, ["address", "location_url"]);
+      setF((s) => ({ ...backToOwn(s, ["address", "location_url"]), oldCustomerMode: mode, target_customer_id: cid, target_job_id: null }));
+      if (next.location_url !== f.location_url) locationMoved(next.location_url);
       setSelectedJob(null);
       setNoJobsForCust(false);
-      setChangingSite(false);
+      return;
     }
-    // existing_site → reset job picker + auto-load งานล่าสุดของลูกค้า
-    if (mode === "existing_site") {
-      setSelectedJob(null);
-      setJobSearch("");
-      setJobSearchResults([]);
-      setResolved(null);
-      setNoJobsForCust(false);
-      setChangingSite(false);
-      lastAutoJobRef.current = null;
-      // auto-load งานล่าสุด
-      autoLoadLatestJob(selectedCust.id);
+    // หน้างานเดิม: ผูกลูกค้าทันที (ไม่รอเลือกไซต์) แล้วโหลดไซต์
+    setF((s) => ({ ...s, oldCustomerMode: mode, target_customer_id: cid, target_job_id: null }));
+    setNoJobsForCust(false);
+    const last = lastSiteRef.current;
+    if (last && last.custId === cid && custJobs.length > 0) {
+      // เคยเลือกไซต์ของลูกค้านี้ไว้แล้ว → กลับไปไซต์นั้น (ไม่เด้งไปไซต์ล่าสุด)
+      void selectTargetJob(last.job, { existingSiteCustId: cid });
+      return;
     }
+    setSelectedJob(null);
+    lastAutoJobRef.current = null;
+    void autoLoadLatestJob(cid);
   }
 
   // auto-load งานของลูกค้า: มีงาน → เลือกงานล่าสุดเป็นไซต์อ้างอิง + ดึง site-info ของงานนั้น (ไม่ปนที่อยู่ไซต์อื่น)
-  //   ลูกค้ามีหลายไซต์ → โชว์รายการไซต์ให้กดเลือกได้เลย (เดิมซ่อนไว้หลัง "เปลี่ยนไซต์" ที่ต้องพิมพ์ค้น)
+  //   ลูกค้ามีหลายไซต์ → โชว์รายการไซต์ให้กดเลือกได้เลย
   //   ไม่มีงานเลย → เติมจากทะเบียน/คิวเดิมของลูกค้า แล้วให้กรอกเอง
+  //   โหลดไม่ขึ้น → บอก + ปุ่มลองใหม่ (ลูกค้าที่เลือกยังอยู่ ไม่ต้องเริ่มใหม่)
   async function autoLoadLatestJob(customerId: number) {
+    const req = ++siteReqRef.current;
     setSiteInfoBusy(true);
+    setSiteLoadErr(false);
+    let jobs: JobSearchResult[];
     try {
       const jr = await api.get<JobSearchResult[]>(`/jobs/search?customer_id=${customerId}`);
-      const jobs = jr.data ?? [];
-      setCustJobs(jobs);
-      if (jobs.length > 0) {
-        lastAutoJobRef.current = jobs[0];
-        setChangingSite(false);
-        await selectTargetJob(jobs[0], { existingSiteCustId: customerId });
-        return;
-      }
-      setNoJobsForCust(true);
-      const cr = await api.get<{
-        customer_name: string; tel: string | null; address: string | null;
-        location_url: string | null; lat: number | null; lng: number | null;
-        line_contact: string | null; contact_channel: string;
-      }>(`/customers/${customerId}/site-info`);
+      jobs = jr.data ?? [];
+    } catch {
+      if (req === siteReqRef.current) { setSiteInfoBusy(false); setSiteLoadErr(true); }
+      return;
+    }
+    if (req !== siteReqRef.current) return;
+    setCustJobs(jobs);
+    if (jobs.length > 0) {
+      setChangingSite(false);
+      await selectTargetJob(jobs[0], { existingSiteCustId: customerId });
+      return;
+    }
+    setNoJobsForCust(true);
+    try {
+      const cr = await api.get<SiteInfoLite>(`/customers/${customerId}/site-info`);
+      if (req !== siteReqRef.current) return;
       const info = cr.data;
       if (info) {
-        setF((s) => ({
-          ...s,
-          customer_name: info.customer_name || s.customer_name,
-          tel: info.tel ? formatThaiPhone(info.tel) : s.tel,
-          address: info.address ?? s.address,
-          location_url: info.location_url ?? s.location_url,
-          line_contact: info.line_contact ?? s.line_contact,
-          contact_channel: info.contact_channel || s.contact_channel,
-          target_customer_id: customerId,
-          target_job_id: null,
+        setF((s) => sysFill(s, {
+          customer_name: info.customer_name || null,
+          tel: info.tel ? formatThaiPhone(info.tel) : null,
+          address: info.address,
+          location_url: info.location_url,
+          line_contact: info.line_contact,
+          contact_channel: info.contact_channel || null,
         }));
-        if (info.lat != null && info.lng != null) setResolved({ lat: info.lat, lng: info.lng });
-      } else {
-        setF((s) => ({ ...s, target_customer_id: customerId }));
+        const known = info.lat != null && info.lng != null ? { lat: info.lat, lng: info.lng } : null;
+        if (known || info.location_url != null) locationMoved(info.location_url ?? "", known);
       }
-    } catch {
-      // best-effort: ยังให้สร้างงานใหม่ใต้ลูกค้าได้
-      setF((s) => ({ ...s, target_customer_id: customerId }));
-    } finally {
-      setSiteInfoBusy(false);
-    }
+    } catch { /* ไม่มีข้อมูลให้เติม — กรอกเองได้ ลูกค้าผูกไว้แล้ว */ }
+    if (req === siteReqRef.current) setSiteInfoBusy(false);
   }
+
+  // เปิดคิวเดิมที่ผูกลูกค้าเก่า → โหลดลูกค้า + หน้างานที่เลือกไว้กลับมาแสดง
+  //   (เดิม: ขึ้นช่องค้นว่าง ๆ เหมือนยังไม่ได้เลือก + หน้างานเดิมกลายเป็น "หน้างานใหม่")
+  useEffect(() => {
+    const cid = entry?.target_customer_id;
+    if (!entry || cid == null || !isAssessJobType(entry.job_type)) return;
+    let alive = true;
+    const req = siteReqRef.current;
+    setRestoringCust(true);
+    (async () => {
+      try {
+        const [cr, jobs] = await Promise.all([
+          api.get<CustomerSearchResult>(`/customers/${cid}`),
+          api.get<JobSearchResult[]>(`/jobs/search?customer_id=${cid}`).then((r) => r.data ?? []),   // โหลดไม่ขึ้น = ถือว่ากู้ไม่สำเร็จทั้งชุด (ไม่ตีเป็น "ไม่มีงาน")
+        ]);
+        if (!alive || req !== siteReqRef.current) return;   // ผู้ใช้เริ่มเลือกเองแล้ว → ไม่ทับ
+        const c = cr.data;
+        if (!c || c.id == null) return;
+        const saved = entry.site_mode ?? null;   // (0179) null = คิวเก่าก่อนมีช่องนี้
+        const job = saved === "NEW" ? null : (findSiteJob(entry, jobs) as JobSearchResult | null);
+        const mode: OldCustomerMode = saved === "NEW" ? "new_site" : (saved === "EXISTING" || job) ? "existing_site" : "";
+        setSelectedCust({ id: c.id, name: c.name, phone: c.phone ?? null, line_id: c.line_id ?? null, address: c.address ?? null });
+        setCustJobs(jobs);
+        setSelectedJob(job);
+        lastAutoJobRef.current = job;
+        if (job) lastSiteRef.current = { custId: c.id, job };
+        setNoJobsForCust(mode === "existing_site" && jobs.length === 0);
+        // ค่าที่บันทึกไว้เป็นของลูกค้า/ไซต์ที่ผูกอยู่ (หน้างานใหม่: ที่อยู่เป็นของที่ผู้ใช้กรอกเอง ไม่นับ)
+        const fields: MemField[] = mode === "existing_site" ? MEM_FIELDS : ["customer_name", "tel", "line_contact", "contact_channel"];
+        // ค่าตั้งต้น = ที่บันทึกไว้ในคิว (ช่องที่ผู้ใช้พิมพ์แก้ระหว่างรอโหลด นับเป็นของผู้ใช้ ไม่ถูกล้างทีหลัง)
+        const saved0 = initForm(entry);
+        setF((s) => (s.custMode !== "old" || s.target_customer_id !== cid ? s : markAuto({ ...s, oldCustomerMode: mode }, fields, saved0)));
+      } catch { /* โหลดไม่ขึ้น → คงค่าที่บันทึกไว้ (มีข้อความบอกในฟอร์ม) */ }
+      finally { if (alive) setRestoringCust(false); }
+    })();
+    return () => { alive = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // [ค้นงานอื่น] ในหน้างานเดิม: โชว์เฉพาะงานของลูกค้าที่เลือก — เดิมเลือกงานของลูกค้าคนอื่นได้ ชื่อ/เบอร์/ที่อยู่ของคนอื่นเลยมาทับ ทั้งที่คิวผูกลูกค้าคนนี้
+  const siteSearchResults = selectedCust
+    ? jobSearchResults.filter((j) => j.customer_id == null || j.customer_id === selectedCust.id)
+    : jobSearchResults;
 
   // ไซต์ของลูกค้า = งานที่ที่อยู่ (customer_area) ต่างกัน — รวมงานที่อยู่เดียวกันเป็นไซต์เดียว
   const custSites = useMemo(() => {
@@ -1029,26 +1189,23 @@ export function QueueModal({
 
   async function save() {
     if (savingRef.current) return; // กันกดบันทึกรัว/ดับเบิลแท็ป
+    const isOldAssess = jobCat === "ประเมินหน้างาน" && f.custMode === "old";
+    const savedAsIs = editing && !siteTouched;   // เปิดคิวเดิมแล้วไม่แตะส่วนลูกค้า/หน้างาน
 
     // ---- validation ----
     if (jobCat === "เคลียร์แบบ") {
       if (!f.target_job_id) { setErr("กรุณาเลือกงานเดิม"); return; }
     } else if (jobCat === "ประเมินหน้างาน" && f.custMode === "old") {
-      // ลูกค้าเก่า: ถ้า edit + ยังไม่ได้ค้นใหม่ แต่มี target อยู่แล้ว → ผ่าน validation selectedCust
-      const hasRestoredTarget = editing && !selectedCust && (f.target_customer_id != null || f.target_job_id != null);
-      if (!selectedCust && !hasRestoredTarget) { setErr("กรุณาค้นและเลือกลูกค้าเดิมก่อน"); return; }
-      if (f.oldCustomerMode === "") { setErr("กรุณาเลือก: หน้างานเดิม หรือ หน้างานใหม่"); return; }
-      // existing_site: ต้องมี target_customer_id (set ตอนเลือกงาน หรือ auto-pick หรือ 0-jobs)
-      // ถ้า edit + hasRestoredTarget → ผ่านได้ (ข้อมูลเดิมมีครบแล้ว)
-      // ถ้า noJobsForCust → target_customer_id set แล้ว (สร้างงานใหม่ใต้ลูกค้า)
-      const hasRestoredSite = editing && !selectedJob && f.target_customer_id != null;
-      if (f.oldCustomerMode === "existing_site" && !hasRestoredSite && !noJobsForCust && (!selectedJob || f.target_customer_id == null)) {
-        setErr("กรุณาเลือกงาน/ไซต์เดิมก่อน");
-        return;
-      }
-      if (f.oldCustomerMode === "new_site" && !f.target_customer_id) {
-        setErr("เกิดข้อผิดพลาด: target_customer_id หายไป — กรุณาเลือกลูกค้าใหม่");
-        return;
+      // เปิดคิวเดิมแล้วไม่ได้แตะส่วนลูกค้า/หน้างาน = ค่าที่บันทึกไว้ผ่านมาแล้ว ไม่ต้องให้เลือกซ้ำ
+      if (!savedAsIs) {
+        if (!selectedCust) { setErr("กรุณาค้นและเลือกลูกค้าเดิมก่อน"); return; }
+        if (f.oldCustomerMode === "") { setErr("กรุณาเลือก: หน้างานเดิม หรือ หน้างานใหม่"); return; }
+        if (f.oldCustomerMode === "existing_site" && siteInfoBusy) { setErr("กำลังโหลดข้อมูลหน้างานเดิม — รอสักครู่แล้วกดบันทึกอีกครั้ง"); return; }
+        // หน้างานเดิม: ต้องมีไซต์ที่เลือก (หรือลูกค้ายังไม่มีงานเดิมเลย = กรอกที่อยู่เอง)
+        if (f.oldCustomerMode === "existing_site" && !selectedJob && !noJobsForCust) {
+          setErr(changingSite ? "ยังไม่ได้เลือกไซต์ — เลือกจากผลค้น หรือกด [ยกเลิก] ใต้ช่องค้นเพื่อใช้ไซต์เดิมที่เลือกไว้" : "กรุณาเลือกงาน/ไซต์เดิมก่อน");
+          return;
+        }
       }
       if (!f.customer_name.trim()) { setErr("กรุณาระบุชื่อลูกค้า"); return; }
     } else {
@@ -1069,7 +1226,7 @@ export function QueueModal({
         let confirmMsg: string;
         if (f.custMode === "old" && f.oldCustomerMode === "existing_site") {
           confirmMsg = `ยืนยันประเมินเสร็จ? สร้างงานใหม่ที่ไซต์เดิมของ "${selectedCust?.name ?? f.customer_name}"${selectedJob ? ` (อ้างอิงไซต์: ${selectedJob.job_code ?? selectedJob.customer_name})` : ""}`;
-        } else if (f.custMode === "old" && f.oldCustomerMode === "new_site") {
+        } else if (f.custMode === "old") {
           confirmMsg = `ยืนยันประเมินเสร็จ? (ลูกค้าเก่า "${selectedCust?.name ?? f.customer_name}" — สร้างงานใหม่ใต้ลูกค้านี้)`;
         } else {
           confirmMsg = "ยืนยันว่าประเมินเสร็จ? ระบบจะสร้างลูกค้า + งานจริงทันที และย้อนกลับยาก";
@@ -1149,7 +1306,13 @@ export function QueueModal({
       note_admin: f.note_admin || null,
       target_job_id: f.target_job_id || null,        // (0044) เคลียร์แบบเท่านั้น
       clear_revise: f.clear_revise,                  // (0044) — stripped server-side ก่อน .update()
-      target_customer_id: f.target_customer_id ?? null, // (0045) ลูกค้าเก่าหน้างานใหม่ + หน้างานเดิม
+      target_customer_id: f.target_customer_id ?? (isOldAssess && !savedAsIs && f.oldCustomerMode ? selectedCust?.id ?? null : null), // (0045) ลูกค้าเก่าหน้างานใหม่ + หน้างานเดิม
+      // (0179) จำว่าเลือก หน้างานเดิม (ไซต์ไหน) / หน้างานใหม่ — เปิดคิวกลับมาแก้แล้วเห็นตามที่เลือก
+      //   ไม่ได้แตะส่วนนี้ = ไม่ส่ง (คงค่าเดิม) · คิวลูกค้าใหม่ที่เพิ่งสร้าง = ไม่ส่ง
+      ...(savedAsIs || !(isOldAssess || editing) ? {} : {
+        site_mode: isOldAssess ? (f.oldCustomerMode === "existing_site" ? "EXISTING" : f.oldCustomerMode === "new_site" ? "NEW" : null) : null,
+        site_ref_job_id: isOldAssess && f.oldCustomerMode === "existing_site" ? selectedJob?.id ?? null : null,
+      }),
       old_customer: jobCat === "ประเมินหน้างาน" && f.custMode === "old_ext", // (0168) ลูกค้าเก่าไม่มีในระบบ
       // (0070) ออกเอกสารในนาม
       bill_choice: f.bill_choice,
@@ -1170,7 +1333,7 @@ export function QueueModal({
         if (!jobId) { alert("เข้าประเมินเสร็จแล้วแต่ผูกงานไม่สำเร็จ — แจ้งแอดมิน"); return; }
         if (f.custMode === "old" && f.oldCustomerMode === "existing_site") {
           alert(`ประเมินเสร็จ — ผูกงานเดิม${selectedJob ? ` "${selectedJob.job_code ?? selectedJob.customer_name}"` : ""} + อัปเดต assess_date แล้ว`);
-        } else if (f.custMode === "old" && f.oldCustomerMode === "new_site") {
+        } else if (f.custMode === "old") {
           alert(`ประเมินเสร็จ — สร้างงานใหม่ใต้ลูกค้า "${selectedCust?.name ?? f.customer_name}" (ลูกค้าเดิม ไม่เพิ่มซ้ำ)\nดูต่อได้ที่หน้า "ติดตามงาน"`);
         } else {
           alert("เข้าประเมินเสร็จ — บันทึกลูกค้าเข้าทะเบียน + สร้างงานในระบบให้แล้ว\nดูต่อได้ที่หน้า \"ติดตามงาน\" (ไม่ต้องกรอกซ้ำ)");
@@ -1274,43 +1437,7 @@ export function QueueModal({
             <div className="space-y-1.5">
               <select
                 value={jobCat}
-                onChange={(e) => {
-                  const cat = e.target.value as JobCat;
-                  setJobCat(cat);
-                  // reset customer / job pickers เมื่อเปลี่ยน category
-                  setSelectedJob(null);
-                  setJobSearch("");
-                  setJobSearchResults([]);
-                  setSelectedCust(null);
-                  setCustSearch("");
-                  setCustSearchResults([]);
-                  if (cat === "ประเมินหน้างาน") {
-                    setF((s) => ({
-                      ...s, job_type: ASSESS_JOB_TYPE,
-                      custMode: "new", oldCustomerMode: "",
-                      target_job_id: null, target_customer_id: null,
-                    }));
-                  } else if (cat === "โชว์รูม") {
-                    setF((s) => ({
-                      ...s, job_type: "โชว์รูม",
-                      custMode: "new", oldCustomerMode: "",
-                      target_job_id: null, target_customer_id: null,
-                    }));
-                  } else if (cat === "เคลียร์แบบ") {
-                    setF((s) => ({
-                      ...s, job_type: "เคลียร์แบบ",
-                      custMode: "new", oldCustomerMode: "",
-                      target_job_id: null, target_customer_id: null,
-                      customer_name: "", tel: "",
-                    }));
-                  } else {
-                    setF((s) => ({
-                      ...s, job_type: "",
-                      custMode: "new", oldCustomerMode: "",
-                      target_job_id: null, target_customer_id: null,
-                    }));
-                  }
-                }}
+                onChange={(e) => switchJobCat(e.target.value as JobCat)}
                 className={inp}>
                 <option value="ประเมินหน้างาน">ประเมินหน้างาน</option>
                 <option value="โชว์รูม">โชว์รูม</option>
@@ -1430,24 +1557,7 @@ export function QueueModal({
                     <button
                       key={mode}
                       type="button"
-                      onClick={() => {
-                        if (f.custMode === mode) return;
-                        setF((s) => ({
-                          ...s,
-                          custMode: mode,
-                          oldCustomerMode: "",
-                          customer_name: "",
-                          tel: "",
-                          target_job_id: null,
-                          target_customer_id: null,
-                        }));
-                        setSelectedCust(null);
-                        setSelectedJob(null);
-                        setCustSearch("");
-                        setCustSearchResults([]);
-                        setJobSearch("");
-                        setJobSearchResults([]);
-                      }}
+                      onClick={() => switchCustMode(mode)}
                       className={`press flex-1 rounded-lg px-3 py-2 text-sm font-semibold border transition-colors min-h-[44px]
                         ${isActive
                           ? "bg-brand text-white border-brand"
@@ -1499,19 +1609,24 @@ export function QueueModal({
               ) : (
                 /* ลูกค้าเก่า — ค้น → เลือก → เลือก mode หน้างาน */
                 <div className="space-y-2.5">
-                  {/* (BUG-1) แจ้งเมื่อ edit แล้วมี target อยู่แล้ว แต่ยังไม่ได้ค้นใหม่ */}
-                  {editing && !selectedCust && (f.target_customer_id != null || f.target_job_id != null) && (
+                  {/* เปิดคิวเดิม: กำลังโหลดลูกค้าที่ผูกไว้ */}
+                  {restoringCust && !selectedCust && (
+                    <div className="glass-soft rounded-xl px-3 py-2.5 flex items-center gap-2 text-sky-600">
+                      <Icon name="refresh" size={14} className="animate-spin shrink-0" />
+                      <span className="text-xs">กำลังโหลดลูกค้าเดิมที่ผูกไว้…</span>
+                    </div>
+                  )}
+                  {/* โหลดลูกค้าที่ผูกไว้ไม่ขึ้น — ค่าเดิมยังอยู่ บันทึกได้ */}
+                  {editing && !selectedCust && !restoringCust && !siteTouched && (f.target_customer_id != null || f.target_job_id != null) && (
                     <div className="glass-soft rounded-xl px-3 py-2.5 flex items-start gap-2 border border-sky-200">
                       <Icon name="info" size={14} className="shrink-0 mt-0.5 text-sky-600" />
                       <p className="text-xs text-sky-700">
-                        {f.target_customer_id != null
-                          ? "ผูกลูกค้าเดิม (หน้างานใหม่) ไว้แล้ว — กดเปลี่ยนโหมดถ้าต้องการแก้ (ไม่แตะ = คงค่าเดิม)"
-                          : "ผูกงานเดิม (หน้างานเดิม) ไว้แล้ว — กดเปลี่ยนโหมดถ้าต้องการแก้ (ไม่แตะ = คงค่าเดิม)"}
+                        คิวนี้ผูกลูกค้าเดิมไว้แล้ว — ไม่แตะส่วนนี้ = คงค่าเดิม บันทึกได้เลย · จะเปลี่ยนลูกค้าค่อยค้นใหม่ด้านล่าง
                       </p>
                     </div>
                   )}
                   {/* ค้นลูกค้า */}
-                  {!selectedCust ? (
+                  {restoringCust && !selectedCust ? null : !selectedCust ? (
                     <div className="space-y-1.5">
                       <div className="relative">
                         <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-3 pointer-events-none">
@@ -1595,6 +1710,11 @@ export function QueueModal({
                           );
                         })}
                       </div>
+                      {f.oldCustomerMode === "" && editing && !siteTouched && (
+                        <p className="text-[11px] text-ink-2 bg-white/50 rounded-lg px-2.5 py-1.5">
+                          คิวนี้ผูกลูกค้าเดิมไว้แล้ว (บันทึกไว้ก่อนระบบจำหน้างาน) — บันทึกได้เลย · กดเลือกเฉพาะตอนจะเปลี่ยนหน้างาน
+                        </p>
+                      )}
                       {f.oldCustomerMode === "existing_site" && (
                         <p className="text-[11px] text-sky-700 bg-sky-50 rounded-lg px-2.5 py-1.5 flex items-center gap-1.5">
                           <Icon name="info" size={12} />
@@ -1651,7 +1771,7 @@ export function QueueModal({
                       )}
 
                       {/* ลูกค้ามีหลายไซต์ → เลือกไซต์ตรง ๆ (ไม่ต้องพิมพ์ค้น) */}
-                      {custSites.length > 1 && !changingSite && (
+                      {(custSites.length > 1 || (custSites.length === 1 && !selectedJob && !siteInfoBusy)) && !changingSite && (
                         <div className="space-y-1">
                           <p className="text-[11px] text-ink-3">ลูกค้านี้มี {custSites.length} หน้างาน — เลือกไซต์ที่จะไป:</p>
                           <div className="glass-soft rounded-xl overflow-hidden">
@@ -1676,6 +1796,19 @@ export function QueueModal({
                               );
                             })}
                           </div>
+                        </div>
+                      )}
+
+                      {/* โหลดหน้างานเดิมไม่ขึ้น — ลูกค้าที่เลือกยังอยู่ กดลองใหม่ได้ */}
+                      {(siteLoadErr || (custJobs.length === 0 && !noJobsForCust && !changingSite)) && !selectedJob && !siteInfoBusy && (
+                        <div className="glass-soft rounded-xl px-3 py-2 flex items-center gap-2 border border-red-200">
+                          <p className="flex-1 text-xs text-red-700">
+                            {siteLoadErr ? "โหลดหน้างานเดิมของลูกค้าไม่สำเร็จ" : "ยังไม่ได้โหลดหน้างานเดิมของลูกค้า"} — ลูกค้าที่เลือกยังอยู่ กดปุ่มขวาได้เลย
+                          </p>
+                          <button type="button" onClick={() => { if (selectedCust) void autoLoadLatestJob(selectedCust.id); }}
+                            className="press shrink-0 rounded-lg bg-sky-600 text-white px-2.5 py-1 text-[11px] font-semibold">
+                            {siteLoadErr ? "ลองใหม่" : "โหลดหน้างาน"}
+                          </button>
                         </div>
                       )}
 
@@ -1708,9 +1841,9 @@ export function QueueModal({
                               </span>
                             )}
                           </div>
-                          {jobSearchResults.length > 0 && (
+                          {siteSearchResults.length > 0 && (
                             <div className="glass-soft rounded-xl overflow-hidden max-h-48 overflow-y-auto">
-                              {jobSearchResults.map((j) => (
+                              {siteSearchResults.map((j) => (
                                 <button
                                   key={j.id}
                                   type="button"
@@ -1729,8 +1862,12 @@ export function QueueModal({
                               ))}
                             </div>
                           )}
-                          {jobSearch.trim() && !jobSearchBusy && jobSearchResults.length === 0 && (
-                            <p className="text-xs text-ink-3">ไม่พบงาน — ลองค้นด้วยชื่อหรือเบอร์อื่น</p>
+                          {jobSearch.trim() && !jobSearchBusy && siteSearchResults.length === 0 && (
+                            <p className="text-xs text-ink-3">
+                              {jobSearchResults.length > 0
+                                ? "เจอแต่งานของลูกค้าคนอื่น — ถ้าจะเปลี่ยนลูกค้า กด [เปลี่ยน] ที่การ์ดลูกค้าด้านบน"
+                                : "ไม่พบงาน — ลองค้นด้วยชื่อหรือเบอร์อื่น"}
+                            </p>
                           )}
                           <button
                             type="button"

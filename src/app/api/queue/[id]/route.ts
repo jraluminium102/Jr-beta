@@ -57,6 +57,8 @@ const patchSchema = z.object({
   target_job_id: z.string().uuid().nullish(),      // (0044) เคลียร์แบบ / ลูกค้าเก่าหน้างานเดิม
   target_customer_id: z.number().int().nullish(),  // (0045) ลูกค้าเก่าหน้างานใหม่
   old_customer: z.boolean().optional(),            // (0168) ลูกค้าเก่าไม่มีในระบบ (รีมาร์ค)
+  site_mode: z.enum(["EXISTING", "NEW"]).nullish(), // (0179) ลูกค้าเก่า: หน้างานเดิม / หน้างานใหม่ (จำไว้ให้ฟอร์มเปิดกลับมาถูก)
+  site_ref_job_id: z.string().uuid().nullish(),     // (0179) หน้างานเดิม: งานเดิมที่ใช้อ้างอิงไซต์
   clear_revise: z.boolean().optional(),            // (0044) toggle "มีแก้ใบเสนอ+แบบ" — ไม่ใช่คอลัมน์ DB
   // (0070) ออกเอกสารในนาม
   bill_choice: z.enum(["SITE", "OTHER_ADDR", "COMPANY"]).optional(),
@@ -148,7 +150,7 @@ export const PATCH = withRoute(async (req: Request, { params }: { params: { id: 
   let { data, error } = await sb.from("queue_entries")
     .update(updateRow).eq("id", params.id).select(SELECT).maybeSingle();
   // กันพัง: ถ้า migration ที่เพิ่มคอลัมน์ยังไม่รัน (0077 bill_postal · 0175 lead_source) → ตัดคอลัมน์นั้นแล้วลองใหม่ (คิวต้องเซฟได้เสมอ)
-  for (let i = 0; i < 2 && error; i++) {
+  for (let i = 0; i < 3 && error; i++) {
     const slim = dropMissingQueueCols(updateRow, error.message);
     if (!slim) break;
     updateRow = slim;

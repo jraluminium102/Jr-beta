@@ -64,6 +64,8 @@ const entrySchema = z.object({
   target_job_id: z.string().uuid().nullish(),      // (0044) เคลียร์แบบ / ลูกค้าเก่าหน้างานเดิม
   target_customer_id: z.number().int().nullish(),  // (0045) ลูกค้าเก่าหน้างานใหม่
   old_customer: z.boolean().optional(),            // (0168) ลูกค้าเก่าไม่มีในระบบ (รีมาร์ค)
+  site_mode: z.enum(["EXISTING", "NEW"]).nullish(), // (0179) ลูกค้าเก่า: หน้างานเดิม / หน้างานใหม่ (จำไว้ให้ฟอร์มเปิดกลับมาถูก)
+  site_ref_job_id: z.string().uuid().nullish(),     // (0179) หน้างานเดิม: งานเดิมที่ใช้อ้างอิงไซต์
   // (0070) ออกเอกสารในนาม: ตามหน้างาน / ที่อยู่อื่น / ในนามบริษัท
   bill_choice: z.enum(["SITE", "OTHER_ADDR", "COMPANY"]).optional(),
   bill_kind: z.enum(["INDIVIDUAL", "COMPANY"]).optional(),
@@ -213,7 +215,7 @@ export const POST = withRoute(async (req: Request) => {
   let insertRow: Record<string, unknown> = { ...body, status: body.status ?? "PENDING", created_by: ctx.user.id };
   let { data, error } = await sb.from("queue_entries").insert(insertRow).select(SELECT).single();
   // กันพัง: ถ้า migration ที่เพิ่มคอลัมน์ยังไม่รัน (0077 bill_postal · 0175 lead_source) → ตัดคอลัมน์นั้นแล้วลองใหม่ (คิวต้องเซฟได้เสมอ)
-  for (let i = 0; i < 2 && error; i++) {
+  for (let i = 0; i < 3 && error; i++) {
     const slim = dropMissingQueueCols(insertRow, error.message);
     if (!slim) break;
     insertRow = slim;
