@@ -1781,7 +1781,6 @@ export function QueueModal({
                                 <button
                                   key={g.key}
                                   type="button"
-                                  disabled={siteInfoBusy}
                                   onClick={() => { if (!active && selectedCust) void selectTargetJob(g.jobs[0], { existingSiteCustId: selectedCust.id }); }}
                                   className={`w-full text-left px-3 py-2 border-b border-gray-100 last:border-0 transition-colors flex items-start gap-2 ${active ? "bg-sky-600 text-white" : "hover:bg-white/60"}`}
                                 >

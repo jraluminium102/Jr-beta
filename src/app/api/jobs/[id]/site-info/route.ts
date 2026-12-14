@@ -48,34 +48,37 @@ export const GET = withRoute(async (_req: Request, { params }: { params: { id: s
     queue_entry_id: string | null;
   };
 
-  // โหลด customer (สำหรับ phone match + fallback)
+  const QF = "id, job_id, tel, address, location_url, lat, lng, line_contact, contact_channel, created_at, job_type";
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  type Q = Record<string, any>;
+
+  // โหลดพร้อมกัน: ลูกค้า (phone match + fallback) · คิวของงานนี้ · จำนวนงานของลูกค้า
+  //   คิวของงานนี้ = queue_entry_id ของงาน หรือคิวที่ชี้กลับมางานนี้ (queue.job_id — งานเก่าบางตัว queue_entry_id ว่าง/ไม่ตรง)
+  const [custRes, linkRes, backRes, cntRes] = await Promise.all([
+    j.customer_id
+      ? sb.from("customers").select("address, line_id, phone").eq("id", j.customer_id).maybeSingle()
+      : Promise.resolve({ data: null }),
+    j.queue_entry_id
+      ? sb.from("queue_entries").select(QF).eq("id", j.queue_entry_id).maybeSingle()
+      : Promise.resolve({ data: null }),
+    sb.from("queue_entries").select(QF).eq("job_id", params.id).order("created_at", { ascending: false }).limit(1),
+    j.customer_id
+      ? sb.from("jobs").select("id", { count: "exact", head: true }).eq("customer_id", j.customer_id)
+      : Promise.resolve({ count: 1 }),
+  ]);
   let custAddress: string | null = null;
   let custLineId: string | null = null;
   let custPhone: string | null = null;
-  if (j.customer_id) {
-    const { data: cust } = await sb
-      .from("customers")
-      .select("address, line_id, phone")
-      .eq("id", j.customer_id)
-      .maybeSingle();
-    if (cust) {
-      const c = cust as { address: string | null; line_id: string | null; phone: string | null };
-      custAddress = c.address;
-      custLineId = c.line_id;
-      custPhone = c.phone;
-    }
+  if (custRes?.data) {
+    const c = custRes.data as { address: string | null; line_id: string | null; phone: string | null };
+    custAddress = c.address;
+    custLineId = c.line_id;
+    custPhone = c.phone;
   }
+  const linked: Q | null = ((linkRes?.data ?? null) as Q | null) ?? (((backRes?.data ?? []) as Q[])[0] ?? null);
+  const custJobCount = Number((cntRes as { count?: number | null })?.count ?? 1);
 
-  // หา queue entry: (1) ที่ผูกกับงานนี้โดยตรง (queue_entry_id) — ไซต์เจาะจง
-  //                 (2) ถ้าไม่มี/ขาดข้อมูล → จับด้วยเบอร์ของลูกค้า (กันงาน import ไม่ลิงก์ queue_entry_id)
-  const QF = "id, tel, address, location_url, lat, lng, line_contact, contact_channel, created_at, job_type";
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  type Q = Record<string, any>;
-  let linked: Q | null = null;
-  if (j.queue_entry_id) {
-    const { data } = await sb.from("queue_entries").select(QF).eq("id", j.queue_entry_id).maybeSingle();
-    linked = (data ?? null) as Q | null;
-  }
+  // คิวที่จับด้วยเบอร์ของลูกค้า (กันงาน import ไม่ลิงก์คิว)
   const phoneSrc = custPhone ?? j.customer_tel;
   const cdigits = String(phoneSrc ?? "").replace(/[^0-9]/g, "");
   const phoneCandidates = Array.from(new Set([phoneSrc, cdigits].filter((v) => v && v !== ""))) as string[];
@@ -84,19 +87,26 @@ export const GET = withRoute(async (_req: Request, { params }: { params: { id: s
     const { data } = await sb.from("queue_entries").select(QF).in("tel", phoneCandidates).order("created_at", { ascending: false });
     byPhone = ((data ?? []) as Q[]).filter((q) => !isPhotoQueue(q));   // คิวถ่ายผลงาน (27 พ.ย.69) ไม่นับ
   }
+  // (14 ธ.ค.69) คิวที่จับด้วยเบอร์ = ลูกค้าคนเดียวกัน แต่อาจเป็น "คนละหน้างาน"
+  //   เดิม: ลูกค้าหลายหน้างาน กดเลือกไซต์ไหน ที่อยู่/แผนที่ก็เด้งเป็นของคิวล่าสุดเสมอ (เจ้าของแจ้ง "เลือกหน้างานแล้วเด้ง")
+  //   ลูกค้ามีงานเดียว → ใช้คิวตามเบอร์ได้ทุกใบ (ไม่มีไซต์อื่นให้ปน — พฤติกรรมเดิม)
+  //   ลูกค้ามีหลายงาน → ที่อยู่/แผนที่ ใช้เฉพาะคิวของงานนี้ · ไม่มี = ใช้ที่อยู่ของตัวงาน (ไม่ยืมของไซต์อื่น) · เบอร์/ไลน์ยังใช้ร่วมได้ (ของลูกค้า)
+  const sitePhone = custJobCount > 1 ? byPhone.filter((q) => q.job_id === params.id) : byPhone;
 
-  // เลือกค่าต่อ field: งานที่ผูกตรงก่อน → แล้วค่อย queue ที่จับด้วยเบอร์ (ล่าสุด)
-  const pick = (k: string) => {
+  // เลือกค่าต่อ field: คิวของงานนี้ก่อน → แล้วค่อยคิวที่จับด้วยเบอร์ (ล่าสุด)
+  const pickFrom = (list: Q[], k: string) => {
     if (linked && linked[k] != null && linked[k] !== "") return linked[k];
-    const f = byPhone.find((q) => q[k] != null && q[k] !== "");
+    const f = list.find((q) => q[k] != null && q[k] !== "");
     return f ? f[k] : null;
   };
+  const pick = (k: string) => pickFrom(byPhone, k);       // ข้อมูลติดต่อ (ของลูกค้า)
+  const pickSite = (k: string) => pickFrom(sitePhone, k); // ข้อมูลไซต์ (ของงานนี้)
   const locSrc: Q | null =
-    linked && linked.location_url ? linked : byPhone.find((q) => q.location_url) ?? null;
+    linked && linked.location_url ? linked : sitePhone.find((q) => q.location_url) ?? null;
 
   // fallback chain
   const tel = pick("tel") ?? j.customer_tel ?? custPhone;
-  const address = pick("address") ?? j.customer_area ?? custAddress;
+  const address = pickSite("address") ?? j.customer_area ?? custAddress;
   const location_url = locSrc?.location_url ?? null;
   const lat = locSrc?.lat ?? null;
   const lng = locSrc?.lng ?? null;
