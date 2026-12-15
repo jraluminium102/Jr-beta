@@ -1435,7 +1435,7 @@ export function QueueModal({
           )}
 
           {/* ---- ประเภทงาน (ย้ายขึ้นก่อน เพื่อ jobCat เคลียร์แบบ เปลี่ยน UI ลูกค้า) ---- */}
-          <Field label="ประเภทงาน">
+          <Field group label="ประเภทงาน">
             <div className="space-y-1.5">
               <select
                 value={jobCat}
@@ -1462,7 +1462,7 @@ export function QueueModal({
 
           {/* ---- ชื่อลูกค้า หรือ ค้นงานเดิม (เคลียร์แบบ) ---- */}
           {jobCat === "เคลียร์แบบ" ? (
-            <Field label="ค้นงานเดิม *" wide>
+            <Field group label="ค้นงานเดิม *" wide>
               {/* (BUG-1) แจ้งเมื่อ edit แล้วมี target_job_id อยู่แล้ว แต่ยังไม่ได้ค้นใหม่ */}
               {editing && f.target_job_id && !selectedJob && (
                 <div className="mb-2 glass-soft rounded-xl px-3 py-2.5 flex items-start gap-2 border border-sky-200">
@@ -1550,7 +1550,7 @@ export function QueueModal({
             </Field>
           ) : jobCat === "ประเมินหน้างาน" ? (
             /* ---- ประเมินหน้างาน: ลูกค้าใหม่ / ลูกค้าเก่า ---- */
-            <Field label="ลูกค้า *" wide>
+            <Field group label="ลูกค้า *" wide>
               {/* toggle ลูกค้าใหม่ / ลูกค้าเก่า */}
               <div className="flex gap-2 mb-2">
                 {(["new", "old", "old_ext"] as CustMode[]).map((mode) => {
@@ -1916,7 +1916,7 @@ export function QueueModal({
           )}
 
           {/* Main sales rep (role=MAIN only) — เพิ่มเซลล์ใหม่เองได้ */}
-          <Field label="เซลล์">
+          <Field group label="เซลล์">
             {addingSales ? (
               <div className="space-y-1.5">
                 <div className="flex gap-1.5">
@@ -1964,7 +1964,7 @@ export function QueueModal({
           </Field>
 
           {/* Assistant (role=ASSISTANT) หรือเซลล์หลักคนอื่นที่ไปด้วย (เซลล์รอง · เจ้าของ 9 พ.ย.69) — เก็บช่องเดียว assistant_id */}
-          <Field label="ผู้ช่วย / เซลล์รอง (ไปด้วย)">
+          <Field group label="ผู้ช่วย / เซลล์รอง (ไปด้วย)">
             {addingAssistant ? (
               <div className="space-y-1.5">
                 <div className="flex gap-1.5">
@@ -2042,7 +2042,7 @@ export function QueueModal({
           </Field>
 
           {!readOnly && (
-            <Field label="จัดวันอัตโนมัติ (เสนอวันว่างเร็วสุดตามกฎ)" wide>
+            <Field group label="จัดวันอัตโนมัติ (เสนอวันว่างเร็วสุดตามกฎ)" wide>
               <button type="button" onClick={() => suggestAuto()} disabled={suggesting}
                 className="press inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold text-white disabled:opacity-60"
                 style={{ background: "#1F4E78" }}>
@@ -2127,7 +2127,7 @@ export function QueueModal({
 
           {/* ข้อความเสนอคิวให้ลูกค้า (เจ้าของ 9 พ.ย.69) — เติมวัน/เวลา/ค่าประเมินจากฟอร์มให้ กดคัดลอกไปวางแชท */}
           {jobCat === "ประเมินหน้างาน" && f.queue_date && (
-            <Field label="ข้อความเสนอคิวให้ลูกค้า (ก๊อปไปวางแชท)" wide>
+            <Field group label="ข้อความเสนอคิวให้ลูกค้า (ก๊อปไปวางแชท)" wide>
               <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 px-3 py-2.5">
                 <pre className="whitespace-pre-wrap font-sans text-[12.5px] leading-relaxed text-ink-1">{buildCustomerOfferText(f.queue_date, f.queue_time, f.assess_fee)}</pre>
                 <div className="flex items-center gap-2 mt-2">
@@ -2148,7 +2148,7 @@ export function QueueModal({
           <Field label="วันที่นัด">
             <DateField value={f.queue_date} onChange={(iso) => set("queue_date", iso)} className={inp} />
           </Field>
-          <Field label="เวลา (slot)">
+          <Field group label="เวลา (slot)">
             <div className="space-y-1.5">
               <div className="flex gap-2">
                 {(["", "10:00", "14:00"] as const).map((slot) => {
@@ -2202,7 +2202,7 @@ export function QueueModal({
             </div>
           )}
 
-          <Field label="ช่องทางติดต่อลูกค้า">
+          <Field group label="ช่องทางติดต่อลูกค้า">
             <div className="flex gap-1.5">
               <select value={f.contact_channel} onChange={(e) => set("contact_channel", e.target.value)}
                 className="glass-soft rounded-lg px-2 py-2 text-sm outline-none shrink-0">
@@ -2215,7 +2215,7 @@ export function QueueModal({
           </Field>
 
           {/* (0175) ที่มาของลูกค้า + รหัสแอด — ไม่บังคับ ไม่มีคำเตือน · วางข้อความลูกค้าที่มี (A12) ด้านบนแล้วเติมให้เอง */}
-          <Field label="ลูกค้ามาจากไหน (ไม่บังคับ)">
+          <Field group label="ลูกค้ามาจากไหน (ไม่บังคับ)">
             <div className="flex gap-1.5">
               <select value={f.lead_source} onChange={(e) => set("lead_source", e.target.value)}
                 aria-label="ที่มาของลูกค้า"
@@ -2352,7 +2352,7 @@ export function QueueModal({
               </div>
 
               {/* (0070) ออกเอกสารในนาม — เลือกได้ตั้งแต่ลงคิว → กดเสร็จแล้วเป็น "นามออกบิล" ให้ลูกค้าอัตโนมัติ */}
-              <Field label="ออกเอกสารในนาม" wide>
+              <Field group label="ออกเอกสารในนาม" wide>
                 <div className="flex flex-col gap-1.5 text-sm">
                   {([
                     ["SITE", "ตามชื่อหน้างาน (ใช้ชื่อ/ที่อยู่ลูกค้าด้านบน)"],
@@ -2385,7 +2385,7 @@ export function QueueModal({
             </>
           )}
 
-          <Field label="ขนาดงาน">
+          <Field group label="ขนาดงาน">
             <div className="flex gap-1.5">
               <select value={f.job_size} onChange={(e) => set("job_size", e.target.value as "" | JobSize)} className={inp}>
                 <option value="">— เลือก —</option>
@@ -2399,7 +2399,7 @@ export function QueueModal({
             </div>
           </Field>
 
-          <Field label="ค่าประเมิน">
+          <Field group label="ค่าประเมิน">
             {f.feeCustom ? (
               <div className="flex gap-1.5">
                 <input type="number" value={f.assess_fee}
@@ -2453,7 +2453,7 @@ export function QueueModal({
           </Field>
           {/* ไม่กรอกค่าประเมิน (หรือ 0) → ไม่ต้องติ๊กชำระ (เจ้าของ 12 พ.ย.69) · เคยติ๊กไว้ยังโชว์ให้เอาออกได้ */}
           {Number(f.assess_fee) > 0 && (
-          <Field label="ชำระค่าประเมิน">
+          <Field group label="ชำระค่าประเมิน">
             <label className="flex items-center gap-2 mt-1.5 cursor-pointer">
               <input type="checkbox" checked={f.fee_paid}
                 onChange={(e) => set("fee_paid", e.target.checked)}
@@ -2498,11 +2498,15 @@ export function QueueModal({
 
 const inp = "w-full glass-soft rounded-lg px-3 py-2 outline-none";
 
-function Field({ label, wide, children }: { label: string; wide?: boolean; children: React.ReactNode }) {
+// group = ข้างในมีปุ่ม/หลายช่อง → ห้ามใช้ <label> ครอบ
+//   <label> ส่งการกด "ตรงไหนก็ได้ในกล่อง" ไปให้ปุ่มแรกข้างใน: กดการ์ดไซต์อ้างอิง = กดปุ่ม "ลูกค้าใหม่" (เจ้าของแจ้ง 15 ธ.ค.69)
+//   ด่าน: scripts/verify-label-buttons.mjs
+function Field({ label, wide, group, children }: { label: string; wide?: boolean; group?: boolean; children: React.ReactNode }) {
+  const Tag = group ? "div" : "label";
   return (
-    <label className={`block ${wide ? "col-span-1 sm:col-span-2" : ""}`}>
+    <Tag {...(group ? { role: "group", "aria-label": label } : {})} className={`block ${wide ? "col-span-1 sm:col-span-2" : ""}`}>
       <span className="text-xs font-medium text-ink-3">{label}</span>
       <div className="mt-1">{children}</div>
-    </label>
+    </Tag>
   );
 }

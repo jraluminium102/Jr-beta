@@ -134,13 +134,14 @@ function Field({ label, hint: rawHint, children }: { label: string; hint?: strin
   // โหมดเซลล์ (/quote): คำอธิบายที่พูดเรื่องทุน/กำไร ไม่โชว์
   const sales = useSalesMode();
   const hint = sales ? scrubCostText(rawHint) : rawHint;
+  // ห้ามใช้ <label> ครอบ: กดโดนชื่อออปชั่น/ช่องว่าง = เท่ากับกดปุ่มแรก ("ไม่มี") ราคาเปลี่ยนเงียบ ๆ (15 ธ.ค.69)
   return (
-    <label className="block">
+    <div role="group" aria-label={label} className="block">
       <span className="text-xs font-medium text-ink-3">
         {label} {hint && <span className="text-ink-3/70 font-normal">{hint}</span>}
       </span>
       <div className="mt-1.5">{children}</div>
-    </label>
+    </div>
   );
 }
 function NumberInput({ value, onChange, placeholder, step }: { value: number | string; onChange: (v: number) => void; placeholder?: string; step?: number }) {

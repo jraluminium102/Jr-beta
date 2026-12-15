@@ -1604,7 +1604,7 @@ export default function Calculator40Client({ customers = [], priceOverride, line
               {prod.roofShape && (
                 <div className="mt-4">
                   <div className="text-xs font-bold text-brand-dark mb-1.5">🏠 ทรงหลังคา & วัสดุมุง</div>
-                  <label className="block">
+                  <div className="block">
                     <span className="text-xs font-medium text-ink-3">ทรงหลังคา <span className="text-brand font-semibold">(เลือกก่อน)</span></span>
                     <div className="flex flex-wrap gap-1.5 mt-1.5">
                       {/* กลาสเฮ้าส์ 2 รุ่น ย้ายไป G6 ห้องกระจกแล้ว (เจ้าของทัก 28 ส.ค.69) — แถบนี้เหลือแต่ทรงหลังคาจริง ๆ */}
@@ -1618,7 +1618,7 @@ export default function Calculator40Client({ customers = [], priceOverride, line
                           </button>
                         ))}
                     </div>
-                  </label>
+                  </div>
                 </div>
               )}
 
@@ -1857,7 +1857,7 @@ export default function Calculator40Client({ customers = [], priceOverride, line
               {/* สีวัสดุมุงหลังคา (label พิมพ์ลงใบ ไม่กระทบราคา) — ตรง app.js ~1250-1260 */}
               {roofSheetColors.length > 0 && (
                 <div className="mt-3">
-                  <label className="block">
+                  <div className="block">
                     <span className="text-xs font-medium text-ink-3">สีวัสดุมุง <span className="text-ink-3/70 font-normal">({roofSheetColors.length} สี · พิมพ์ลงใบ)</span></span>
                     <div className="flex flex-wrap gap-1.5 mt-1.5">
                       {roofSheetColors.map((x) => (
@@ -1868,7 +1868,7 @@ export default function Calculator40Client({ customers = [], priceOverride, line
                         </button>
                       ))}
                     </div>
-                  </label>
+                  </div>
                 </div>
               )}
 
@@ -1938,7 +1938,7 @@ export default function Calculator40Client({ customers = [], priceOverride, line
               {prod.group === 1 && !prod.composite && !prod.sellDirect && !prod.pFromForm &&
                 (Number(p) || prod.defaults?.p || 1) > 1 && !/ติดตาย|ดัดโค้ง/.test(prod.name || "") && (
                 <div className="mt-3">
-                  <label className="block">
+                  <div className="block">
                     <span className="text-xs font-medium text-ink-3">
                       บานติดตาย (ไม่{/เปิด|เฟี้ยม|กระทุ้ง|หมุน|ยก|ประตู|PC|Velora/i.test(prod.name || "") ? "เปิด" : "เลื่อน"})
                       <span className="text-ink-3/70 font-normal"> · ที่เหลือ {movePanes} บาน{/เปิด|เฟี้ยม|กระทุ้ง|หมุน|ยก|ประตู|PC|Velora/i.test(prod.name || "") ? "เปิด" : "เลื่อน"} · ขึ้นใบ</span>
@@ -1951,7 +1951,7 @@ export default function Calculator40Client({ customers = [], priceOverride, line
                       <button type="button" onClick={() => setFixedPanes((v) => Math.min((Number(p) || prod.defaults?.p || 1) - 1, v + 1))}
                         className="press min-w-[44px] min-h-[44px] rounded-lg glass-soft text-ink-2 font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand">+</button>
                     </div>
-                  </label>
+                  </div>
                 </div>
               )}
 
