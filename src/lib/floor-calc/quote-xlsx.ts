@@ -102,18 +102,15 @@ export function buildQuoteXlsx(q: XlsxQuote): Buffer {
   const money = (v: number | null | undefined) => (v == null ? { v: "-", s: S.dash } : { v: Number(v) || 0, s: S.num });
   const sumRefs: string[] = []; // ช่วงแถวของแต่ละหมวด — ใช้ทำสูตรยอดรวม
   const subRow: number[] = [];
-  let tableLines = 2;
   for (const g of groups) {
     if (g.label) {
       const gr = push([{ v: g.label, s: S.group }, ...blank(COLS - 1, S.group)], 18 * linesOf(g.label, 110));
       merges.push(`A${gr}:I${gr}`);
-      tableLines++;
     }
     const first = rows.length + 1;
     g.items.forEach((it, i) => {
       const r = rows.length + 1;
       const n = Math.max(linesOf(it.name, 44), linesOf(it.remark ?? "", 11), linesOf(it.unit || "", 8));
-      tableLines += n;
       push([
         { v: i + 1, s: S.tdC },
         { v: String(it.name ?? ""), s: S.td },
@@ -134,7 +131,6 @@ export function buildQuoteXlsx(q: XlsxQuote): Buffer {
       ], 18);
       merges.push(`A${sr}:G${sr}`);
       subRow.push(sr);
-      tableLines++;
     }
   }
 
@@ -176,7 +172,7 @@ export function buildQuoteXlsx(q: XlsxQuote): Buffer {
 
   const sheets: SheetSpec[] = [{
     name: "ใบเสนอราคา", rows, widths: WIDTHS, merges, heights, paper: true,
-    ...(tableLines > 42 ? { repeatRows: [h1, h2] as [number, number] } : {}), // ตารางยาวเกินหน้า → หัวตารางซ้ำหน้าถัดไป
+    repeatRows: [1, h2], // หน้า 2 เป็นต้นไป: หัวใบ + หัวตารางซ้ำ เหมือนหน้าพิมพ์
   }];
 
   // ── ชีตใบเบิกงวด (ถ้ามี) — ตามหน้าพิมพ์ installments/print ──

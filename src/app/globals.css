@@ -150,6 +150,20 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   .qdoc > tfoot > tr > td.qdoc-foot { padding-bottom: 12mm; }
 }
 
+/* ── ใบเสนอราคางานพื้น (.fdoc) — ทั้งใบเป็นตารางเดียว: หัวใบ + หัวตารางอยู่ใน <thead> ซ้ำทุกหน้า ──
+   ขอบบน/ล่างตอนพิมพ์มาจาก thead/tfoot ที่ซ้ำ (เหตุผลเดียวกับ .qdoc ข้างบน) · หัวรวมต้องเตี้ยกว่า 74mm ไม่งั้น Chrome เลิกซ้ำ
+   ด่าน: scripts/verify-floor-print.mjs */
+.fdoc > thead { display: table-header-group; }
+.fdoc > tfoot { display: table-footer-group; }
+.fdoc > thead > tr > td.fdoc-plain,
+.fdoc > tbody > tr > td.fdoc-plain,
+.fdoc > tfoot > tr > td.fdoc-plain { padding: 0; border: 0; vertical-align: top; font-weight: 400; }
+@media print {
+  .floor-sheet { padding-top: 0 !important; padding-bottom: 0 !important; }
+  .fdoc > thead > tr > td.fdoc-head { padding-top: 14mm; }
+  .fdoc > tfoot > tr > td.fdoc-foot { height: 14mm; }
+}
+
 /* เต็มหน้า A4 + เอาหัว-ท้ายที่ browser แปะเอง (URL jr-beta / วันที่-เวลา / ชื่อระบบ / เลขหน้า) ออก
    เดิม margin ปริยายของ browser ทำให้เนื้อหา 210mm ถูกย่อให้พอดี → ปริ้นออกมาเล็ก · margin:0 = เต็มแผ่นจริง
    (ระยะขอบเนื้อหาใช้ padding 16mm ในกล่อง A4 ของแต่ละเอกสารอยู่แล้ว) */

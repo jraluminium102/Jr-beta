@@ -3,7 +3,7 @@ import Harness from "./Harness";
 
 /**
  * หน้าทดสอบหน้าตาใบเสนอราคางานพื้น (dev เท่านั้น — production คืน 404)
- *   ?edit=1  = โหมดแก้ไข · ไม่ใส่ = โหมดพิมพ์
+ *   ?edit=1  = โหมดแก้ไข · ไม่ใส่ = โหมดพิมพ์ · ?n=40 = จำนวนบรรทัด (ตรวจหลายหน้า · verify-floor-print)
  * ใช้ตรวจว่า 2 โหมดหน้าตาตรงกัน (คอมโพเนนต์ตัวเดียวกัน ต่างแค่ editable)
  */
 export const dynamic = "force-dynamic";
@@ -23,11 +23,16 @@ const ITEMS = RAW.map(([group_label, name, p], i) => ({
   remark: i === 5 ? "งานเพิ่ม" : "", sort_order: i,
 }));
 
-export default function DevFloorTest({ searchParams }: { searchParams: { edit?: string } }) {
+export default function DevFloorTest({ searchParams }: { searchParams: { edit?: string; n?: string } }) {
   if (process.env.NODE_ENV === "production") notFound();
+  const n = Number(searchParams.n) || 0;
+  const items = n ? Array.from({ length: n }, (_, i) => ({
+    ...ITEMS[i % 6], group_label: i < n / 2 ? ITEMS[0].group_label : ITEMS[5].group_label, sort_order: i,
+    name: `#${i + 1}# ${ITEMS[i % 6].name}${i % 7 === 2 ? "\n-รวมค่าปูนและค่าแรงเท\n-ไม่รวมขนดินทิ้งนอกหมู่บ้าน" : ""}`,
+  })) : ITEMS;
   return (
-    <div className="min-h-dvh bg-gray-100 p-4">
-      <Harness initial={ITEMS} editable={searchParams.edit === "1"} />
+    <div className="min-h-dvh bg-gray-100 p-4 print:p-0 print:bg-white">
+      <Harness initial={items} discount={n ? 500 : 0} editable={searchParams.edit === "1"} />
     </div>
   );
 }

@@ -117,6 +117,7 @@ export function FloorQuoteSheet({
 
   const th = "border border-gray-400 px-1.5 py-1 text-center font-semibold";
   const td = "border border-gray-400 px-1.5 py-1 align-top";
+  const span = editable ? 10 : 9;
   const txtIn = "w-full bg-transparent outline-none rounded px-0.5 hover:bg-amber-50/50 focus:bg-amber-50";
 
   // ── แก้ไขรายการ (อ้างจากตำแหน่งจริงใน items ที่พกมากับแถว) ──
@@ -203,7 +204,11 @@ export function FloorQuoteSheet({
       className="floor-sheet mx-auto bg-white shadow-lg print:shadow-none"
       style={{ width: "210mm", minHeight: "297mm", padding: "14mm", boxSizing: "border-box" }}
     >
-      {/* หัวเอกสาร */}
+      {/* ทั้งใบเป็นตารางเดียว — หัวใบ + หัวตารางอยู่ใน <thead> เบราว์เซอร์พิมพ์ซ้ำให้ทุกหน้า พร้อมขอบบนเท่าหน้าแรก (เจ้าของสั่ง 15 ธ.ค.69)
+          หมายเหตุ/ยอดรวม/ลายเซ็นต้องเป็นแถวในตารางนี้ด้วย — ถ้าอยู่นอกตาราง หน้าที่มีแต่ยอดรวมจะไม่มีหัวและชนขอบบน */}
+      <table className="fdoc w-full border-collapse" style={{ fontSize: 11 }}>
+        <thead>
+          <tr><td colSpan={span} className="fdoc-plain fdoc-head">
       <div className="text-center font-bold" style={{ fontSize: 17 }}>
         เอกสารแสดงปริมาณและราคางานสถาปัตย์{revLabel ?? ""}
       </div>
@@ -226,9 +231,12 @@ export function FloorQuoteSheet({
           <span>{contractor?.phone ?? ""}</span>
         </div>
       </div>
+            <div style={{ height: 12 }} />
+          </td></tr>
 
       {totalsAsUnit.length > 0 && (
-        <div className="no-print mt-3 rounded-lg border border-amber-400 bg-amber-50 px-3 py-2 text-amber-900" style={{ fontSize: 12 }}>
+        <tr className="no-print"><td colSpan={span} className="fdoc-plain">
+        <div className="mb-3 rounded-lg border border-amber-400 bg-amber-50 px-3 py-2 text-amber-900" style={{ fontSize: 12 }}>
           <b>⚠ {totalsAsUnit.length} บรรทัด กรอกค่าวัสดุ/ค่าแรงเป็นยอดรวม</b> — ช่องนี้บนใบคือ <b>ราคาต่อหน่วย</b> (วัสดุ + แรง = ราคางาน)
           <div className="mt-0.5" style={{ fontSize: 11 }}>
             {totalsAsUnit.slice(0, 4).map(({ it }) => String(it.name ?? "").split(/\r?\n/)[0].slice(0, 30)).join(" · ")}{totalsAsUnit.length > 4 ? " · …" : ""}
@@ -238,11 +246,10 @@ export function FloorQuoteSheet({
             แปลงเป็นต่อหน่วย (หารด้วยปริมาณ · ยอดรวมเท่าเดิม)
           </button>
         </div>
+        </td></tr>
       )}
 
-      {/* ตาราง */}
-      <table className="w-full mt-3 border-collapse" style={{ fontSize: 11 }}>
-        <thead>
+          {/* หัวตาราง */}
           <tr style={{ background: "#faedf0", color: "#a8425a" }}>
             <th className={th} style={{ width: "5%" }} rowSpan={2}>ลำดับ</th>
             <th className={th} rowSpan={2}>รายการ</th>
@@ -262,7 +269,7 @@ export function FloorQuoteSheet({
         <tbody>
           {items.length === 0 && (
             <tr>
-              <td colSpan={editable ? 10 : 9} className={`${td} text-center text-gray-400`} style={{ padding: 18 }}>
+              <td colSpan={span} className={`${td} text-center text-gray-400`} style={{ padding: 18 }}>
                 ยังไม่มีรายการ — กด “สร้างรายการตั้งต้น” ด้านบน หรือ “+ เพิ่มบรรทัด” ข้างล่าง
               </td>
             </tr>
@@ -281,11 +288,10 @@ export function FloorQuoteSheet({
               />
             );
           })}
-        </tbody>
-      </table>
 
       {editable && (
-        <div className="no-print mt-2 flex gap-2 flex-wrap">
+        <tr className="no-print"><td colSpan={span} className="fdoc-plain">
+        <div className="mt-2 flex gap-2 flex-wrap">
           <button type="button" onClick={() => addRow(groups.at(-1)?.label ?? "", items.length - 1)}
             className="press rounded-lg border border-gray-300 px-3 py-1 text-xs font-medium">+ เพิ่มบรรทัด</button>
           <button type="button"
@@ -295,9 +301,11 @@ export function FloorQuoteSheet({
             }])}
             className="press rounded-lg border border-gray-300 px-3 py-1 text-xs font-medium">+ เพิ่มหมวดใหม่</button>
         </div>
+        </td></tr>
       )}
 
       {/* หมายเหตุท้ายใบ */}
+      <tr style={{ breakInside: "avoid" }}><td colSpan={span} className="fdoc-plain">
       <div className="mt-3" style={{ fontSize: 10, lineHeight: 1.7, color: "#374151", breakInside: "avoid" }}>
         {DEFAULT_FOOTER_NOTES.map((n: string, i: number) => (
           <div key={i}>{i === 0 ? "หมายเหตุ: " : ""}{n}</div>
@@ -308,8 +316,10 @@ export function FloorQuoteSheet({
             className={`${txtIn} mt-1`} style={{ fontSize: 10 }} />
         ) : (String(note ?? "").trim() && <div className="mt-1">{note}</div>)}
       </div>
+      </td></tr>
 
-      {/* ยอดรวม */}
+      {/* ยอดรวม + ลายเซ็น — แถวเดียวกัน ไปด้วยกันทั้งก้อน (ลายเซ็นไม่หลุดไปหน้าใหม่ตัวเดียว) */}
+      <tr style={{ breakInside: "avoid" }}><td colSpan={span} className="fdoc-plain">
       <div className="flex justify-end mt-3" style={{ breakInside: "avoid" }}>
         <table style={{ fontSize: 12 }}>
           <tbody>
@@ -363,6 +373,11 @@ export function FloorQuoteSheet({
           </div>
         ))}
       </div>
+      </td></tr>
+        </tbody>
+        {/* ขอบล่างตอนพิมพ์ ซ้ำทุกหน้า */}
+        <tfoot><tr><td colSpan={span} className="fdoc-plain fdoc-foot" /></tr></tfoot>
+      </table>
     </div>
   );
 }
@@ -411,7 +426,8 @@ function FloorGroupRows({
       {g.items.map((it, i) => {
         const idx = idxOf(it);
         return (
-          <tr key={idx}>
+          // ข้อไม่ยาวมาก = ไม่ตัดกลางข้อข้ามหน้า · ข้อยาวปล่อยให้ตัดได้ (ไม่งั้นท้ายหน้าโล่ง)
+          <tr key={idx} style={String(it.name ?? "").length < 500 && String(it.name ?? "").split("\n").length <= 10 ? { breakInside: "avoid" } : undefined}>
             <td className={`${td} text-center tabular-nums`}>{i + 1}</td>
             <td className={td}>
               {editable ? (
@@ -466,7 +482,7 @@ function FloorGroupRows({
         </tr>
       )}
       {multi && (
-        <tr>
+        <tr style={{ breakInside: "avoid", breakBefore: "avoid" }}>
           <td colSpan={7} className="border border-gray-400 px-1.5 py-1 text-right font-semibold">
             ยอดโดยรวม {g.label || "(ไม่มีหมวด)"}
           </td>
