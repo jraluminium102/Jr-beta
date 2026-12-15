@@ -9,7 +9,7 @@
  *   ผู้รับ = ไลน์ที่พนักงานกดผูกไว้กับลูกค้า (เบอร์โทรเบอร์แรก หรือรหัสลูกค้าตรงกัน)
  *   ⚠ แก้ไฟล์นี้ต้องรัน node scripts/verify-line-notify.mjs
  */
-import { primaryPhoneDigits } from "./phone";
+import { primaryPhoneDigits, parsePhones } from "./phone";
 
 export type NotifyKind = "ASSESS" | "MEASURE" | "INSTALL";
 export const NOTIFY_KINDS: NotifyKind[] = ["ASSESS", "MEASURE", "INSTALL"];
@@ -130,6 +130,8 @@ export type Appt = {
   code: string;                 // เลขงาน (ถ้ามี)
   who: string;                  // เซลล์ / คนวัด (โชว์ในหน้าเว็บ)
   phone_key: string;            // เบอร์แรก ตัวเลขล้วน · ใช้ไม่ได้ = ""
+  /** ทุกเบอร์ของนัดนี้ (เลขล้วน) — ใช้ "แนะนำ" ไลน์ที่พิมพ์เบอร์ตรงกันมาในแชทเท่านั้น · การผูก/การส่งยังยึด phone_key */
+  phone_all: string[];
   customer_id: number | null;
   line_hint: string;            // ชื่อไลน์ที่พนักงานพิมพ์ไว้ (ใช้แนะนำตอนผูก)
   /** มีค่า = นัดนี้ระบบไม่ส่ง พร้อมเหตุผล (โชว์ในหน้าเว็บ) */
@@ -140,6 +142,17 @@ export type Appt = {
 export function phoneKey(raw: string | null | undefined): string {
   const d = primaryPhoneDigits(raw);
   return /^0\d{8,9}$/.test(d) ? d : "";
+}
+
+/** ทุกเบอร์ในช่องเบอร์โทร (เลขล้วน 9–10 หลักขึ้นต้น 0 · ไม่ซ้ำ) */
+export function phoneKeys(...raws: (string | null | undefined)[]): string[] {
+  const out: string[] = [];
+  for (const raw of raws) {
+    for (const p of parsePhones(raw).phones) if (/^0\d{8,9}$/.test(p.digits) && !out.includes(p.digits)) out.push(p.digits);
+    const k = phoneKey(raw);
+    if (k && !out.includes(k)) out.push(k);
+  }
+  return out;
 }
 
 const ASSESS_TYPES = new Set(["", "ประเมินหน้างาน", "ประเมิน"]);
@@ -167,6 +180,7 @@ export function apptFromQueue(q: QueueRow, cfg: Pick<NotifyConfig, "include_pend
     customer_name: String(q.customer_name ?? "").trim(), code: String(q.job?.job_code ?? ""),
     who: String(q.sales?.name ?? "").trim(),
     phone_key: phoneKey(q.tel),
+    phone_all: phoneKeys(q.tel),
     customer_id: numOrNull(q.target_customer_id) ?? numOrNull(q.job?.customer_id),
     line_hint: String(q.line_contact ?? "").trim(),
     blocked,
@@ -195,6 +209,7 @@ function jobParts(job: JobLite | null | undefined, cust: CustomerLite | null | u
     code: String(job?.job_code ?? ""),
     // เบอร์บนตัวงานก่อน ไม่มีค่อยใช้เบอร์ในทะเบียนลูกค้า
     phone_key: phoneKey(job?.customer_tel) || phoneKey(cust?.phone),
+    phone_all: phoneKeys(job?.customer_tel, cust?.phone),
     customer_id: numOrNull(job?.customer_id),
     line_hint: String(cust?.line_id ?? "").trim(),
   };
@@ -287,7 +302,7 @@ export function sortAppts(list: Appt[]): Appt[] {
 
 // ── ผู้รับ ─────────────────────────────────────────────────────
 export type LineLink = { id: string; line_user_id: string; phone_key: string | null; customer_id: number | null; label?: string | null };
-export type LineContact = { line_user_id: string; display_name: string; picture_url?: string | null; following: boolean; last_seen_at?: string | null };
+export type LineContact = { line_user_id: string; display_name: string; picture_url?: string | null; following: boolean; last_seen_at?: string | null; phones?: string | null; last_text?: string | null; last_text_at?: string | null };
 
 /** ลิงก์ที่ตรงกับนัดนี้ (รหัสลูกค้าตรง หรือเบอร์แรกตรง) */
 export function linksFor(a: Pick<Appt, "phone_key" | "customer_id">, links: LineLink[]): LineLink[] {
@@ -339,6 +354,53 @@ export function suggestContacts<C extends { display_name: string }>(hint: string
     else if (n.length >= 3 && names.some((h) => h.length >= 3 && (n.includes(h) || h.includes(n)))) part.push(c);
   }
   return [...exact, ...part].slice(0, max);
+}
+
+// ── สิ่งที่ลูกค้าพิมพ์มาในแชท (0181) ────────────────────────────
+//   ไลน์ไม่ส่ง "ชื่อที่ร้านตั้งให้ลูกค้าในแชท" ออกมา → หาคนจากเบอร์โทรที่เขาพิมพ์มา + ข้อความล่าสุด แทนชื่อ
+const THAI_NUM = "๐๑๒๓๔๕๖๗๘๙";
+/**
+ * เบอร์มือถือไทยในข้อความแชท → เลขล้วน 10 หลัก (ไม่ซ้ำ · ตามลำดับที่เจอ)
+ *   รับ 081-234-5678 · 081 234 5678 · 0812345678 · +66 81 234 5678 · เลขไทย
+ *   เอาเฉพาะมือถือ (06/08/09) ที่ไม่ติดกับเลขอื่น — เลขบัญชี/เลขบัตร/ขนาด ไม่นับ
+ */
+export function phonesInText(text: string | null | undefined): string[] {
+  const s = String(text ?? "").replace(/[๐-๙]/g, (c) => String(THAI_NUM.indexOf(c)));
+  const out: string[] = [];
+  const re = /(?<![\d+])(?:\+66[ -]?|0)([689](?:[ -]?\d){8})(?!\d)/g;
+  for (const m of s.matchAll(re)) {
+    const d = "0" + m[1].replace(/\D/g, "");
+    if (d.length === 10 && !out.includes(d)) out.push(d);
+  }
+  return out;
+}
+
+export const CONTACT_PHONES_MAX = 5;
+/** รวมเบอร์ที่เจอใหม่เข้ากับของเดิม (คั่นด้วยช่องว่าง) — ใหม่สุดอยู่หน้า · ไม่ซ้ำ · ไม่เกิน 5 */
+export function mergePhones(existing: string | null | undefined, found: string[]): string {
+  const old = String(existing ?? "").split(/\s+/).filter((x) => /^0\d{9}$/.test(x));
+  const out: string[] = [];
+  for (const p of [...(found ?? []), ...old]) if (/^0\d{9}$/.test(p) && !out.includes(p)) out.push(p);
+  return out.slice(0, CONTACT_PHONES_MAX).join(" ");
+}
+
+export const LAST_TEXT_MAX = 120;
+const MSG_KIND_TEXT: Record<string, string> = { image: "(ส่งรูป)", sticker: "(ส่งสติกเกอร์)", video: "(ส่งวิดีโอ)", audio: "(ส่งข้อความเสียง)", file: "(ส่งไฟล์)", location: "(ส่งตำแหน่ง)" };
+/** ข้อความสั้น ๆ ไว้ให้พนักงานดูว่าเป็นแชทของใคร — บรรทัดเดียว ตัดเหลือ 120 ตัวอักษร · ไม่ใช่ข้อความ = บอกชนิด */
+export function textSnippet(msg: { type?: string; text?: string } | null | undefined): string {
+  if (!msg) return "";
+  if (msg.type === "text") {
+    const t = String(msg.text ?? "").replace(/\s+/g, " ").trim();
+    return t.length > LAST_TEXT_MAX ? t.slice(0, LAST_TEXT_MAX - 1) + "…" : t;
+  }
+  return MSG_KIND_TEXT[String(msg.type ?? "")] ?? "";
+}
+
+/** ไลน์ที่ "พิมพ์เบอร์ตรงกับเบอร์ของนัดนี้" มาในแชท — หลักฐานแน่นกว่าชื่อ แต่ยังให้คนกดยืนยันเอง */
+export function suggestByPhone<C extends { phones?: string | null }>(apptPhones: string[], contacts: C[], max = 3): C[] {
+  const want = new Set((apptPhones ?? []).filter((p) => /^0\d{8,9}$/.test(p)));
+  if (!want.size) return [];
+  return (contacts ?? []).filter((c) => String(c.phones ?? "").split(/\s+/).some((p) => want.has(p))).slice(0, max);
 }
 
 // ── ข้อความ ────────────────────────────────────────────────────
@@ -405,7 +467,7 @@ export function inCronWindow(now = new Date()): boolean {
 /** หน้าตาของสิ่งที่ API ส่งให้หน้าเว็บ (ต่อ 1 นัด) */
 export type ApptView = Appt & {
   recipients: { link_id: string; line_user_id: string; display_name: string; picture_url: string | null; following: boolean }[];
-  suggestions: { line_user_id: string; display_name: string; picture_url: string | null; last_seen_at: string | null }[];
+  suggestions: { line_user_id: string; display_name: string; picture_url: string | null; last_seen_at: string | null; by?: "phone" | "name" }[];
   skipped: boolean;
   sent: { to_name: string; status: string; at: string | null; error: string | null; test_mode: boolean }[];
 };

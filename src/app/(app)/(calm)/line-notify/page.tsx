@@ -29,7 +29,7 @@ const KIND_CLS: Record<NotifyKind, string> = {
 };
 const MODE_LABEL: Record<NotifyMode, string> = { OFF: "ปิดอยู่", TEST: "ทดสอบ", LIVE: "เปิดใช้จริง" };
 
-type Contact = { line_user_id: string; display_name: string; picture_url: string | null; following: boolean; last_seen_at: string | null };
+type Contact = { line_user_id: string; display_name: string; picture_url: string | null; following: boolean; last_seen_at: string | null; phones?: string | null; last_text?: string | null; last_text_at?: string | null };
 type Data = {
   needsMigration: boolean; dbMsg?: string; today: string; tomorrow: string; config: NotifyConfig;
   conn: { hasSecret: boolean; hasToken: boolean; autoToken?: boolean; fromEnv: boolean; bot: { basicId: string; displayName: string; chatMode: string } | null; botError: string; quota: { limit: number | null; used: number | null } };
@@ -57,12 +57,14 @@ function clock(iso: string | null): string {
   return `${d.getUTCDate()}/${d.getUTCMonth() + 1} ${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
 }
 
-function Avatar({ url, name }: { url: string | null; name: string }) {
+function Avatar({ url, name, big }: { url: string | null; name: string; big?: boolean }) {
+  const sz = big ? "w-11 h-11" : "w-7 h-7";
   return url
     // eslint-disable-next-line @next/next/no-img-element
-    ? <img src={url} alt="" referrerPolicy="no-referrer" className="w-7 h-7 rounded-full object-cover bg-slate-200 shrink-0" />
-    : <span className="w-7 h-7 rounded-full bg-slate-200 text-slate-600 text-xs font-bold flex items-center justify-center shrink-0">{(name || "?").slice(0, 1)}</span>;
+    ? <img src={url} alt="" referrerPolicy="no-referrer" className={`${sz} rounded-full object-cover bg-slate-200 shrink-0`} />
+    : <span className={`${sz} rounded-full bg-slate-200 text-slate-600 text-xs font-bold flex items-center justify-center shrink-0`}>{(name || "?").slice(0, 1)}</span>;
 }
+const fmtPhone = (d: string) => (d.length === 10 ? `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}` : d);
 
 export default function LineNotifyPage() {
   const qc = useQueryClient();
@@ -201,10 +203,10 @@ export default function LineNotifyPage() {
             <div className="font-semibold">วิธีผูกไลน์ (ทำครั้งเดียวต่อลูกค้า 1 คน)</div>
             <ol className="list-decimal pl-5 mt-1 space-y-0.5">
               <li>ดูนัดที่ขึ้นว่า <span className="text-amber-800 font-medium">ยังไม่ผูกไลน์</span> แล้วกดปุ่ม <b>ผูกไลน์</b> ท้ายแถว</li>
-              <li>หน้าต่างรายชื่อคนที่ทักไลน์ร้านจะเด้งขึ้นมา — พิมพ์ชื่อไลน์ของลูกค้าในช่องค้น (ดูได้จาก "ชื่อไลน์ที่จดไว้" ใต้ชื่อลูกค้า)</li>
+              <li>หน้าต่างรายชื่อคนที่ทักไลน์ร้านจะเด้งขึ้นมา เรียงตามเวลาที่ทักล่าสุด (ลำดับเดียวกับในแชทไลน์ร้าน) — ดูรูปโปรไฟล์ เวลา และข้อความล่าสุด ว่าเป็นแชทของลูกค้าคนนี้ หรือพิมพ์เบอร์โทรลูกค้าในช่องค้น</li>
               <li>กดที่ชื่อไลน์ของลูกค้าคนนั้น — เสร็จ แถวจะขึ้นชื่อไลน์สีเขียว</li>
             </ol>
-            <div className="text-xs text-slate-600 mt-1">ถ้าขึ้นป้ายฟ้า "น่าจะใช่: …" กดป้ายนั้นได้เลย ไม่ต้องค้น · หาชื่อไม่เจอ = ลูกค้ายังไม่ได้ทักไลน์ร้านหลังต่อระบบ ให้ลูกค้าทักมา 1 ข้อความก่อน · ผูกผิดกดกากบาทที่ชื่อเพื่อเลิกผูกได้</div>
+            <div className="text-xs text-slate-600 mt-1">ถ้าขึ้นป้ายเขียว "เบอร์ตรงกัน: …" (ลูกค้าพิมพ์เบอร์ของนัดนี้มาในแชท) หรือป้ายฟ้า "น่าจะใช่: …" กดป้ายนั้นได้เลย ไม่ต้องค้น · ชื่อที่ร้านตั้งให้ลูกค้าในแชทไลน์ ระบบมองไม่เห็น (ไลน์ไม่ส่งมาให้) เห็นแต่ชื่อที่ลูกค้าตั้งเอง · หาไม่เจอ = ลูกค้ายังไม่ได้ทักไลน์ร้านหลังต่อระบบ · ผูกผิดกดกากบาทที่ชื่อเพื่อเลิกผูกได้</div>
           </div>
         )}
         {days.map((d) => {
@@ -321,9 +323,9 @@ function ApptRow({ a, data, busy, act, onLink }: { a: ApptView; data: Data; busy
             {!a.recipients.length && canKey && <span className="text-amber-800 font-medium">ยังไม่ผูกไลน์</span>}
             {!a.recipients.length && canKey && data.canLink && a.suggestions.map((s) => (
               <button key={s.line_user_id} disabled={!!busy} onClick={() => link(s.line_user_id, s.display_name)}
-                className="inline-flex items-center gap-1.5 pl-1 pr-2 py-0.5 rounded-full border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-900">
+                className={`inline-flex items-center gap-1.5 pl-1 pr-2 py-0.5 rounded-full border ${s.by === "phone" ? "border-emerald-400 bg-emerald-50 hover:bg-emerald-100 text-emerald-900" : "border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-900"}`}>
                 <Avatar url={s.picture_url} name={s.display_name} />
-                <span className="max-w-[150px] truncate">น่าจะใช่: {s.display_name}</span><span className="font-semibold whitespace-nowrap">· กดเพื่อผูก</span>
+                <span className="max-w-[170px] truncate">{s.by === "phone" ? "เบอร์ตรงกัน" : "น่าจะใช่"}: {s.display_name || "ไม่มีชื่อ"}</span><span className="font-semibold whitespace-nowrap">· กดเพื่อผูก</span>
               </button>
             ))}
             {canKey && data.canLink && (
@@ -503,9 +505,15 @@ function ContactPicker({ target, tester, onClose, onPicked }: { target: PickTarg
   }, [onClose]);
   const { data, isLoading, error } = useQuery({
     queryKey: ["line-contacts", term],
-    queryFn: () => api.get<{ contacts: Contact[] }>(`/line/contacts${term ? `?q=${encodeURIComponent(term)}` : ""}`).then((r) => r.data.contacts),
+    queryFn: () => api.get<{ contacts: Contact[]; extra?: boolean }>(`/line/contacts${term ? `?q=${encodeURIComponent(term)}` : ""}`).then((r) => r.data),
   });
   const linkedIds = target.mode === "link" ? new Set(target.appt.recipients.map((r) => r.line_user_id)) : new Set([tester]);
+  const apptPhones = target.mode === "link" ? new Set(target.appt.phone_all ?? []) : new Set<string>();
+  const phonesOf = (c: Contact) => String(c.phones ?? "").split(/\s+/).filter(Boolean);
+  const hit = (c: Contact) => phonesOf(c).some((p) => apptPhones.has(p));
+  // คนที่พิมพ์เบอร์ของนัดนี้มาในแชท ขึ้นบนสุด · ที่เหลือเรียงตามเวลาทักล่าสุดเหมือนเดิม
+  const list = data ? [...data.contacts.filter(hit), ...data.contacts.filter((c) => !hit(c))] : null;
+  const extra = data?.extra !== false;
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-start sm:items-center justify-center p-3" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="bg-white rounded-xl shadow-xl w-full max-w-md max-h-[85dvh] flex flex-col text-slate-900">
@@ -516,26 +524,31 @@ function ContactPicker({ target, tester, onClose, onPicked }: { target: PickTarg
               {target.mode === "tester" ? "เลือกไลน์ของคุณเอง (ต้องทักไลน์ร้านมาก่อน 1 ข้อความ)" :
                <>เลือกไลน์ของลูกค้าคนนี้จากคนที่ทักเข้ามา{target.appt.line_hint ? <> · ชื่อไลน์ที่จดไว้: <b>{target.appt.line_hint}</b></> : ""}</>}
             </div>
+            <div className="text-xs text-slate-600 mt-1">
+              รายชื่อนี้เป็น <b>ชื่อที่ลูกค้าตั้งเอง</b> ไม่ใช่ชื่อที่ร้านตั้งให้ในแชท (ไลน์ไม่ส่งชื่อนั้นมาให้ระบบ) — ดูรูปโปรไฟล์ เวลาที่ทัก{extra ? " และข้อความล่าสุด" : ""} เทียบกับแชทไลน์ร้าน
+            </div>
           </div>
           <button onClick={onClose} aria-label="ปิด"><X className="w-5 h-5" /></button>
         </div>
         <div className="p-3 border-b border-slate-100 relative">
           <Search className="w-4 h-4 absolute left-5 top-1/2 -translate-y-1/2 text-slate-500" />
-          <input autoFocus className={`${fieldCls} pl-8`} placeholder="ค้นชื่อไลน์" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input autoFocus className={`${fieldCls} pl-8`} placeholder={extra ? "ค้น: เบอร์โทร · คำที่ลูกค้าพิมพ์มา · ชื่อไลน์" : "ค้นชื่อไลน์"} value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
         <div className="overflow-y-auto flex-1">
           {isLoading && <div className="p-4 text-sm text-slate-600">กำลังโหลด…</div>}
           {error && <div className="p-4 text-sm text-rose-700">{errMsg(error)}</div>}
-          {data && !data.length && <div className="p-4 text-sm text-slate-600">{term ? "ไม่พบชื่อนี้ — ลูกค้าต้องทักไลน์ร้านเข้ามาหลังต่อระบบก่อน จึงจะขึ้นในรายชื่อ" : "ยังไม่มีใครทักเข้ามา"}</div>}
-          {data?.map((c) => {
+          {list && !list.length && <div className="p-4 text-sm text-slate-600">{term ? "ไม่พบ — ลองค้นด้วยเบอร์โทรของลูกค้า หรือคำที่ลูกค้าเพิ่งพิมพ์มา (ค้นด้วยชื่อที่ร้านตั้งให้ในแชทไม่ได้) · ลูกค้าต้องทักไลน์ร้านเข้ามาหลังต่อระบบก่อน จึงจะขึ้นในรายชื่อ" : "ยังไม่มีใครทักเข้ามา"}</div>}
+          {list?.map((c) => {
             const already = linkedIds.has(c.line_user_id);
             return (
               <button key={c.line_user_id} disabled={already || !c.following} onClick={() => onPicked(c)}
                 className="w-full flex items-center gap-3 px-4 py-2.5 text-left border-b border-slate-100 hover:bg-slate-50 disabled:opacity-50 disabled:hover:bg-white">
-                <Avatar url={c.picture_url} name={c.display_name} />
+                <Avatar url={c.picture_url} name={c.display_name} big />
                 <span className="flex-1 min-w-0">
                   <span className="block font-medium truncate">{c.display_name || "ไม่มีชื่อ"}</span>
-                  <span className="block text-xs text-slate-600">ทักล่าสุด {ago(c.last_seen_at)}{!c.following ? " · บล็อกร้านอยู่" : ""}</span>
+                  <span className="block text-xs text-slate-600">ทักล่าสุด {ago(c.last_seen_at)} ({clock(c.last_seen_at)}){!c.following ? " · บล็อกร้านอยู่" : ""}</span>
+                  {c.last_text && <span className="block text-xs text-slate-700 truncate">พิมพ์ว่า: “{c.last_text}”</span>}
+                  {phonesOf(c).length > 0 && <span className={`block text-xs ${hit(c) ? "text-emerald-800 font-semibold" : "text-slate-600"}`}>{hit(c) ? "เบอร์ตรงกับนัดนี้ · " : "เบอร์ที่พิมพ์มา: "}{phonesOf(c).map(fmtPhone).join(", ")}</span>}
                 </span>
                 {already && <span className="text-xs text-emerald-800 font-semibold">{target.mode === "tester" ? "ผู้ทดสอบตอนนี้" : "ผูกแล้ว"}</span>}
               </button>

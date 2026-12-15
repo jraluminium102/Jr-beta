@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { createServiceClient } from "@/lib/supabase/admin";
 import {
   normConfig, defaultConfig, addDays, thaiToday, apptFromQueue, apptFromMeasure, installAppts, sortAppts,
-  linksFor, suggestContacts, renderMessage, testWrap, isSkipped, sendDecision, logKey,
+  linksFor, suggestContacts, suggestByPhone, mergePhones, renderMessage, testWrap, isSkipped, sendDecision, logKey,
   INSTALL_PROD_STATUSES, SKIP_USER, TEST_USER_PREFIX,
   type NotifyConfig, type Appt, type ApptView, type LineLink, type LineContact, type LogRow,
   type QueueRow, type MeasureRow, type InstallProdRow, type InstallAssignRow, type CustomerLite, type JobLite,
@@ -24,6 +24,21 @@ export const svc = () => createServiceClient() as unknown as Sb;
 export function isMissingTable(e: DbErr): boolean {
   if (!e) return false;
   return e.code === "42P01" || e.code === "PGRST205" || /schema cache|does not exist/i.test(e.message ?? "");
+}
+/** คอลัมน์เสริมของ line_contacts (0181: phones / last_text) ยังไม่มี = ทำงานแบบเดิม ไม่ล้ม */
+export function isMissingColumn(e: DbErr): boolean {
+  if (!e) return false;
+  return e.code === "42703" || e.code === "PGRST204" || /column .* does not exist|could not find the '.*' column/i.test(e.message ?? "");
+}
+export const CONTACT_COLS = "line_user_id, display_name, picture_url, following, last_seen_at";
+export const CONTACT_COLS_X = CONTACT_COLS + ", phones, last_text, last_text_at";
+/** อ่าน line_contacts พร้อมคอลัมน์เสริม — ยังไม่รัน 0181 = อ่านซ้ำแบบไม่มีคอลัมน์เสริม */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function contactsQuery(run: (cols: string) => PromiseLike<any>): Promise<{ data: LineContact[] | null; error: DbErr; count?: number | null; extra: boolean }> {
+  const r = await run(CONTACT_COLS_X);
+  if (!r.error) return { ...r, extra: true };
+  if (!isMissingColumn(r.error)) return { ...r, extra: false };
+  return { ...(await run(CONTACT_COLS)), extra: false };
 }
 export const NEED_MIGRATION_MSG = "ระบบแจ้งเตือนไลน์ยังไม่พร้อม — ต้องรันไฟล์ 0180_line_notify.sql ก่อน";
 
@@ -242,13 +257,21 @@ const LINE_UID_RE = /^U[0-9a-f]{32}$/;
 export const isLineUserId = (s: unknown): s is string => typeof s === "string" && LINE_UID_RE.test(s);
 
 /** จด/อัปเดตคนที่ทักไลน์ร้าน · follow=false = ลูกค้าบล็อก/เลิกเป็นเพื่อน */
-export async function touchContact(sb: Sb, token: string | (() => Promise<string>), userId: string, ev: { follow?: boolean; at?: number; noProfile?: boolean }): Promise<void> {
+export async function touchContact(sb: Sb, token: string | (() => Promise<string>), userId: string, ev: { follow?: boolean; at?: number; noProfile?: boolean; phones?: string[]; text?: string }): Promise<void> {
   if (!isLineUserId(userId)) return;
   if (ev.follow === false) {
     await sb.from("line_contacts").update({ following: false }).eq("line_user_id", userId);
     return;
   }
-  const { data: ex, error } = await sb.from("line_contacts").select("line_user_id, profile_at").eq("line_user_id", userId).maybeSingle();
+  // คอลัมน์เสริม (0181) ยังไม่มี = จดแบบเดิม (รหัสไลน์ + ชื่อ) ต่อไป
+  const wantExtra = !!ev.phones?.length || !!ev.text;
+  let extra = wantExtra;
+  let sel = await sb.from("line_contacts").select(extra ? "line_user_id, profile_at, phones" : "line_user_id, profile_at").eq("line_user_id", userId).maybeSingle();
+  if (sel.error && extra && isMissingColumn(sel.error)) {
+    extra = false;
+    sel = await sb.from("line_contacts").select("line_user_id, profile_at").eq("line_user_id", userId).maybeSingle();
+  }
+  const { data: ex, error } = sel;
   if (error) throw new Error(error.message);
   const stale = !ex?.profile_at || Date.now() - Date.parse(ex.profile_at as string) > PROFILE_TTL_MS;
   // โทเคนแบบฟังก์ชัน = ขอเมื่อต้องดึงชื่อ/รูปจริงเท่านั้น (คนที่รู้จักแล้วไม่ต้องเสียเวลาออกโทเคน)
@@ -257,8 +280,12 @@ export async function touchContact(sb: Sb, token: string | (() => Promise<string
   const seen = new Date(ev.at && Number.isFinite(ev.at) ? ev.at : Date.now()).toISOString();
   const row: Record<string, unknown> = { line_user_id: userId, following: true, last_seen_at: seen };
   if (prof) { row.display_name = prof.displayName; row.picture_url = prof.pictureUrl; row.profile_at = new Date().toISOString(); }
-  const { error: upErr } = await sb.from("line_contacts").upsert(row, { onConflict: "line_user_id" });
-  if (upErr) throw new Error(upErr.message);
+  const more: Record<string, unknown> = {};
+  if (extra && ev.phones?.length) more.phones = mergePhones(ex?.phones as string | null, ev.phones);
+  if (extra && ev.text) { more.last_text = ev.text; more.last_text_at = seen; }
+  let up = await sb.from("line_contacts").upsert({ ...row, ...more }, { onConflict: "line_user_id" });
+  if (up.error && Object.keys(more).length && isMissingColumn(up.error)) up = await sb.from("line_contacts").upsert(row, { onConflict: "line_user_id" });
+  if (up.error) throw new Error(up.error.message);
 }
 
 // ── โหลดนัด ────────────────────────────────────────────────────
@@ -379,6 +406,19 @@ async function loadContacts(sb: Sb, ids: string[]): Promise<Map<string, LineCont
   return out;
 }
 
+/** คนที่ยังเป็นเพื่อนกับร้าน และเคยพิมพ์เบอร์ใดเบอร์หนึ่งในรายการนี้มาในแชท (เบอร์เป็นเลขล้วนเท่านั้น) */
+async function contactsByPhones(sb: Sb, phones: string[]): Promise<LineContact[]> {
+  const keys = phones.filter((p) => /^0\d{8,9}$/.test(p));
+  const out = new Map<string, LineContact>();
+  for (let i = 0; i < keys.length; i += 30) {
+    const ors = keys.slice(i, i + 30).map((p) => `phones.ilike.%${p}%`).join(",");
+    const { data, error } = await sb.from("line_contacts").select(CONTACT_COLS_X).eq("following", true).or(ors).limit(200);
+    if (error) return [];   // คอลัมน์ยังไม่มี / อ่านไม่ได้ = ไม่แนะนำจากเบอร์ (ไม่ล้มทั้งหน้า)
+    for (const c of (data ?? []) as LineContact[]) out.set(c.line_user_id, c);
+  }
+  return [...out.values()];
+}
+
 type FullLog = LogRow & { error?: string | null; to_name?: string | null; sent_at?: string | null; test_mode?: boolean | null; customer_name?: string | null; message?: string | null };
 const LOG_COLS = "id, kind, ref_id, appt_date, line_user_id, status, http_status, retry_key, error, to_name, customer_name, message, test_mode, created_at, sent_at";
 
@@ -421,7 +461,7 @@ export async function buildOverview(days = 7): Promise<Overview> {
     loadAppointments(sb, today, to, config),
     tokP.then((t) => (t.token ? getBotInfo(t.token) : { bot: null, error: t.error })),
     tokP.then((t) => getQuota(t.token)),
-    sb.from("line_contacts").select("line_user_id, display_name, picture_url, following, last_seen_at").order("last_seen_at", { ascending: false }).limit(300),
+    contactsQuery((cols) => sb.from("line_contacts").select(cols).order("last_seen_at", { ascending: false }).limit(300)),
     sb.from("line_notify_log").select(LOG_COLS).gte("appt_date", today).lte("appt_date", to).limit(2000),
     sb.from("line_notify_log").select(LOG_COLS).neq("line_user_id", SKIP_USER).order("created_at", { ascending: false }).limit(40),
   ]);
@@ -445,6 +485,9 @@ export async function buildOverview(days = 7): Promise<Overview> {
     base.tester = t ? { line_user_id: t.line_user_id, display_name: t.display_name, following: t.following } : { line_user_id: config.test_user_id, display_name: "", following: false };
   }
 
+  const active = recentContacts.filter((c) => c.following);
+  // คนที่พิมพ์เบอร์ของนัดช่วงนี้มาในแชท แต่ทักนานแล้วจนหลุด 300 คนล่าสุด — ค้นตรงจากฐานข้อมูล (ยังไม่รัน 0181 = ไม่มี)
+  const phoneHits = recentCt.extra ? await contactsByPhones(sb, [...new Set(appts.flatMap((a) => a.phone_all))]) : [];
   const logs = (logsR.data ?? []) as FullLog[];
   base.appts = appts.map((a) => {
     const mine = linksFor(a, links);
@@ -453,8 +496,13 @@ export async function buildOverview(days = 7): Promise<Overview> {
       const c = known.get(l.line_user_id);
       return { link_id: l.id, line_user_id: l.line_user_id, display_name: c?.display_name ?? "", picture_url: c?.picture_url ?? null, following: c?.following ?? false };
     });
-    const suggestions = recipients.length ? [] : suggestContacts(a.line_hint, recentContacts.filter((c) => c.following)).map((c) => ({
-      line_user_id: c.line_user_id, display_name: c.display_name, picture_url: c.picture_url ?? null, last_seen_at: c.last_seen_at ?? null,
+    // แนะนำ: คนที่พิมพ์เบอร์ตรงกับนัดมาในแชท (แน่นสุด) ก่อน แล้วค่อยคนที่ชื่อไลน์คล้ายชื่อที่จดไว้ — ให้คนกดยืนยันเองทั้งคู่
+    const sugSeen = new Set<string>();
+    const suggestions = recipients.length ? [] : [
+      ...suggestByPhone(a.phone_all, [...phoneHits, ...active]).map((c) => ({ c, by: "phone" as const })),
+      ...suggestContacts(a.line_hint, active).map((c) => ({ c, by: "name" as const })),
+    ].filter(({ c }) => (sugSeen.has(c.line_user_id) ? false : (sugSeen.add(c.line_user_id), true))).slice(0, 4).map(({ c, by }) => ({
+      line_user_id: c.line_user_id, display_name: c.display_name, picture_url: c.picture_url ?? null, last_seen_at: c.last_seen_at ?? null, by,
     }));
     const sent = logs
       .filter((l) => l.kind === a.kind && l.ref_id === a.ref_id && l.appt_date === a.date && l.line_user_id !== SKIP_USER)
