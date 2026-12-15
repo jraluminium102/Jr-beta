@@ -1,5 +1,6 @@
 import { readXlsx, type SheetGrid } from "./xlsx-read";
 import { fixThai, type FixChange } from "./thai-fix";
+import { DEFAULT_FOOTER_NOTES } from "./engine.mjs";
 
 /**
  * แปลงใบเสนอราคา .xlsx ของผู้รับเหมา → โครงข้อมูลใบเสนอของเรา
@@ -26,6 +27,8 @@ export type ImportedItem = {
   source: "import";
   /** ยอดในไฟล์ต้นฉบับ — ใช้เตือนถ้าคิดใหม่แล้วไม่ตรง (ช่างพิมพ์ยอดทับสูตรบ่อย) */
   raw_total: number;
+  /** ข้อความก่อนแก้คำ — หน้าตรวจใช้แก้ใหม่ตามคำที่ติ๊กไว้ (ติ๊กออก = คงคำเดิม) */
+  raw: { group_label: string; name: string; unit: string; remark: string };
 };
 
 export type ImportResult = {
@@ -40,6 +43,13 @@ export type ImportResult = {
   warnings: string[];
   /** ใบเบิกงวดที่ปนมาในไฟล์ (มักเป็น Sheet3) — ข้อความดิบ ให้คนอ่านตรวจเอง */
   installmentText: string[];
+  /** true = ไฟล์ที่โหลดจากเว็บนี้ (ช่างอาจแก้แล้วส่งคืน) — อ่านได้ครบทั้งหมวด/ส่วนลด/หมายเหตุ */
+  ownForm: boolean;
+  rawCustomer: { name: string; address: string };
+  /** มีค่าเฉพาะ ownForm — ใบช่างไม่แตะส่วนลด/หมายเหตุที่กรอกไว้บนเว็บ */
+  discount?: number;
+  note?: string;
+  rawNote?: string;
 };
 
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -134,10 +144,119 @@ function pickQuoteSheet(sheets: SheetGrid[]): SheetGrid | null {
   return best && best.score > 0 ? best.s : null;
 }
 
+const squash = (s: unknown) => String(s ?? "").replace(/\s+/g, "");
+const OWN_H1 = ["ลำดับ", "รายการ", "ปริมาณ", "หน่วย", "ราคา/หน่วย/บาท", "", "", "ราคารวมสุทธิ(บาท)", "หมายเหตุ"];
+const OWN_H2 = ["", "", "", "", "ค่าวัสดุ", "ค่าแรง", "ราคางาน", "", ""];
+
+/** แถวหัวตารางของไฟล์ที่โหลดจากเว็บนี้ (หัวตรงทั้ง 9 ช่อง 2 ชั้น) · ไม่ใช่ = -1 */
+function ownHeaderRow(rows: string[][]): number {
+  for (let r = 0; r < Math.min(15, rows.length - 1); r++) {
+    if (OWN_H1.every((h, c) => squash(rows[r]?.[c]) === h) && OWN_H2.every((h, c) => squash(rows[r + 1]?.[c]) === h)) return r;
+  }
+  return -1;
+}
+
+/**
+ * อ่านไฟล์ที่โหลดจากเว็บนี้ (buildQuoteXlsx) — คอลัมน์ตายตัว ไม่ต้องเดา
+ *   ตัวอ่านแบบใบช่างใช้ไม่ได้: ชื่อหมวด/ยอดรวมอยู่คอลัมน์ A → หมวดหาย ส่วนลด/หมายเหตุหาย และเบอร์บนใบเป็นของช่าง ไม่ใช่ลูกค้า
+ */
+function parseOwnForm(sheet: SheetGrid, head: number): ImportResult {
+  const rows = sheet.rows;
+  const warnings: string[] = [];
+  const all = new Map<string, FixChange>();
+  const collect = (s: string) => {
+    const r = fixThai(s);
+    for (const c of r.changes) all.set(`${c.from}→${c.to}`, c);
+    return r.text;
+  };
+
+  // หัวใบ: "รายการงาน  ชื่อ   ที่อยู่" (คั่นเว้นวรรค 3 ช่อง — ถ้าถูกแก้จนหาย แยกที่ "เลขที่" / เลขบ้านแทน)
+  let rawCustomer = { name: "", address: "" }, dateRaw = "";
+  for (let r = 0; r < head; r++) {
+    const a = String(rows[r]?.[0] ?? "").trim();
+    if (/^รายการงาน/.test(a)) {
+      const t = a.replace(/^รายการงาน\s*/, "");
+      const at = t.search(/\s{3,}/) >= 0 ? t.search(/\s{3,}/) : t.search(/\s(?:บ้าน)?เลขที่|\s\d+\/\d+/);
+      rawCustomer = at > 0 ? { name: t.slice(0, at).trim(), address: t.slice(at).trim() } : { name: t.trim(), address: "" };
+    } else if (/^วันที่/.test(a)) dateRaw = a.replace(/^วันที่\s*/, "");
+  }
+
+  const items: ImportedItem[] = [];
+  const notes: string[] = [];
+  let group = "", discount = 0, net: number | null = null;
+  let zone: "table" | "notes" | "after" = "table";
+  const price = (s: string) => (s === "" || s === "-" ? null : toNum(s));
+
+  for (let r = head + 2; r < rows.length; r++) {
+    const row = rows[r] ?? [];
+    const a = cell(row, 0);
+    const filled = row.filter((v) => String(v ?? "").trim());
+    // แถวยอดรวม (ในตาราง = คอลัมน์ A · ท้ายใบ = คอลัมน์ D) — คิดใหม่เองจากรายการ เก็บแค่ส่วนลดกับยอดสุทธิไว้เทียบ
+    const label = a || cell(row, 3);
+    if (!cell(row, 1) && cell(row, 7) !== "" && /^(ยอดโดยรวม|ยอดรวม|รวมเป็นเงิน|ส่วนลด)/.test(label)) {
+      if (/^ส่วนลด/.test(label)) discount = Math.abs(toNum(cell(row, 7)));
+      else if (label === "ยอดโดยรวมสุทธิ") net = toNum(cell(row, 7));
+      continue;
+    }
+    if (/^หมายเหตุ\s*:/.test(a)) zone = "notes";
+    if (zone === "notes") {
+      if (!filled.length) { zone = "after"; continue; }
+      const t = a.replace(/^หมายเหตุ\s*:\s*/, "").trim();
+      if (t && !DEFAULT_FOOTER_NOTES.some((d: string) => squash(d) === squash(t))) notes.push(t);
+      continue;
+    }
+    if (zone === "after" || !filled.length) continue;
+
+    const rawName = cell(row, 1);
+    const isSeq = /^\d+([.,]\d+)?$/.test(a);
+    // ชื่อหมวด = มีแต่ข้อความในคอลัมน์ A (หรือช่างพิมพ์หมวดใหม่ไว้ช่องรายการ โดยไม่มีเลขลำดับ/ตัวเลขใด ๆ)
+    if (a && !isSeq && !rawName) { group = a; continue; }
+    if (!a && rawName && ![2, 4, 5, 6, 7].some((c) => cell(row, c))) { group = rawName; continue; }
+    if (!rawName) {
+      if (toNum(cell(row, 7)) || toNum(cell(row, 6))) warnings.push(`แถวที่ ${r + 1} มีราคาแต่ไม่มีชื่องาน — ไม่ได้นำเข้า`);
+      continue;
+    }
+
+    const qty = cell(row, 2) === "" ? 1 : toNum(cell(row, 2));
+    const mat = price(cell(row, 4)), lab = price(cell(row, 5));
+    const unitPrice = price(cell(row, 6)) ?? r2((mat ?? 0) + (lab ?? 0));
+    const total = toNum(cell(row, 7));
+    const computed = r2(r2(qty) * unitPrice);
+    // ช่างพิมพ์ยอดทับสูตร → ยึดยอดในไฟล์ (กติกาเดียวกับใบช่าง)
+    const mismatch = !!total && Math.abs(total - computed) > 0.5;
+    const unit_price = mismatch && qty ? r2(total / qty) : unitPrice;
+    if (mismatch) warnings.push(`“${rawName.slice(0, 40)}” — ยอดในไฟล์ ${total.toLocaleString()} แต่ ${qty} × ${unitPrice.toLocaleString()} = ${computed.toLocaleString()} → ใช้ยอดในไฟล์`);
+    if ((mat != null || lab != null) && Math.abs((mat ?? 0) + (lab ?? 0) - unit_price) > 0.5) {
+      warnings.push(`“${rawName.slice(0, 40)}” — ค่าวัสดุ + ค่าแรง = ${r2((mat ?? 0) + (lab ?? 0)).toLocaleString()} ไม่ตรงกับราคางาน ${unit_price.toLocaleString()} → ยอดคิดจากราคางาน`);
+    }
+    const raw = { group_label: group, name: rawName, unit: cell(row, 3), remark: cell(row, 8) };
+    items.push({
+      group_label: collect(raw.group_label), name: collect(raw.name), qty, unit: collect(raw.unit), remark: collect(raw.remark),
+      material_price: mat, labor_price: lab, unit_price, line_total: r2(r2(qty) * unit_price),
+      source: "import", raw_total: total, raw,
+    });
+  }
+
+  const computedTotal = r2(items.reduce((s, it) => s + it.line_total, 0));
+  const statedTotal = net == null ? null : r2(net + discount);
+  if (statedTotal != null && Math.abs(statedTotal - computedTotal) > 0.5) {
+    warnings.push(`ยอดรวมในไฟล์ ${statedTotal.toLocaleString()} ไม่ตรงกับผลบวกรายการ ${computedTotal.toLocaleString()}`);
+  }
+  const rawNote = notes.join("\n");
+  return {
+    ownForm: true, sheetName: sheet.name, rawCustomer,
+    customer: { name: collect(rawCustomer.name), address: collect(rawCustomer.address), phone: "" },
+    issueDateRaw: dateRaw, items, statedTotal, computedTotal, discount, rawNote, note: collect(rawNote),
+    changes: [...all.values()], warnings, installmentText: [],
+  };
+}
+
 export function importQuoteXlsx(buf: Buffer): ImportResult {
   const sheets = readXlsx(buf);
   const sheet = pickQuoteSheet(sheets);
   if (!sheet) throw new Error("ไม่พบชีตที่เป็นใบเสนอราคาในไฟล์นี้");
+  const own = ownHeaderRow(sheet.rows);
+  if (own >= 0) return parseOwnForm(sheet, own);
 
   const rows = sheet.rows;
   const warnings: string[] = [];
@@ -158,13 +277,10 @@ export function importQuoteXlsx(buf: Buffer): ImportResult {
   }
   // ชื่อลูกค้า = คำนำหน้า + ชื่อ · ที่อยู่ = ตั้งแต่ "เลขที่/บ้านเลขที่" หรือเลขบ้าน (123/45) เป็นต้นไป
   const addrAt = custRaw.search(/\s(?:บ้าน)?เลขที่\s*|\s\d+\/\d+/);
-  const customer = addrAt > 0
-    ? {
-        name: collect(custRaw.slice(0, addrAt)).trim(),
-        address: collect(custRaw.slice(addrAt).replace(/^\s*(?:บ้าน)?เลขที่\s*/, "")).trim(),
-        phone,
-      }
-    : { name: collect(custRaw).trim(), address: "", phone };
+  const rawCustomer = addrAt > 0
+    ? { name: custRaw.slice(0, addrAt), address: custRaw.slice(addrAt).replace(/^\s*(?:บ้าน)?เลขที่\s*/, "") }
+    : { name: custRaw, address: "" };
+  const customer = { name: collect(rawCustomer.name).trim(), address: collect(rawCustomer.address).trim(), phone };
 
   // ── ตาราง ──
   const det = detectColumns(rows);
@@ -173,7 +289,7 @@ export function importQuoteXlsx(buf: Buffer): ImportResult {
 
   const items: ImportedItem[] = [];
   let statedTotal: number | null = null;
-  let group = "";
+  let group = "", rawGroup = "";
   let junkRows = 0;
 
   for (let r = det.header + 2; r < rows.length; r++) {
@@ -193,7 +309,8 @@ export function importQuoteXlsx(buf: Buffer): ImportResult {
 
     // หัวข้อหมวด = มีชื่อ แต่ไม่มีปริมาณและไม่มียอด
     if (hasText(rawName) && qty === 0 && total === 0) {
-      group = collect(rawName).replace(/\($/, "").trim();
+      rawGroup = rawName.replace(/\($/, "").trim();
+      group = collect(rawGroup);
       continue;
     }
 
@@ -225,6 +342,7 @@ export function importQuoteXlsx(buf: Buffer): ImportResult {
       remark: c.remark >= 0 ? collect(cell(row, c.remark)) : "",
       source: "import",
       raw_total: total,
+      raw: { group_label: rawGroup, name: rawName, unit: cell(row, c.unit) || "งาน", remark: c.remark >= 0 ? cell(row, c.remark) : "" },
     });
 
     // ยอดในไฟล์ไม่ตรงกับ ปริมาณ × ราคา (ช่างพิมพ์ทับสูตร)
@@ -252,8 +370,10 @@ export function importQuoteXlsx(buf: Buffer): ImportResult {
   }
 
   return {
+    ownForm: false,
     sheetName: sheet.name,
     customer,
+    rawCustomer,
     issueDateRaw: dateRaw,
     items,
     statedTotal,

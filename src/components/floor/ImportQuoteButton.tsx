@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { baht } from "@/lib/money";
 import Icon from "@/components/Icon";
+import { changeKey } from "@/lib/floor-calc/thai-fix";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Parsed = any;
@@ -13,7 +14,7 @@ type Parsed = any;
  * ทำไมต้องมีจอตรวจก่อน: ช่างเป็นผู้ใหญ่ ไฟล์มักมีปัญหา — สะกดผิด ตารางเลื่อน ชีทเกิน
  * ใบเบิกงวดปนมา ยอดพิมพ์ทับสูตร · ระบบ**เดาให้แต่ไม่ตัดสินใจแทน** โชว์ทุกอย่างที่แก้/ที่สงสัย
  */
-export default function ImportQuoteButton({ onImport }: { onImport: (p: Parsed, applySuggest: string[]) => void }) {
+export default function ImportQuoteButton({ onImport }: { onImport: (p: Parsed, picked: Set<string>) => void }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -31,7 +32,7 @@ export default function ImportQuoteButton({ onImport }: { onImport: (p: Parsed, 
       if (!res.ok || !json.success) throw new Error(json.error ?? "อ่านไฟล์ไม่สำเร็จ");
       setParsed(json.data);
       // ติ๊กเฉพาะคำที่มั่นใจไว้ให้ก่อน (กลุ่ม "เสนอ" ต้องกดเอง)
-      setPicked(new Set(json.data.changes.filter((c: Parsed) => c.sure).map((c: Parsed) => `${c.from}→${c.to}`)));
+      setPicked(new Set<string>(json.data.changes.filter((c: Parsed) => c.sure).map(changeKey)));
     } catch (e) {
       setErr(e instanceof Error ? e.message : "อ่านไฟล์ไม่สำเร็จ");
     } finally {
@@ -49,10 +50,7 @@ export default function ImportQuoteButton({ onImport }: { onImport: (p: Parsed, 
 
   const confirm = () => {
     if (!parsed) return;
-    const suggestKeys = parsed.changes
-      .filter((c: Parsed) => !c.sure && picked.has(`${c.from}→${c.to}`))
-      .map((c: Parsed) => c.from);
-    onImport(parsed, suggestKeys);
+    onImport(parsed, picked);
     setParsed(null);
   };
 
@@ -62,7 +60,7 @@ export default function ImportQuoteButton({ onImport }: { onImport: (p: Parsed, 
         onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); }} />
       <button type="button" onClick={() => fileRef.current?.click()} disabled={busy}
         className="press rounded-xl border border-gray-300 px-4 py-2.5 text-sm font-medium inline-flex items-center gap-1.5 disabled:opacity-50">
-        <Icon name="file" size={16} /> {busy ? "กำลังอ่านไฟล์…" : "อัปโหลดใบของผู้รับเหมา (.xlsx)"}
+        <Icon name="file" size={16} /> {busy ? "กำลังอ่านไฟล์…" : "อัปโหลด Excel ตรวจคำผิด (.xlsx)"}
       </button>
 
       {err && (
@@ -107,7 +105,17 @@ export default function ImportQuoteButton({ onImport }: { onImport: (p: Parsed, 
                 </div>
               </div>
 
+              {/* ไฟล์ที่โหลดจากเว็บนี้ — บอกว่าอะไรจะถูกแทนที่ */}
+              {parsed.ownForm && (
+                <p className="text-sm text-ink-2">
+                  ไฟล์นี้โหลดจากเว็บ — นำเข้าแล้ว ชื่อ ที่อยู่ รายการ ส่วนลด ({baht(parsed.discount ?? 0)} บาท) และหมายเหตุ จะเป็นตามไฟล์ · ยังไม่บันทึกจนกว่าจะกดบันทึก
+                </p>
+              )}
+
               {/* คำที่แก้ */}
+              {parsed.changes.length === 0 && (
+                <p className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-900">ไม่พบคำผิดที่ระบบรู้จัก</p>
+              )}
               {parsed.changes.length > 0 && (
                 <div>
                   <h4 className="font-semibold text-sm mb-1.5">
@@ -115,7 +123,7 @@ export default function ImportQuoteButton({ onImport }: { onImport: (p: Parsed, 
                   </h4>
                   <div className="rounded-xl border divide-y">
                     {parsed.changes.map((c: Parsed) => {
-                      const k = `${c.from}→${c.to}`;
+                      const k = changeKey(c);
                       return (
                         <label key={k} className="flex items-start gap-2.5 px-3 py-2 text-sm cursor-pointer hover:bg-gray-50">
                           <input type="checkbox" checked={picked.has(k)} onChange={() => toggle(k)} className="mt-1" />

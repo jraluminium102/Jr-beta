@@ -41,7 +41,7 @@ export default async function FloorWorkPage({ params }: { params: { id: string }
           <Link href={`/floor-works/${q.id}/print?auto=1`} target="_blank"
             className="press rounded-xl border border-gray-300 px-4 py-2 text-sm font-medium">พิมพ์ใบเสนอ / PDF</Link>
           <a href={`/api/floor-quotations/${q.id}/xlsx`}
-            className="press rounded-xl border border-gray-300 px-4 py-2 text-sm font-medium">Excel</a>
+            className="press rounded-xl border border-gray-300 px-4 py-2 text-sm font-medium">เซฟเป็น Excel</a>
           <Link href={`/floor-works/${q.id}/installments`}
             className="press rounded-xl border border-gray-300 px-4 py-2 text-sm font-medium">ใบเบิกงวด</Link>
         </div>

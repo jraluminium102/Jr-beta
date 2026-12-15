@@ -69,7 +69,7 @@ function zip(files: { name: string; data: Buffer }[]): Buffer {
 }
 
 const esc = (s: string) =>
-  String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+  String(s).replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;").replace(/\n/g, "&#10;");
 
 const colName = (n: number) => {
@@ -93,19 +93,37 @@ export const S = {
   note: 10,     // หมายเหตุ ตัวเล็ก ตัดคำ
 } as const;
 
-export type Cell = { v: string | number; s?: number };
+/** สไตล์ใบเสนองานพื้น — ถอดจากหน้าพิมพ์ FloorQuoteSheet (สี/เส้น/ขนาดเดียวกัน) · แยกจากชุดบนที่รายงานภาษีใช้อยู่ */
+export const Q = {
+  title: 11, info: 12, infoR: 13, th: 14, td: 15, tdC: 16, num: 17, remark: 18, group: 19,
+  subLbl: 20, subNum: 21, note: 22, sumLbl: 23, sumNum: 24, discNum: 25, grandLbl: 26, grandNum: 27,
+  sig: 28, sigLine: 29, sigDate: 30, dash: 31, infoB: 32,
+} as const;
+
+/** f = สูตร (v = ค่าที่คิดไว้แล้ว) · lead = ข้อความนำหน้าตัวหนาในช่องเดียวกัน */
+export type Cell = { v: string | number; s?: number; f?: string; lead?: string };
 export type Row = Cell[];
 
 const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-<numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.00"/></numFmts>
-<fonts count="6">
+<numFmts count="2"><numFmt numFmtId="164" formatCode="#,##0.00"/><numFmt numFmtId="165" formatCode="#,##0.00&quot; บาท&quot;"/></numFmts>
+<fonts count="16">
 <font><sz val="11"/><name val="Tahoma"/></font>
 <font><b/><sz val="16"/><name val="Tahoma"/></font>
 <font><sz val="10"/><color rgb="FF6D616A"/><name val="Tahoma"/></font>
 <font><b/><sz val="10"/><color rgb="FFA8425A"/><name val="Tahoma"/></font>
 <font><sz val="10"/><name val="Tahoma"/></font>
 <font><b/><sz val="11"/><color rgb="FFA8425A"/><name val="Tahoma"/></font>
+<font><sz val="10"/><color rgb="FF1F2127"/><name val="Leelawadee UI"/></font>
+<font><b/><sz val="16"/><color rgb="FF1F2127"/><name val="Leelawadee UI"/></font>
+<font><b/><sz val="10"/><color rgb="FFA8425A"/><name val="Leelawadee UI"/></font>
+<font><b/><sz val="10"/><color rgb="FF1F2127"/><name val="Leelawadee UI"/></font>
+<font><sz val="9"/><color rgb="FF374151"/><name val="Leelawadee UI"/></font>
+<font><sz val="11"/><color rgb="FF6B7280"/><name val="Leelawadee UI"/></font>
+<font><sz val="11"/><color rgb="FFB91C1C"/><name val="Leelawadee UI"/></font>
+<font><b/><sz val="13"/><color rgb="FFA8425A"/><name val="Leelawadee UI"/></font>
+<font><sz val="9"/><color rgb="FF1F2127"/><name val="Leelawadee UI"/></font>
+<font><sz val="11"/><color rgb="FF1F2127"/><name val="Leelawadee UI"/></font>
 </fonts>
 <fills count="4">
 <fill><patternFill patternType="none"/></fill>
@@ -113,12 +131,14 @@ const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <fill><patternFill patternType="solid"><fgColor rgb="FFFAEDF0"/><bgColor indexed="64"/></patternFill></fill>
 <fill><patternFill patternType="solid"><fgColor rgb="FFFDF3F5"/><bgColor indexed="64"/></patternFill></fill>
 </fills>
-<borders count="2">
+<borders count="4">
 <border><left/><right/><top/><bottom/><diagonal/></border>
 <border><left style="thin"><color rgb="FFB0A8AC"/></left><right style="thin"><color rgb="FFB0A8AC"/></right><top style="thin"><color rgb="FFB0A8AC"/></top><bottom style="thin"><color rgb="FFB0A8AC"/></bottom><diagonal/></border>
+<border><left style="thin"><color rgb="FF9CA3AF"/></left><right style="thin"><color rgb="FF9CA3AF"/></right><top style="thin"><color rgb="FF9CA3AF"/></top><bottom style="thin"><color rgb="FF9CA3AF"/></bottom><diagonal/></border>
+<border><left/><right/><top style="thin"><color rgb="FF9CA3AF"/></top><bottom/><diagonal/></border>
 </borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="11">
+<cellXfs count="33">
 <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
 <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
 <xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>
@@ -130,6 +150,28 @@ const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <xf numFmtId="0" fontId="5" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
 <xf numFmtId="164" fontId="5" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
 <xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>
+<xf numFmtId="0" fontId="7" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="0" fontId="15" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="top" wrapText="1"/></xf>
+<xf numFmtId="0" fontId="15" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="top"/></xf>
+<xf numFmtId="0" fontId="8" fillId="2" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+<xf numFmtId="0" fontId="6" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="top" wrapText="1"/></xf>
+<xf numFmtId="0" fontId="6" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="top" wrapText="1"/></xf>
+<xf numFmtId="164" fontId="6" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="top"/></xf>
+<xf numFmtId="0" fontId="14" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="top" wrapText="1"/></xf>
+<xf numFmtId="0" fontId="8" fillId="3" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>
+<xf numFmtId="0" fontId="9" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf>
+<xf numFmtId="164" fontId="9" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+<xf numFmtId="0" fontId="10" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="top" wrapText="1"/></xf>
+<xf numFmtId="0" fontId="11" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+<xf numFmtId="165" fontId="15" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+<xf numFmtId="165" fontId="12" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+<xf numFmtId="0" fontId="13" fillId="0" borderId="3" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+<xf numFmtId="165" fontId="13" fillId="0" borderId="3" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+<xf numFmtId="0" fontId="15" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+<xf numFmtId="0" fontId="15" fillId="0" borderId="3" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="0" fontId="11" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="0" fontId="6" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="top"/></xf>
+<xf numFmtId="0" fontId="9" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="left" vertical="top" wrapText="1"/></xf>
 </cellXfs>
 </styleSheet>`;
 
@@ -142,6 +184,10 @@ export type SheetSpec = {
   merges?: string[];
   /** ความสูงแถว (1-based) เช่น { 1: 26 } */
   heights?: Record<number, number>;
+  /** หน้าตาแบบกระดาษ: ไม่โชว์เส้นตาราง จัดกลางหน้า ขอบเท่าหน้าพิมพ์ (14 มม.) */
+  paper?: boolean;
+  /** แถวหัวตารางที่ซ้ำทุกหน้าตอนพิมพ์ เช่น [5, 6] */
+  repeatRows?: [number, number];
 };
 
 export function writeXlsx(sheets: SheetSpec[]): Buffer {
@@ -156,8 +202,10 @@ export function writeXlsx(sheets: SheetSpec[]): Buffer {
         if (c == null) return "";
         const ref = `${colName(i + 1)}${rn}`;
         const s = c.s ? ` s="${c.s}"` : "";
+        if (c.f) return `<c r="${ref}"${s}><f>${esc(c.f)}</f><v>${c.v}</v></c>`;
         if (typeof c.v === "number") return `<c r="${ref}"${s}><v>${c.v}</v></c>`;
         if (c.v === "") return `<c r="${ref}"${s}/>`;
+        if (c.lead) return `<c r="${ref}"${s} t="inlineStr"><is><r><rPr><b/><sz val="11"/><color rgb="FF1F2127"/><rFont val="Leelawadee UI"/></rPr><t xml:space="preserve">${esc(c.lead)}</t></r><r><rPr><sz val="11"/><color rgb="FF1F2127"/><rFont val="Leelawadee UI"/></rPr><t xml:space="preserve">${esc(String(c.v))}</t></r></is></c>`;
         return `<c r="${ref}"${s} t="inlineStr"><is><t xml:space="preserve">${esc(String(c.v))}</t></is></c>`;
       }).join("");
       return `<row r="${rn}"${h ? ` ht="${h}" customHeight="1"` : ""}>${body}</row>`;
@@ -166,8 +214,11 @@ export function writeXlsx(sheets: SheetSpec[]): Buffer {
       ? `<mergeCells count="${sp.merges.length}">${sp.merges.map((m) => `<mergeCell ref="${m}"/>`).join("")}</mergeCells>`
       : "";
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>${cols}<sheetData>${rows}</sheetData>${merges}<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/></worksheet>`;
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>${sp.paper ? '<sheetViews><sheetView showGridLines="0" workbookViewId="0"/></sheetViews>' : ""}${cols}<sheetData>${rows}</sheetData>${merges}${sp.paper ? '<printOptions horizontalCentered="1"/><pageMargins left="0.55" right="0.55" top="0.55" bottom="0.55" header="0.3" footer="0.3"/>' : '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>'}<pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/></worksheet>`;
   };
+
+  const titles = sheets.map((s, i) => s.repeatRows
+    ? `<definedName name="_xlnm.Print_Titles" localSheetId="${i}">'${esc(s.name).replace(/'/g, "''")}'!$${s.repeatRows[0]}:$${s.repeatRows[1]}</definedName>` : "").join("");
 
   const files: { name: string; data: Buffer }[] = [
     {
@@ -189,7 +240,7 @@ ${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
     {
       name: "xl/workbook.xml",
       data: Buffer.from(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.map((s, i) => `<sheet name="${esc(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`, "utf8"),
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${sheets.some((s) => s.paper) ? "<bookViews><workbookView/></bookViews>" : ""}<sheets>${sheets.map((s, i) => `<sheet name="${esc(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets>${titles ? `<definedNames>${titles}</definedNames>` : ""}</workbook>`, "utf8"),
     },
     {
       name: "xl/_rels/workbook.xml.rels",

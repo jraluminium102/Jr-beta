@@ -15,7 +15,13 @@ import {
   MIN_SPAN, MAX_SPAN, demoPrice, DEMO_WORKS, DEMO_BANDS,
   demoItem, parseNum, lineTotalOf, netTotal,
 } from "../src/lib/floor-calc/engine.mjs";
-import { fixThai } from "../src/lib/floor-calc/thai-fix.ts";
+import { fixThai, changeKey } from "../src/lib/floor-calc/thai-fix.ts";
+import { registerHooks } from "node:module";
+// ไฟล์ .ts ฝั่งเว็บ import กันแบบไม่ใส่นามสกุล — ให้ node หาเจอ
+registerHooks({ resolve: (s, c, n) => n(/^\.\/[\w-]+$/.test(s) ? s + ".ts" : s, c) });
+const { buildQuoteXlsx } = await import("../src/lib/floor-calc/quote-xlsx.ts");
+const { importQuoteXlsx } = await import("../src/lib/floor-calc/import-quote.ts");
+const { writeXlsx } = await import("../src/lib/floor-calc/xlsx-write.ts");
 
 let failed = 0;
 const bad = (msg) => { failed++; console.log("  ❌ " + msg); };
@@ -428,6 +434,54 @@ console.log("\n═══ ⑫ แก้คำผิด ไมโครไพล�
   const c = fixThai("ไมโครไพล์ กับ ไมร์โคร์ไฟย์").changes;
   if (!T.length && c.length === 1 && c[0].from === "ไมร์โคร์ไฟย์" && c[0].to === "ไมโครไพล์") ok("คำติดกันไม่ถูกกิน · ป้ายแก้คำโชว์เฉพาะคำที่ผิด");
   else bad("คำติดกัน/ป้าย: " + JSON.stringify([T, c]));
+}
+
+// ═══ ⑬ เซฟเป็น Excel → อัปกลับเข้าเว็บ ต้องได้ของเดิมครบ (เจ้าของสั่ง 15 ธ.ค.69) ═══
+console.log("\n═══ ⑬ เซฟเป็น Excel → อัปกลับ ═══");
+{
+  const it = (g, name, qty, unit, m, l, p, remark = "") => ({ group_label: g, name, qty, unit, material_price: m, labor_price: l, unit_price: p, remark, line_total: lineTotalOf({ qty, unit_price: p }) });
+  const base = { customer: { name: "คุณทดสอบ ใจดี", address: "55/147 ซ.2/3 หมู่บ้านพฤกษ์ลดา 1 จ.ปทุมธานี 12150" }, issueDate: "2026-12-15", revLabel: " (Rev02)", contractor: { name: "ช่าง", phone: "081-234-5678" } };
+  const A = "งานโครงสร้างหลังบ้าน", B = "งานพื้นและผนัง";
+  const full = [
+    it(A, "งานตอกเข็มไมโครไพล์ I18 ยาว 6 ม.", 6, "ต้น", null, null, 11000),
+    it(A, "งานผูกเหล็กเทฟุตติ้ง 50x50x50 เหล็ก DB12\n-รวมค่าแรงเท\n-ไม่รวมขนดิน", 6, "หลุม", 1500, 1000, 2500, "งานเพิ่ม"),
+    it(A, "คาน 0.20×0.40 <A&B> \"ก\"", 27.25, "ม.", 1200, 1000, 2200),
+    it(B, "งานปูกระเบื้อง", 18.5, "ตร.ม.", 0, 850, 850), it(B, "แถมเก็บงานสี", 1, "งาน", null, null, 0, "แถม"),
+  ];
+  const CASES = {
+    "2 หมวด + ส่วนลด + หมายเหตุ + งวด": { ...base, items: full, discount: 5000, note: "เข้าหน้างานได้เฉพาะวันธรรมดา", installments: [{ label: "มัดจำ", amount: 50000 }, { label: "งวด 1", amount: 1000, work_items: "ตอกเข็ม\nเทฟุตติ้ง" }] },
+    "หมวดเดียวไม่มีชื่อ": { ...base, items: full.slice(0, 3).map((x) => ({ ...x, group_label: "" })) },
+    "หมวดเดียวมีชื่อ": { ...base, items: full.slice(3), discount: 100 },
+    "หมวดแรกไม่มีชื่อ + ไม่มีที่อยู่": { ...base, customer: { name: "คุณเอ" }, items: [{ ...full[0], group_label: "" }, full[3]] },
+    "ใบยาว 60 บรรทัด": { ...base, items: Array.from({ length: 60 }, (_, i) => it(i < 30 ? A : B, `งานที่ ${i + 1}`, i + 0.5, "งาน", null, 99.99, 99.99)) },
+  };
+  const F = ["group_label", "name", "qty", "unit", "material_price", "labor_price", "unit_price", "remark", "line_total"];
+  const only = (x) => JSON.stringify(x.map((i) => F.map((k) => i[k])));
+  for (const [label, q] of Object.entries(CASES)) {
+    const r = importQuoteXlsx(buildQuoteXlsx(q));
+    const errs = [];
+    if (!r.ownForm) errs.push("ไม่รู้ว่าเป็นไฟล์ของเว็บ");
+    if (only(r.items) !== only(q.items)) errs.push("รายการไม่ตรง " + only(r.items).slice(0, 300));
+    if (r.customer.name !== q.customer.name || r.customer.address !== (q.customer.address ?? "")) errs.push("ลูกค้า " + JSON.stringify(r.customer));
+    if (r.customer.phone) errs.push("เอาเบอร์ช่างมาเป็นเบอร์ลูกค้า");
+    if (r.discount !== (q.discount ?? 0) || r.note !== (q.note ?? "")) errs.push(`ส่วนลด/หมายเหตุ ${r.discount} ${r.note}`);
+    if (r.statedTotal !== sumItems(q.items)) errs.push(`ยอดในไฟล์ ${r.statedTotal} ≠ ${sumItems(q.items)}`);
+    if (r.warnings.length || r.changes.length) errs.push("เตือนเกิน: " + [...r.warnings, ...r.changes.map(changeKey)].join(" / "));
+    if (errs.length) bad(`${label}: ${errs.join(" · ")}`); else ok(`${label} — ${q.items.length} บรรทัด ได้ครบเท่าเดิม`);
+  }
+
+  // ใบเก่าที่มีคำผิด → เซฟ → อัปกลับ = ตรวจเจอ · ติ๊กออก = คงคำเดิม
+  const typo = { ...base, items: [it(A, "งานตอกเข็มไมร์โคร์ไฟย์", 2, "ต้น", null, null, 100), it(A, "งานผูกเหล็กเทฟรุตติง", 1, "หลุม", null, null, 50)] };
+  const r = importQuoteXlsx(buildQuoteXlsx(typo));
+  const keep = fixThai(r.items[0].raw.name, (c) => changeKey(c) !== "ไมร์โคร์ไฟย์→ไมโครไพล์").text;
+  if (r.items[0].name === "งานตอกเข็มไมโครไพล์" && r.items[1].name === "งานผูกเหล็กเทฟุตติ้ง" && r.changes.length === 2 && keep === "งานตอกเข็มไมร์โคร์ไฟย์") ok("ใบเก่ามีคำผิด อัปกลับแล้วแก้ให้ · ติ๊กออกแล้วไม่แก้");
+  else bad("ตรวจคำผิดตอนอัปกลับ: " + JSON.stringify([r.items.map((x) => x.name), r.changes, keep]));
+
+  // ใบช่าง (หัวตารางไม่ใช่ของเว็บ) ยังเข้าตัวอ่านเดิม
+  const C = (rows) => writeXlsx([{ name: "ใบ", rows: rows.map((x) => x.map((v) => ({ v }))) }]);
+  const ch = importQuoteXlsx(C([["เอกสารแสดงปริมาณ"], ["รายการงาน คุณเอ เลขที่ 1/2"], ["ลำดับ", "รายการ", "ปริมาณ", "หน่วย", "ค่าวัสดุ", "ค่าแรง", "ราคางาน", "ราคารวม"], [""], ["1", "งานตอกเข็มฟรุตติ้ง", 4, "ต้น", 1000, 500, 1500, 6000], ["2", "งานเทพื้น", 2, "งาน", 100, 50, 150, 300]]));
+  if (!ch.ownForm && ch.items.length === 2 && ch.items[0].name === "งานตอกเข็มฟุตติ้ง" && ch.items[0].raw.name === "งานตอกเข็มฟรุตติ้ง" && ch.discount === undefined) ok("ใบช่างยังอ่านแบบเดิม ไม่แตะส่วนลด/หมายเหตุ");
+  else bad("ใบช่าง: " + JSON.stringify(ch).slice(0, 300));
 }
 
 console.log(`\n═══ สรุป: ${failed === 0 ? "✅ ผ่านทั้งหมด" : `❌ ไม่ผ่าน ${failed} ข้อ`} ═══`);

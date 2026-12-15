@@ -102,8 +102,10 @@ export function readXlsx(buf: Buffer): SheetGrid[] {
     if (!xml) { sheets.push({ name, rows: [] }); continue; } // chartsheet ฯลฯ
 
     const rows: string[][] = [];
-    for (const rm of xml.matchAll(/<row[^>]*?r="(\d+)"[^>]*>([\s\S]*?)<\/row>/g)) {
+    // แถวว่างที่ Excel บันทึกมาเป็น <row .../> (ปิดในตัว) ต้องแยกออก — เดิมกลืนแถวถัดไปมาเป็นของตัวเอง บรรทัดเลื่อน
+    for (const rm of xml.matchAll(/<row\b[^>]*?\br="(\d+)"[^>]*?(?:\/>|>([\s\S]*?)<\/row>)/g)) {
       const rIdx = Number(rm[1]) - 1;
+      if (rm[2] == null) { rows[rIdx] = []; continue; }
       const cells: string[] = [];
       for (const cm of rm[2].matchAll(/<c\s+r="([A-Z]+\d+)"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
         const c = colOf(cm[1]) - 1;

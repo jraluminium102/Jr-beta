@@ -57,7 +57,7 @@ export default async function FloorPrintPage({
           </span>
           <a href={`/api/floor-quotations/${q.id}/xlsx`}
             className="press rounded-xl border border-gray-300 px-4 py-2.5 text-sm font-medium">
-            โหลด Excel
+            เซฟเป็น Excel
           </a>
           <PrintButton />
         </div>
@@ -67,7 +67,7 @@ export default async function FloorPrintPage({
       <div className="no-print mx-auto mt-3 max-w-[210mm] rounded-xl border border-sky-300 bg-sky-50 px-4 py-2.5 text-sm text-sky-900">
         อยากได้เป็นไฟล์ PDF → กดปุ่มพิมพ์ แล้วในช่อง <b>“ปลายทาง / Destination”</b> เลือก <b>“บันทึกเป็น PDF”</b>
         <span className="text-xs block mt-0.5 text-sky-800">
-          Chrome จำค่านี้ไว้ให้ครั้งต่อไป · ถ้าอยากได้ไฟล์ทันทีไม่ต้องผ่านไดอะล็อก ใช้ปุ่ม “โหลด Excel” ได้เลย
+          Chrome จำค่านี้ไว้ให้ครั้งต่อไป · ถ้าอยากได้ไฟล์ทันทีไม่ต้องผ่านไดอะล็อก ใช้ปุ่ม “เซฟเป็น Excel” ได้เลย
         </span>
       </div>
 

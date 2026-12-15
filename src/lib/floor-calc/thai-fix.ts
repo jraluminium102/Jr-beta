@@ -81,33 +81,40 @@ export type FixChange = {
   sure: boolean;
 };
 
+/** กุญแจของ 1 คำที่แก้ — ใช้จำว่าติ๊กคำไหนไว้ */
+export const changeKey = (c: { from: string; to: string }) => `${c.from}→${c.to}`;
+
 export type FixResult = { text: string; changes: FixChange[] };
 
 /**
  * แก้คำในข้อความหนึ่งก้อน
  * @param applySuggest true = ใช้กฎกลุ่ม "เสนอ" ด้วย (ปกติ false — หน้าจอให้ผู้ใช้ติ๊กเอง)
+ *   หรือส่งฟังก์ชันมาเลือกเองรายคำ (หน้าตรวจก่อนนำเข้า: แก้เฉพาะคำที่ติ๊กไว้)
  */
-export function fixThai(input: string, applySuggest = false): FixResult {
+export function fixThai(input: string, applySuggest: boolean | ((c: FixChange) => boolean) = false): FixResult {
   let text = String(input ?? "");
   const changes: FixChange[] = [];
 
-  const run = (rules: Rule[], sure: boolean, apply: boolean) => {
+  const pick = typeof applySuggest === "function" ? applySuggest : null;
+  const run = (rules: Rule[], sure: boolean, applyAll: boolean) => {
     for (const r of rules) {
       const hits = text.match(r.from);
       if (!hits?.length) continue;
+      if (text.replace(r.from, r.to) === text) continue;   // ถูกอยู่แล้ว เช่น DB12 — ไม่ต้องขึ้นว่าแก้
       // label = ข้อความอธิบายที่เขียนไว้เอง (กฎที่มี lookahead/กลุ่มจับ แสดงผลเองแล้วงง)
       const [before, after] = r.label ?? (() => {
         // โชว์เฉพาะแบบที่ผิดจริง (คำที่ถูกอยู่แล้วในข้อความเดียวกันไม่ต้องขึ้น)
         const wrong = [...new Set(hits)].filter((h) => h.replace(r.from, r.to) !== h);
         return [wrong.join(" / "), [...new Set(wrong.map((h) => h.replace(r.from, r.to)))].join(" / ")];
       })();
-      if (apply) text = text.replace(r.from, r.to);
       if (before === after) continue;   // คำที่ถูกอยู่แล้ว (แม็ปเป็นตัวเอง) → ไม่รายงานเป็น "คำที่จะแก้"
-      changes.push({ from: before, to: after, why: r.why, sure });
+      const change: FixChange = { from: before, to: after, why: r.why, sure };
+      if (pick ? pick(change) : applyAll) text = text.replace(r.from, r.to);
+      changes.push(change);
     }
   };
   run(SURE, true, true);
-  run(SUGGEST, false, applySuggest);
+  run(SUGGEST, false, applySuggest === true);
 
   // จัดช่องไฟ: ตัดเว้นวรรคซ้ำ/หัวท้าย (ไม่นับเป็น "แก้คำ" — ไม่ต้องรายงาน)
   text = text.replace(/[ \t ]+/g, " ").replace(/\s*·\s*/g, " · ").trim();

@@ -96,6 +96,8 @@ export default async function FloorWorksPage() {
                     <td className="p-2.5 text-right whitespace-nowrap">
                       <Link href={`/floor-works/${r.id}/print?auto=1`} target="_blank"
                         className="press text-xs text-ink-2 hover:text-brand px-1.5">พิมพ์</Link>
+                      <a href={`/api/floor-quotations/${r.id}/xlsx`}
+                        className="press text-xs text-ink-2 hover:text-brand px-1.5">Excel</a>
                       <Link href={`/floor-works/${r.id}/installments`}
                         className="press text-xs text-ink-2 hover:text-brand px-1.5">งวด</Link>
                     </td>

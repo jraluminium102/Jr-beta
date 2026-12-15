@@ -10,7 +10,7 @@ import { useUnsavedWarning } from "@/lib/useUnsavedWarning";
 import { FloorPlanSvg } from "./FloorPlanSvg";
 import ImportQuoteButton from "./ImportQuoteButton";
 import { FloorQuoteSheet } from "./FloorQuoteSheet";
-import { fixThai } from "@/lib/floor-calc/thai-fix";
+import { fixThai, changeKey } from "@/lib/floor-calc/thai-fix";
 import {
   planFloor, draftItems, quickAdds, quoteFileName, groupNames, addItemToGroup, isExistingPile,
   PILE_TYPES, DEFAULT_CONTRACTOR, DEMO_WORKS, demoItem, demoPrice,
@@ -119,20 +119,19 @@ export default function FloorEditor({
 
   /**
    * นำเข้าจากไฟล์ผู้รับเหมา — ราคาใช้ตามไฟล์ทั้งหมด (เจ้าของสั่ง "ไม่เกี่ยวกับราคาในเว็บ แค่จัดฟอร์ม")
-   * suggestWords = คำกลุ่ม "ไม่แน่ใจ" ที่ผู้ใช้ติ๊กเลือกให้แก้ (กลุ่มมั่นใจแก้มาแล้วจากฝั่ง API)
+   * picked = คำที่ติ๊กไว้ในหน้าตรวจ → แก้ใหม่จากข้อความดิบเฉพาะคำนั้น (เดิมติ๊กคำที่มั่นใจออกแล้วยังโดนแก้อยู่ดี)
    */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const applyImport = (p: any, suggestWords: string[]) => {
-    const applyPicked = (s: string) => {
-      if (!suggestWords.length) return s;
-      // ใช้เฉพาะกฎกลุ่ม "เสนอ" ที่ผู้ใช้ติ๊ก — เทียบจากคำต้นทางที่โชว์ในจอตรวจ
-      const full = fixThai(s, true);
-      return suggestWords.some((w) => s.includes(w)) ? full.text : s;
-    };
-    setItems(p.items.map((it: Item) => ({ ...it, name: applyPicked(it.name), source: "manual" })));
-    if (p.customer?.name) setCName(applyPicked(p.customer.name));
-    if (p.customer?.address) setCAddr(applyPicked(p.customer.address));
+  const applyImport = (p: any, picked: Set<string>) => {
+    const fix = (s: string) => fixThai(s, (c) => picked.has(changeKey(c))).text;
+    setItems(p.items.map(({ raw, ...it }: Item) => ({
+      ...it, group_label: fix(raw.group_label), name: fix(raw.name), unit: fix(raw.unit), remark: fix(raw.remark), source: "manual",
+    })));
+    if (p.rawCustomer?.name) setCName(fix(p.rawCustomer.name));
+    if (p.rawCustomer?.address) setCAddr(fix(p.rawCustomer.address));
     if (p.customer?.phone) setCPhone(p.customer.phone);
+    // ไฟล์ที่โหลดจากเว็บนี้ มีส่วนลด/หมายเหตุครบ → ตามไฟล์ · ใบช่างไม่มี → ไม่แตะของที่กรอกไว้
+    if (p.ownForm) { setDiscount(p.discount ?? 0); setNote(fix(p.rawNote ?? "")); }
     setErr(null);
   };
 
@@ -229,10 +228,10 @@ export default function FloorEditor({
       <section className="card p-4">
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div>
-            <h2 className="font-bold text-ink flex items-center gap-2"><Icon name="file" size={18} /> มีใบของผู้รับเหมาอยู่แล้ว?</h2>
+            <h2 className="font-bold text-ink flex items-center gap-2"><Icon name="file" size={18} /> {mode === "edit" ? "อัปโหลด Excel ตรวจคำผิด / แก้ใบ" : "มีใบเป็นไฟล์ Excel อยู่แล้ว?"}</h2>
             <p className="text-sm text-ink-3 mt-0.5">
-              อัปโหลดไฟล์ Excel ที่ช่างทำมา — ระบบจัดเข้าฟอร์ม แก้คำผิด ตัดชีท/แถวขยะให้
-              <b> ราคาใช้ตามไฟล์เดิมทั้งหมด</b>
+              ใช้ได้ทั้งไฟล์ที่ช่างทำมา และไฟล์ที่โหลดจากเว็บนี้ไปแก้ — ระบบจัดเข้าฟอร์ม ตรวจคำผิดให้ใหม่
+              <b> ราคาใช้ตามไฟล์ทั้งหมด</b>
             </p>
           </div>
           <ImportQuoteButton onImport={applyImport} />
@@ -476,7 +475,7 @@ export default function FloorEditor({
               <>
                 <a href={`/api/floor-quotations/${initial.id}/xlsx`}
                   className="press rounded-xl border border-gray-300 px-4 py-2.5 text-sm font-medium">
-                  โหลด Excel
+                  เซฟเป็น Excel
                 </a>
                 <Link href={`/floor-works/${initial.id}/print?auto=1`} target="_blank"
                   className="press rounded-xl border border-gray-300 px-4 py-2.5 text-sm font-medium">
