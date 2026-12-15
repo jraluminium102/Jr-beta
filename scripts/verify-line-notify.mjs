@@ -134,6 +134,12 @@ eq("จดปนชื่อลูกค้า → เจอไลน์ตร�
 eq("ชื่อไลน์สั้น 2 ตัว ตรงเป๊ะก็แนะนำ", L.suggestContacts("Jo (คุณโจ)", [{ display_name: "JO" }, { display_name: "John" }]).map((c) => c.display_name), ["JO"]);
 eq("คำใบ้สั้นไป = ไม่แนะนำ", L.suggestContacts("a", cs), []);
 eq("คำใบ้ว่าง", L.suggestContacts("", cs), []);
+const sy = [{ display_name: "^^" }, { display_name: "^^ " }, { display_name: "^_^" }, { display_name: "Somchai" }, { display_name: "" }];
+eq("ชื่อไลน์เป็นสัญลักษณ์ล้วน จดปนชื่อลูกค้า", L.suggestContacts("^^ (คุณชยา)", sy).map((c) => c.display_name), ["^^", "^^ "]);
+eq("สัญลักษณ์ล้วน ก่อนคำว่าคุณ", L.suggestContacts("^^คุณชยา", sy).map((c) => c.display_name), ["^^", "^^ "]);
+eq("สัญลักษณ์ตัวเดียว ไม่แนะนำ", L.suggestContacts(". (คุณเอ)", [{ display_name: "." }]), []);
+eq("ชื่อว่างไม่ไปตรงกับคำใบ้ว่าง", L.suggestContacts("(คุณชยา)", sy), []);
+eq("คำใบ้มีตัวหนังสือ ไม่ไปจับชื่อสัญลักษณ์", L.suggestContacts("Mine (คุณติมา)", sy), []);
 
 // ── 0181: หาคนจากสิ่งที่พิมพ์มาในแชท (ไลน์ไม่ส่งชื่อที่ร้านตั้งให้ลูกค้าออกมา) ──
 eq("เบอร์ในแชท: มีขีด", L.phonesInText("ชื่อ ชยา เบอร์ 081-234-5678 ค่ะ"), ["0812345678"]);

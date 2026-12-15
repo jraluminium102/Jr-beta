@@ -339,17 +339,36 @@ export function hintNames(hint: string | null | undefined): string[] {
   return out;
 }
 
+const rawKey = (s: string | null | undefined) => String(s ?? "").normalize("NFKC").replace(/\s+/g, "").toLowerCase();
+/**
+ * ชื่อไลน์ที่เป็น "สัญลักษณ์ล้วน" จากช่องที่จดไว้ เช่น "^^ (คุณชยา)" → "^^" (nameKey ตัดสัญลักษณ์ทิ้งหมดจนว่าง จึงต้องเทียบแยก)
+ *   เอาเฉพาะส่วนหน้า (ก่อนวงเล็บ / ก่อน "คุณ") ที่ไม่มีตัวหนังสือ-ตัวเลขเลย และยาว ≥ 2 ตัว
+ */
+export function hintSymbols(hint: string | null | undefined): string[] {
+  const raw = String(hint ?? "");
+  const noParen = raw.replace(/[(（][^)）]*[)）]?/g, " ");
+  const cut = noParen.indexOf("คุณ");
+  const out: string[] = [];
+  for (const c of [cut > 0 ? noParen.slice(0, cut) : "", noParen]) {
+    const k = rawKey(c);
+    if (k.length >= 2 && !nameKey(c) && !out.includes(k)) out.push(k);
+  }
+  return out;
+}
+
 /**
  * แนะนำไลน์ที่น่าจะใช่ จากชื่อไลน์ที่พนักงานจดไว้ — ให้คนกดยืนยันเอง ระบบไม่ผูกให้เอง (ชื่อไลน์ซ้ำกันได้)
  *   ชื่อตรงกันทั้งชื่อมาก่อน · ชื่อที่มีอยู่ในกันและกัน (≥ 3 ตัวอักษร) ตามมา
  */
 export function suggestContacts<C extends { display_name: string }>(hint: string, contacts: C[], max = 3): C[] {
   const names = hintNames(hint);
-  if (!names.length) return [];
+  const syms = hintSymbols(hint);
+  if (!names.length && !syms.length) return [];
   const exact: C[] = [], part: C[] = [];
   for (const c of contacts ?? []) {
     const n = nameKey(c.display_name);
-    if (!n) continue;
+    // ชื่อไลน์เป็นสัญลักษณ์ล้วน ("^^" · ":)") — เทียบตัวต่อตัวทั้งชื่อเท่านั้น
+    if (!n) { if (syms.includes(rawKey(c.display_name))) exact.push(c); continue; }
     if (names.includes(n)) exact.push(c);
     else if (n.length >= 3 && names.some((h) => h.length >= 3 && (n.includes(h) || h.includes(n)))) part.push(c);
   }
