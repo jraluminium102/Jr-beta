@@ -69,7 +69,7 @@ function zip(files: { name: string; data: Buffer }[]): Buffer {
 }
 
 const esc = (s: string) =>
-  String(s).replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+  String(s).replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;").replace(/\n/g, "&#10;");
 
 const colName = (n: number) => {
@@ -188,6 +188,8 @@ export type SheetSpec = {
   paper?: boolean;
   /** แถวหัวตารางที่ซ้ำทุกหน้าตอนพิมพ์ เช่น [5, 6] */
   repeatRows?: [number, number];
+  /** ชื่อกำกับไฟล์ (defined name) — ติดไปกับไฟล์แม้ถูกแก้/ลบคอลัมน์ใน Excel */
+  mark?: string;
 };
 
 export function writeXlsx(sheets: SheetSpec[]): Buffer {
@@ -217,7 +219,8 @@ export function writeXlsx(sheets: SheetSpec[]): Buffer {
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>${sp.paper ? '<sheetViews><sheetView showGridLines="0" workbookViewId="0"/></sheetViews>' : ""}${cols}<sheetData>${rows}</sheetData>${merges}${sp.paper ? '<printOptions horizontalCentered="1"/><pageMargins left="0.55" right="0.55" top="0.55" bottom="0.55" header="0.3" footer="0.3"/>' : '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>'}<pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/></worksheet>`;
   };
 
-  const titles = sheets.map((s, i) => s.repeatRows
+  const marks = sheets.filter((s) => s.mark).map((s) => `<definedName name="${s.mark}">'${esc(s.name)}'!$A$1</definedName>`).join("");
+  const titles = marks + sheets.map((s, i) => s.repeatRows
     ? `<definedName name="_xlnm.Print_Titles" localSheetId="${i}">'${esc(s.name).replace(/'/g, "''")}'!$${s.repeatRows[0]}:$${s.repeatRows[1]}</definedName>` : "").join("");
 
   const files: { name: string; data: Buffer }[] = [

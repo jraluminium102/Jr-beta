@@ -53,7 +53,8 @@ const unescapeXml = (s: string) =>
     .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
     .replace(/&lt;/g, "<").replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"').replace(/&apos;/g, "'")
-    .replace(/&amp;/g, "&");
+    .replace(/&amp;/g, "&")
+    .replace(/_x000D_/g, "").replace(/\r\n?/g, "\n");  // Excel เซฟการขึ้นบรรทัดเป็น CRLF
 
 /** เลขคอลัมน์จาก ref (A1 → 1, AB7 → 28) */
 function colOf(ref: string): number {
@@ -68,6 +69,8 @@ export type SheetGrid = {
   name: string;
   /** rows[r][c] — 0-based ทั้งคู่ · ช่องว่าง = "" */
   rows: string[][];
+  /** ชื่อที่ตั้งไว้ในไฟล์ (defined names) — ใช้จำว่าเป็นไฟล์ที่ออกจากเว็บนี้ */
+  marks?: string[];
 };
 
 /** อ่านทุกชีตเป็นตารางข้อความ (เรียงชีตตาม workbook.xml → rels ไม่ใช่ชื่อไฟล์) */
@@ -92,6 +95,8 @@ export function readXlsx(buf: Buffer): SheetGrid[] {
   for (const m of relsXml.matchAll(/Id="([^"]+)"[^>]*Target="([^"]+)"/g)) {
     rels[m[1]] = m[2].replace(/^\/?xl\//, "").replace(/^\.\//, "");
   }
+
+  const marks = [...wb.matchAll(/<definedName[^>]*?\bname="([^"]+)"/g)].map((m) => m[1]);
 
   const sheets: SheetGrid[] = [];
   for (const m of wb.matchAll(/<sheet[^>]*?name="([^"]*)"[^>]*?r:id="([^"]+)"[^>]*\/?>/g)) {
@@ -127,7 +132,7 @@ export function readXlsx(buf: Buffer): SheetGrid[] {
       rows[rIdx] = cells;
     }
     for (let i = 0; i < rows.length; i++) if (!rows[i]) rows[i] = [];
-    sheets.push({ name, rows });
+    sheets.push({ name, rows, marks });
   }
   return sheets;
 }

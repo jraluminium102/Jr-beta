@@ -19,8 +19,9 @@ import { fixThai, changeKey } from "../src/lib/floor-calc/thai-fix.ts";
 import { registerHooks } from "node:module";
 // ไฟล์ .ts ฝั่งเว็บ import กันแบบไม่ใส่นามสกุล — ให้ node หาเจอ
 registerHooks({ resolve: (s, c, n) => n(/^\.\/[\w-]+$/.test(s) ? s + ".ts" : s, c) });
-const { buildQuoteXlsx } = await import("../src/lib/floor-calc/quote-xlsx.ts");
+const { buildQuoteXlsx, OWN_MARK } = await import("../src/lib/floor-calc/quote-xlsx.ts");
 const { importQuoteXlsx } = await import("../src/lib/floor-calc/import-quote.ts");
+const { readXlsx } = await import("../src/lib/floor-calc/xlsx-read.ts");
 const { writeXlsx } = await import("../src/lib/floor-calc/xlsx-write.ts");
 
 let failed = 0;
@@ -476,6 +477,42 @@ console.log("\n═══ ⑬ เซฟเป็น Excel → อัปกลั�
   const keep = fixThai(r.items[0].raw.name, (c) => changeKey(c) !== "ไมร์โคร์ไฟย์→ไมโครไพล์").text;
   if (r.items[0].name === "งานตอกเข็มไมโครไพล์" && r.items[1].name === "งานผูกเหล็กเทฟุตติ้ง" && r.changes.length === 2 && keep === "งานตอกเข็มไมร์โคร์ไฟย์") ok("ใบเก่ามีคำผิด อัปกลับแล้วแก้ให้ · ติ๊กออกแล้วไม่แก้");
   else bad("ตรวจคำผิดตอนอัปกลับ: " + JSON.stringify([r.items.map((x) => x.name), r.changes, keep]));
+
+  // ปัดเศษต้องเท่า ROUND ของ Excel (สูตรในไฟล์คิดเอง) — เทียบกับเลขจำนวนเต็ม ไม่พึ่งทศนิยมในเครื่อง
+  {
+    let wrong = 0;
+    for (let q100 = 1; q100 <= 3000; q100 += 7) for (const p100 of [1, 33, 999, 1234, 9999, 110050, 1234567]) {
+      const exact = Number((BigInt(q100) * BigInt(p100) + 50n) / 100n) / 100;
+      if (lineTotalOf({ qty: q100 / 100, unit_price: p100 / 100 }) !== exact) wrong++;
+    }
+    if (wrong || lineTotalOf({ qty: 1.5, unit_price: 99.99 }) !== 149.99 || lineTotalOf({ qty: -1.5, unit_price: 99.99 }) !== -149.99) bad(`ปัดเศษไม่ตรง Excel ${wrong} คู่`);
+    else ok("ปัดเศษสตางค์ตรงกับสูตรใน Excel");
+  }
+
+  // คนลบ/แทรกคอลัมน์ใน Excel แล้วอัปกลับ — ต้องอ่านถูก หรือบอกตรง ๆ ว่าอ่านไม่ได้ ห้ามได้ชื่องานเป็นเลขลำดับ
+  {
+    const src = { ...CASES["2 หมวด + ส่วนลด + หมายเหตุ + งวด"], installments: undefined };
+    const grid = readXlsx(buildQuoteXlsx(src))[0].rows;
+    const cut = (fn) => importQuoteXlsx(writeXlsx([{ name: "ใบเสนอราคา", mark: OWN_MARK, rows: grid.map((row) => fn(Array.from({ length: 9 }, (_, c) => row[c] ?? "")).map((v) => ({ v }))) }]));
+    const drop = (i) => (row) => { const r = row.slice(); if (r[i] && !r[i + 1]) r[i + 1] = r[i]; r.splice(i, 1); return r; }; // ช่องผสานถูกลบคอลัมน์แรก ค่าเลื่อนไปช่องถัดไป
+    const key = (x) => JSON.stringify(x.map((i) => [i.group_label, i.name, i.qty, i.unit_price, i.line_total]));
+    const errs = [];
+    for (const [label, fn] of [["ลบลำดับ", drop(0)], ["ลบค่าวัสดุ", (r) => drop(4)(r)], ["ลบค่าแรง", drop(5)], ["ลบหมายเหตุ", (r) => r.slice(0, 8)], ["แทรกคอลัมน์ว่าง", (r) => [...r.slice(0, 2), "", ...r.slice(2)]]]) {
+      const r = cut(fn);
+      if (key(r.items) !== key(src.items) || r.discount !== 5000 || r.note !== src.note || r.statedTotal !== sumItems(src.items)) errs.push(`${label}: ${key(r.items).slice(0, 160)} ส่วนลด ${r.discount} ยอด ${r.statedTotal}`);
+    }
+    let msg = ""; try { cut((r) => r.filter((_, c) => c !== 6)); } catch (e) { msg = e.message; }
+    if (!msg.includes("ราคางาน")) errs.push("ลบราคางาน ต้องไม่ยอมอ่าน");
+    if (errs.length) bad(errs.join(" · ")); else ok("ลบ/แทรกคอลัมน์ ยังอ่านถูก · ลบช่องราคางาน = แจ้งว่าอ่านไม่ได้");
+  }
+
+  // ชื่อหมวดหน้าตาเหมือนหมายเหตุ · หมวดว่างต่อท้ายหมวดมีชื่อ · ชื่อบริษัทมีเลขทับ ไม่มีที่อยู่
+  {
+    const q = { ...base, customer: { name: "บริษัท เอ 2/2 จำกัด" }, items: [it("หมายเหตุ: พิเศษ", "งานหนึ่ง", 1, "งาน", null, null, 100), it("", "งานสอง", 2, "งาน", null, null, 50)] };
+    const r = importQuoteXlsx(buildQuoteXlsx(q));
+    if (only(r.items) === only(q.items) && r.customer.name === q.customer.name && !r.note) ok("ชื่อหมวด/ชื่อลูกค้าแปลก ๆ ไม่ทำให้รายการหาย");
+    else bad("ชื่อแปลก: " + only(r.items) + JSON.stringify(r.customer) + r.note);
+  }
 
   // ใบช่าง (หัวตารางไม่ใช่ของเว็บ) ยังเข้าตัวอ่านเดิม
   const C = (rows) => writeXlsx([{ name: "ใบ", rows: rows.map((x) => x.map((v) => ({ v }))) }]);

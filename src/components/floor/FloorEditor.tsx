@@ -128,10 +128,10 @@ export default function FloorEditor({
       ...it, group_label: fix(raw.group_label), name: fix(raw.name), unit: fix(raw.unit), remark: fix(raw.remark), source: "manual",
     })));
     if (p.rawCustomer?.name) setCName(fix(p.rawCustomer.name));
-    if (p.rawCustomer?.address) setCAddr(fix(p.rawCustomer.address));
+    if (p.rawCustomer?.address || (p.ownForm && p.rawCustomer?.name)) setCAddr(fix(p.rawCustomer.address));
     if (p.customer?.phone) setCPhone(p.customer.phone);
     // ไฟล์ที่โหลดจากเว็บนี้ มีส่วนลด/หมายเหตุครบ → ตามไฟล์ · ใบช่างไม่มี → ไม่แตะของที่กรอกไว้
-    if (p.ownForm) { setDiscount(p.discount ?? 0); setNote(fix(p.rawNote ?? "")); }
+    if (p.ownForm) { setDiscount(p.discount ?? 0); if (p.rawNote != null) setNote(fix(p.rawNote)); }
     setErr(null);
   };
 

@@ -1,5 +1,5 @@
 import { writeXlsx, Q as S, type Row, type SheetSpec } from "./xlsx-write";
-import { DEFAULT_FOOTER_NOTES, lineTotalOf, sumItems, netTotal } from "./engine.mjs";
+import { DEFAULT_FOOTER_NOTES, lineTotalOf, sumItems, netTotal , round2 as r2 } from "./engine.mjs";
 
 /**
  * ประกอบ "ใบเสนอราคางานพื้น" เป็นไฟล์ Excel ตามฟอร์มช่าง
@@ -35,7 +35,6 @@ export type XlsxQuote = {
   installments?: { label: string; amount: number; work_items?: string; is_final?: boolean }[];
 };
 
-const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 /** จัดรายการเป็นหมวด (คงลำดับเดิม) */
 function group(items: XlsxItem[]) {
@@ -51,6 +50,9 @@ function group(items: XlsxItem[]) {
     return { label, items: list, subtotal: sumItems(list) };
   });
 }
+
+/** ตรากำกับไฟล์ของเว็บ — ตัวอ่านใช้จำไฟล์ แม้มีคนลบคอลัมน์ทิ้ง */
+export const OWN_MARK = "JR_FLOOR_QUOTE";
 
 const COLS = 9; // A ลำดับ · B รายการ · C ปริมาณ · D หน่วย · E ค่าวัสดุ · F ค่าแรง · G ราคางาน · H รวมสุทธิ · I หมายเหตุ
 const WIDTHS = [6, 40, 9, 8, 11, 11, 12, 14, 11];
@@ -156,8 +158,8 @@ export function buildQuoteXlsx(q: XlsxQuote): Buffer {
     const t = sumRow("รวมเป็นเงิน", total, all, S.sumLbl, S.sumNum);
     const r = push([...blank(3), { v: "ส่วนลด", s: S.sumLbl }, ...blank(3, S.sumLbl), { v: -discount, s: S.discNum }, { v: "", s: S.discNum }], 18);
     merges.push(`D${r}:G${r}`, `H${r}:I${r}`);
-    sumRow("ยอดโดยรวมสุทธิ", netTotal(total, discount), `H${t}+H${r}`, S.grandLbl, S.grandNum, 24);
-  } else sumRow("ยอดโดยรวมสุทธิ", netTotal(total, 0), all, S.grandLbl, S.grandNum, 24);
+    sumRow("ยอดโดยรวมสุทธิ", netTotal(total, discount), `MAX(0,H${t}+H${r})`, S.grandLbl, S.grandNum, 24);
+  } else sumRow("ยอดโดยรวมสุทธิ", netTotal(total, 0), `MAX(0,${all})`, S.grandLbl, S.grandNum, 24);
 
   // ── ลายเซ็น (ชื่อ → ช่องเซ็น → เส้น → ตำแหน่ง → วันที่) ──
   gap(40);
@@ -172,6 +174,7 @@ export function buildQuoteXlsx(q: XlsxQuote): Buffer {
 
   const sheets: SheetSpec[] = [{
     name: "ใบเสนอราคา", rows, widths: WIDTHS, merges, heights, paper: true,
+    mark: OWN_MARK,
     repeatRows: [1, h2], // หน้า 2 เป็นต้นไป: หัวใบ + หัวตารางซ้ำ เหมือนหน้าพิมพ์
   }];
 

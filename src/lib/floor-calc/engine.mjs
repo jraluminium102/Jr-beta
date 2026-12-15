@@ -51,7 +51,12 @@ export const pileType = (key) => PILE_TYPES.find((p) => p.key === key) ?? PILE_T
 /** เคส "ลูกค้ามีเข็มอยู่แล้ว" — ไม่มีบรรทัดค่าตอกเข็มบนใบ */
 export const isExistingPile = (key) => !!pileType(key).existing;
 
-export const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+/**
+ * ปัด 2 ตำแหน่ง แบบเดียวกับ ROUND ของ Excel — 1.5 × 99.99 = 149.985 → 149.99
+ *   เดิมได้ 149.98 (เลขทศนิยมในเครื่องเป็น 149.98499…) ยอดบนเว็บเลยต่างจากไฟล์ Excel ที่สูตรคิดเอง
+ *   ตอนเปลี่ยน 15 ธ.ค.69 เทียบใบจริง 83 ใบ 1,066 บรรทัด — ไม่มีใบไหนยอดเปลี่ยน
+ */
+export const round2 = (n) => (Math.sign(n) * Math.round(Number((Math.abs(n) * 100).toPrecision(13)))) / 100 || 0;
 
 /** จำนวนแถวเข็มของด้านหนึ่ง (ด้าน ≤ 1 ม. บังคับ 2 แถว) */
 export function rowsFor(side) {

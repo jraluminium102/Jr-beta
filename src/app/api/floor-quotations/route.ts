@@ -3,7 +3,7 @@ import { getProfile, canWrite } from "@/lib/auth";
 import { ok, fail, UNAUTHORIZED, FORBIDDEN } from "@/lib/bff";
 import { audit } from "@/lib/bff/handler";
 import { nextDocumentCode } from "@/lib/doc-code";
-import { sumItems, DEFAULT_CONTRACTOR, parseNum, lineTotalOf } from "@/lib/floor-calc/engine.mjs";
+import { round2 as r2, sumItems, DEFAULT_CONTRACTOR, parseNum, lineTotalOf } from "@/lib/floor-calc/engine.mjs";
 
 export const dynamic = "force-dynamic";
 
@@ -116,7 +116,6 @@ export function normalizeItems(items: any[]) {
     if (v == null || String(v).trim() === "") return dflt;
     return parseNum(v);
   };
-  const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return items.map((it: any) => {
     const qty = num(it?.qty, 1);
