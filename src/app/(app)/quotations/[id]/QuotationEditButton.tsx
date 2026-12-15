@@ -8,6 +8,7 @@ import OptionAdder from "@/components/quotation/OptionAdder";
 import DiscountLinesEditor from "@/components/quotation/DiscountLinesEditor";
 import type { QuotationItem } from "@/lib/types";
 import { saveFetch } from "@/lib/saveFetch";
+import { useUnsavedWarning } from "@/lib/useUnsavedWarning";
 
 // category/product_id/group_label/calc_recipe = passthrough (มองไม่เห็นใน dialog) — กันสูตร/หัวข้อชุดหายตอนแก้ข้อความ (0093/0076)
 type EditRow = { name: string; detail: string; qty: number; unit_price: number; sort_order: number; category?: string; product_id?: string; group_label?: string; calc_recipe?: unknown };
@@ -71,6 +72,12 @@ export default function QuotationEditButton({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
+  // เตือนก่อนปิดแท็บ ถ้าแก้ค้างอยู่ยังไม่บันทึก (เจ้าของสั่ง 15 ธ.ค.69)
+  const snap = JSON.stringify([rows, vat, discounts, wht, noteVal]);
+  const [savedSnap, setSavedSnap] = useState(snap);
+  const unsaved = open && snap !== savedSnap;
+  useUnsavedWarning(unsaved, unsaved);
+
   // preview ยอดแบบ real-time — ส่วนลดใช้ discAmt ตรง ๆ (clamp 0..subtotal)
   const subtotal = round2(rows.reduce((s, r) => s + (Number(r.qty) || 0) * (Number(r.unit_price) || 0), 0));
   const discountAmt = sumDiscountLines(subtotal, discounts);
@@ -122,7 +129,7 @@ export default function QuotationEditButton({
       // เลือก "ทับเฉยๆ" แต่ระบบขึ้น Rev ให้เอง → บอกเหตุผล ไม่ให้งง (เจ้าของ 11 ธ.ค.69)
       const d = r.json?.data;
       if (d?.revForced) alert(`ใบนี้ออกใบวางบิลแล้ว และยอดเงินเปลี่ยน\nระบบจึงขึ้นเป็น ${d.revisionLabel || "Rev ใหม่"} ให้เอง เพื่อให้ใบวางบิลขึ้นป้ายเตือนให้เช็คยอด`);
-      setOpen(false); router.refresh();
+      setSavedSnap(snap); setOpen(false); router.refresh();
     }
     else setError(r.error || "แก้ไขไม่สำเร็จ");
   }

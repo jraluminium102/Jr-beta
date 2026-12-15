@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
+import { allowLeave, useUnsavedWarning } from "@/lib/useUnsavedWarning";
 import type { Customer } from "@/lib/types";
 
 type CustomerOption = Pick<Customer, "id" | "name" | "job" | "phone" | "address" | "contact_person">;
@@ -20,6 +21,18 @@ export default function CalculatorClient({
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  // พิมพ์อะไรในเครื่องคิดแล้ว → เตือนก่อนปิดแท็บ/ออกจากหน้า (เจ้าของสั่ง 15 ธ.ค.69) · ฟังจากข้างนอก ไม่แตะไฟล์เครื่องคิด
+  const [typed, setTyped] = useState(false);
+  useUnsavedWarning(typed, typed);
+  useEffect(() => {
+    const f = iframeRef.current;
+    if (!f) return;
+    const onInput = (e: Event) => { if (e.isTrusted) setTyped(true); };
+    const attach = () => { setTyped(false); f.contentDocument?.addEventListener("input", onInput, true); };
+    if (f.contentDocument?.readyState === "complete" && f.contentWindow?.location.href !== "about:blank") attach();
+    f.addEventListener("load", attach);
+    return () => { f.removeEventListener("load", attach); f.contentDocument?.removeEventListener("input", onInput, true); };
+  }, []);
   const comboRef = useRef<HTMLDivElement>(null);
 
   // Filter customers by query (name or last-4-digits of phone or address keyword)
@@ -102,6 +115,7 @@ export default function CalculatorClient({
         } catch {
           /* ignore */
         }
+        allowLeave();
         router.push("/quotations/new?from=calc");
       }
     }

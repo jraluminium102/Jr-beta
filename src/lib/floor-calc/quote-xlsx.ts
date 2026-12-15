@@ -223,7 +223,7 @@ export function buildQuoteXlsx(q: XlsxQuote): Buffer {
     isign(q.issueDate, q.issueDate, S.sigDate, 16);
     isign("ผู้รับจ้าง", "ผู้ว่าจ้าง", S.sigLine, 20);
 
-    sheets.push({ name: "ใบเบิกงวด", rows: ir, widths: [5, 44, 16, 24, 20], merges: im, heights: ih, paper: true });
+    sheets.push({ name: "ใบเบิกงวด", rows: ir, widths: [5, 44, 16, 24, 20], merges: im, heights: ih, paper: true, repeatRows: [1, 2] });
   }
 
   return writeXlsx(sheets);

@@ -11,7 +11,7 @@ import { useRouter } from "next/navigation";
 import { Card, Badge } from "@/components/ui";
 import Icon from "@/components/Icon";
 import { baht, sumDiscountLines, type DiscountLine } from "@/lib/money";
-import { useUnsavedWarning } from "@/lib/useUnsavedWarning";
+import { allowLeave, useUnsavedWarning } from "@/lib/useUnsavedWarning";
 
 /** ตัวเลขจำนวน — ตัดทศนิยมเหลือ 2 ตำแหน่ง (จำนวนเส้นอลูเป็นทศนิยมได้ เช่น 1.22 เส้น) */
 const r2 = (n: unknown) => Math.round((Number(n) || 0) * 100) / 100;
@@ -284,6 +284,9 @@ export default function Calculator40Client({ customers = [], priceOverride, line
   //   โหลดใบเดิมมาแก้ / ล้างรายการ / ส่งออกใบเสนอสำเร็จ) + กันไว้อีกชั้นถ้ากำลังกรอกขนาด (w/h) ของข้อที่ยังไม่กด "เพิ่ม"
   //   ไม่รวม sessionStorage restore (?restore=1) — ตั้งใจให้ยัง dirty ต่อ กันเหนียวกรณีไม่ได้กดกลับมาจริง
   const quoteBaselineRef = useRef<string>("[]");
+  // ค่าบริการ/VAT/ส่วนลด/หัก ณ ที่จ่าย ตอนเปิดหน้าหรือโหลดใบเดิม — แก้แค่ช่องพวกนี้ก็ต้องเตือนก่อนปิดแท็บ
+  const extrasSnap = (s: ServiceInput, v: number, d: DiscountLine[], x: number) => JSON.stringify([s, v, d, x]);
+  const extrasBaselineRef = useRef<string>(extrasSnap(EMPTY_SERVICES, 7, [], 0));
   // ข้อที่กำลังแก้ (คลิก ✏️ ในรายการ) — กด "อัปเดตข้อนี้" = แทนที่เดิม ตำแหน่งเดิม (0093)
   const [editingKey, setEditingKey] = useState<number | null>(null);
   // โหมดแก้ใบเสนอเดิม (?edit=<id>) — โหลดใบ+สูตรเข้ามา แก้ แล้วบันทึกกลับใบเดิม (เลือก Rev ได้)
@@ -321,10 +324,12 @@ export default function Calculator40Client({ customers = [], priceOverride, line
         setEditingQ({ id: d.id, code: d.code, status: d.status, revision_no: revNo, revision_label: String(d.revision_label ?? "") });
         if (d.customer_id != null) setCustomerId(Number(d.customer_id));
         setQVat(Number(d.vat_rate) || 0);
-        // ส่วนลด: จาก breakdown เดิม (0105) · ไม่มี = แปลงส่วนลดเดี่ยวเดิมเป็น 1 ข้อ
-        setQDiscounts(Array.isArray(d.discounts) && d.discounts.length
+        const oldDiscounts: DiscountLine[] = Array.isArray(d.discounts) && d.discounts.length
           ? d.discounts
-          : (Number(d.discount_amt) > 0 ? [{ label: String(d.discount_label ?? ""), amt: Number(d.discount_amt) }] : []));
+          : (Number(d.discount_amt) > 0 ? [{ label: String(d.discount_label ?? ""), amt: Number(d.discount_amt) }] : []);
+        extrasBaselineRef.current = extrasSnap(EMPTY_SERVICES, Number(d.vat_rate) || 0, oldDiscounts, Number(d.wht_rate) || 0);
+        // ส่วนลด: จาก breakdown เดิม (0105) · ไม่มี = แปลงส่วนลดเดี่ยวเดิมเป็น 1 ข้อ
+        setQDiscounts(oldDiscounts);
         setQWht(Number(d.wht_rate) || 0);
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const its = ((d.quotation_items ?? []) as any[]).slice().sort((a, b) => a.sort_order - b.sort_order);
@@ -360,7 +365,6 @@ export default function Calculator40Client({ customers = [], priceOverride, line
   useEffect(() => {
     setDirty(JSON.stringify(quote) !== quoteBaselineRef.current || w.trim() !== "" || h.trim() !== "");
   }, [quote, w, h]);
-  useUnsavedWarning(dirty && !salesMode);   // โหมดเซลล์จำรายการไว้ในเครื่องเอง ไม่ต้องเตือน
 
   // ── โหมดเซลล์ (/quote): จำรายการที่คิดไว้ในเครื่อง — มือถือสลับแอป/ระบบอัปเดตแล้วโหลดหน้าใหม่ รายการไม่หาย ──
   //   ไม่ส่งเข้าระบบ ไม่ผูกลูกค้า · โหลดครั้งเดียวตอนเปิดหน้า แล้วค่อยเริ่มบันทึก (กันค่าว่างตอนแรกไปทับของที่จำไว้)
@@ -393,9 +397,16 @@ export default function Calculator40Client({ customers = [], priceOverride, line
   //   - "ม่านซิปบนหลังคา"(roof_zip) เฉพาะรุ่นหลังคา (roof/roof_gable/roof_slide)
   const prodRaw: any = (PRODUCTS as any)[prodId];
   const prod: any = withUniversalAddons(prodRaw);
-  // โหมดเซลล์: กำลังกรอกขนาดที่ต่างจากค่าตั้งต้นของรุ่น / กำลังแก้ข้อ (✏️) / ห้องกระจก (กรอกอยู่ในตัวประกอบห้อง) = ห้ามโหลดหน้าทับ
-  const salesBusy = salesMode && (editingKey != null || !!prodRaw?.composite
+  // กำลังกรอกขนาดที่ต่างจากค่าตั้งต้นของรุ่น / กำลังแก้ข้อ (✏️) / ห้องกระจก (กรอกอยู่ในตัวประกอบห้อง) = มีของพิมพ์ค้างอยู่
+  const [roomTouched, setRoomTouched] = useState(false);   // แตะในตัวประกอบห้องแล้วจริง ๆ (แค่เลือกรุ่นห้องกระจก = ยังไม่นับ)
+  const typing = (editingKey != null || (!!prodRaw?.composite && roomTouched)
     || (w.trim() !== "" && w !== String(prodRaw?.defaults?.w ?? 200)) || (h.trim() !== "" && h !== String(prodRaw?.defaults?.h ?? 200)));
+  const salesBusy = salesMode && (typing || !!prodRaw?.composite);   // โหมดเซลล์: ห้ามโหลดหน้าทับ
+  // ปิดแท็บ: เตือนเมื่อมีรายการยังไม่ออกใบเสนอ หรือพิมพ์ค้างอยู่ — แค่เปิดดู/กดเลือกรุ่นเฉย ๆ ไม่เตือน
+  //   โหมดเซลล์จำรายการไว้ในเครื่องเอง ไม่ต้องเตือน
+  const extrasChanged = extrasSnap(svc, qVat, qDiscounts, qWht) !== extrasBaselineRef.current;
+  const quoteChanged = JSON.stringify(quote) !== quoteBaselineRef.current;
+  useUnsavedWarning(!salesMode && (dirty || extrasChanged), !salesMode && (quoteChanged || extrasChanged || typing));
   useEffect(() => {
     if (salesMode) onSalesBusy?.(salesBusy);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -424,6 +435,7 @@ export default function Calculator40Client({ customers = [], priceOverride, line
     return t[id] ?? t.__default ?? { mat: 100, prod: 100, inst: 200 };
   }
   function pickProduct(x: any) {
+    setRoomTouched(false);
     setProdId(x.id);
     const dp = defProfit(x.id);
     setProfit(String(dp.mat)); setProfitProd(String(dp.prod)); setProfitInst(String(dp.inst));
@@ -1248,7 +1260,7 @@ export default function Calculator40Client({ customers = [], priceOverride, line
       if (res.ok) {
         // เลือก "ทับเฉยๆ" แต่ระบบขึ้น Rev ให้เอง (วางบิลแล้ว + ยอดเปลี่ยน) → บอกเหตุผล
         if (json?.data?.revForced) alert(`ใบนี้ออกใบวางบิลแล้ว และยอดเงินเปลี่ยน\nระบบจึงขึ้นเป็น ${json.data.revisionLabel || "Rev ใหม่"} ให้เอง เพื่อให้ใบวางบิลขึ้นป้ายเตือนให้เช็คยอด`);
-        quoteBaselineRef.current = JSON.stringify(quote); router.push(`/quotations/${editingQ.id}`); return;
+        quoteBaselineRef.current = JSON.stringify(quote); allowLeave(); router.push(`/quotations/${editingQ.id}`); return;
       }
       setSaveErr(json?.error ?? `บันทึกไม่สำเร็จ (${res.status})`);
     } catch {
@@ -1298,6 +1310,7 @@ export default function Calculator40Client({ customers = [], priceOverride, line
       sessionStorage.setItem("jr_calc_quote", JSON.stringify(quote)); // เก็บไว้ให้ย้อนกลับมาแก้ในเครื่องคิดราคาได้
     } catch { /* ignore */ }
     quoteBaselineRef.current = JSON.stringify(quote); // ส่งออกแล้ว (อยู่ใน sessionStorage แล้ว) — เลิกเตือน
+    allowLeave();
     router.push("/quotations/new?from=calc");
   }
 
@@ -1980,6 +1993,7 @@ export default function Calculator40Client({ customers = [], priceOverride, line
 
               {/* 🏗️ ห้องกระจก (G6) — ประกอบด้าน/ผนัง/ฝ้า/หลังคา คิดราคาด้วย R4.0 จริงต่อชิ้น (RoomComposer คิดเองทั้งก้อน) */}
               {prod.composite && (
+                <div data-room onChangeCapture={() => setRoomTouched(true)} onClickCapture={() => setRoomTouched(true)}>
                 <RoomComposer
                   key={roomSeed}
                   pb={pb}
@@ -1994,6 +2008,7 @@ export default function Calculator40Client({ customers = [], priceOverride, line
                   laborMode={laborMode}
                   onLaborMode={setLaborMode}
                 />
+                </div>
               )}
 
               {/* หลังคาหลายช่วง (ขยัก) — เลิกใช้ (เจ้าของสั่งถอด 27 ส.ค.69 · ทรงหักมุมใช้เมนู "หลายด้าน" แทน)

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
 import { saveFetch } from "@/lib/saveFetch";
+import { useUnsavedWarning } from "@/lib/useUnsavedWarning";
 
 // แก้หัวเอกสารใบเสนอ (เหมือนใบวางบิล) — ชื่อ/นิติบุคคล/สาขา/เลขภาษี/ที่อยู่/ผู้ติดต่อ/เบอร์
 //   บันทึกลง customer_snapshot ของใบนี้ + (ถ้าเลือก) ทะเบียนลูกค้าด้วย
@@ -51,6 +52,8 @@ export default function CustomerHeaderEditButton({
   const [saveToRegistry, setSaveToRegistry] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [touched, setTouched] = useState(false);   // พิมพ์แก้แล้วยังไม่บันทึก → เตือนก่อนปิดแท็บ
+  useUnsavedWarning(open && touched, open && touched);
 
   function start() {
     setKind(current.kind === "COMPANY" ? "COMPANY" : "INDIVIDUAL");
@@ -60,7 +63,7 @@ export default function CustomerHeaderEditButton({
     setTaxId(F(current.tax_id)); setBranch(F(current.branch) || "สำนักงานใหญ่");
     setContact(F(current.contact_person)); setPhone(F(current.phone));
     setLineId(F(current.line_id)); setChannel(F(current.contact_channel) || "LINE");
-    setSaveToRegistry(true); setError(""); setOpen(true);
+    setSaveToRegistry(true); setError(""); setTouched(false); setOpen(true);
   }
 
   async function submit(e: React.FormEvent) {
@@ -114,7 +117,7 @@ export default function CustomerHeaderEditButton({
       className="fixed inset-0 z-50 flex items-start justify-center p-4 pt-10 bg-black/60 overflow-y-auto"
       role="dialog" aria-modal="true" aria-label="แก้หัวเอกสารลูกค้า"
     >
-      <form onSubmit={submit} className="w-full max-w-lg bg-white rounded-2xl p-6 shadow-2xl space-y-3.5 mb-8">
+      <form onSubmit={submit} onChangeCapture={() => setTouched(true)} className="w-full max-w-lg bg-white rounded-2xl p-6 shadow-2xl space-y-3.5 mb-8">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold text-brand-dark flex items-center gap-2">
             <Icon name="user" size={18} /> แก้หัวเอกสาร (ข้อมูลลูกค้า)
@@ -128,7 +131,7 @@ export default function CustomerHeaderEditButton({
         {/* ประเภทลูกค้า */}
         <div className="inline-flex rounded-lg overflow-hidden border border-gray-300 text-sm">
           {(["INDIVIDUAL", "COMPANY"] as const).map((k) => (
-            <button key={k} type="button" onClick={() => setKind(k)}
+            <button key={k} type="button" onClick={() => { if (k !== kind) { setKind(k); setTouched(true); } }}
               className={`press px-3 py-1.5 min-h-[40px] ${kind === k ? "bg-brand text-white" : "text-ink-2"}`}>
               {k === "INDIVIDUAL" ? "บุคคลธรรมดา" : "นิติบุคคล"}
             </button>

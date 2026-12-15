@@ -8,6 +8,7 @@ import Icon from "./Icon";
 import OptionAdder from "@/components/quotation/OptionAdder";
 import { computeTotals, baht, sumDiscountLines, type DiscountLine } from "@/lib/money";
 import DiscountLinesEditor from "@/components/quotation/DiscountLinesEditor";
+import { allowLeave, useUnsavedWarning } from "@/lib/useUnsavedWarning";
 import DateField from "@/components/ui/DateField";
 import type { Customer } from "@/lib/types";
 import { CONDITIONS_WORK, CONDITIONS_QUOTE, WORK_NOTE_PRESETS } from "@/app/(app)/quotations/[id]/print/quote-constants";
@@ -260,6 +261,14 @@ export default function QuotationForm({ customers, copyFrom = null }: { customer
     } : EMPTY_HDR);
   }
 
+  // เตือนก่อนปิดแท็บ/ออกจากหน้า (เจ้าของสั่ง 15 ธ.ค.69) — พิมพ์อะไรไปแล้ว / รายการมาจากเครื่องคิดราคา (ปิด = หาย) / เพิ่ม-ลบ-สลับรายการ
+  //   เปิดดูเฉย ๆ ไม่เตือน · บันทึกสำเร็จแล้วไม่เตือน
+  const [touched, setTouched] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const itemsChanged = JSON.stringify(items) !== JSON.stringify(copyFrom?.items.length ? copyFrom.items : [blank()]);
+  const unsaved = !saved && (touched || itemsChanged);
+  useUnsavedWarning(unsaved, unsaved);
+
   // ยอดพรีวิวต้องนับแถวชุดเดียวกับตอนบันทึก (ชื่อ + จำนวน > 0) — 30 ต.ค.69 นักบัญชีตรวจ: เดิมพรีวิวนับแถวไม่มีชื่อด้วย แต่ตอนบันทึกตัดทิ้ง → ยอดที่บันทึกต่ำกว่าที่เห็น
   const validItems = useMemo(() => items.filter((i) => i.name.trim() && Number(i.qty) > 0), [items]);
   const subtotalRaw = useMemo(() => validItems.reduce((s, it) => s + (Number(it.qty) || 0) * (Number(it.unit_price) || 0), 0), [validItems]);
@@ -336,7 +345,7 @@ export default function QuotationForm({ customers, copyFrom = null }: { customer
     if (valid.length === 0) { setErr("ต้องมีรายการอย่างน้อย 1 บรรทัด (ระบุชื่อ + จำนวน)"); return; }
     submitLock.current = true;
     setBusy(true);
-    let saved = false;
+    let done = false;
     // opt.replaceId = ใบนี้แทนใบเดิม (ยกเลิกใบเดิม) · opt.detachJob = แยกเป็นออเดอร์ใหม่ (ไม่ผูกงานเดิม → วางบิลแล้วได้งานใหม่)
     async function post(opt: { replaceId?: number; detachJob?: boolean } = {}) {
       return fetch("/api/quotations", {
@@ -383,7 +392,8 @@ export default function QuotationForm({ customers, copyFrom = null }: { customer
       }
       if (!res.ok) { setErr(json.error ?? `บันทึกไม่สำเร็จ (${res.status}) — ลองอีกครั้ง`); return; }
       if (!json?.data?.id) { setErr("บันทึกแล้วแต่ไม่ได้รหัสกลับ — เปิดหน้าใบเสนอราคาเพื่อตรวจสอบ"); return; }
-      saved = true;
+      done = true;
+      setSaved(true); allowLeave();
       // server ตอบ duplicate = ใบเดียวกันถูกบันทึกไปแล้วภายใน 2 นาที (กดซ้ำ/2 แท็บ) → เปิดใบเดิม + บอกให้รู้ (QA 30 ต.ค.69: เดิมเด้งเงียบ ๆ)
       router.push(`/quotations/${json.data.id}${json.data.duplicate ? "?dup=1" : ""}`);
     } catch {
@@ -391,12 +401,12 @@ export default function QuotationForm({ customers, copyFrom = null }: { customer
       setErr("เชื่อมต่อไม่สำเร็จ (เน็ตสะดุด?) — ตรวจอินเทอร์เน็ตแล้วกดบันทึกอีกครั้ง");
     } finally {
       // บันทึกสำเร็จ = คงปุ่มล็อกไว้ระหว่างเปลี่ยนหน้า (เดิมปลดล็อกทันที → หน้ายังค้าง กดซ้ำได้ใบที่ 2)
-      if (!saved) { submitLock.current = false; setBusy(false); }
+      if (!done) { submitLock.current = false; setBusy(false); }
     }
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5" onChangeCapture={() => setTouched(true)}>
       {/* portal ไป body — กันบรรพบุรุษที่มี backdrop-filter/transform ทำให้ fixed อิงกล่องแทนจอ */}
       {jobChoice && createPortal(
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
@@ -452,7 +462,7 @@ export default function QuotationForm({ customers, copyFrom = null }: { customer
       )}
 
       {fromCalc && (
-        <button type="button" onClick={() => router.push("/calculator40?restore=1")}
+        <button type="button" onClick={() => { allowLeave(); router.push("/calculator40?restore=1"); }}
           className="press inline-flex items-center gap-1.5 glass-soft rounded-xl px-4 py-2 text-sm font-semibold text-brand-dark">
           <Icon name="arrowLeft" size={16} /> กลับไปแก้ในเครื่องคิดราคา
         </button>
@@ -785,7 +795,7 @@ export default function QuotationForm({ customers, copyFrom = null }: { customer
               <button onClick={exportCsv} className="press w-full glass-soft rounded-xl py-2.5 text-sm text-ink-2 inline-flex items-center justify-center gap-1.5">
                 <Icon name="file" size={14} /> Export Excel (CSV)
               </button>
-              <button onClick={() => router.back()} className="press w-full glass-soft rounded-xl py-2.5 text-sm text-ink-2">ยกเลิก</button>
+              <button onClick={() => { allowLeave(); router.back(); }} className="press w-full glass-soft rounded-xl py-2.5 text-sm text-ink-2">ยกเลิก</button>
             </div>
           </Card>
         </div>

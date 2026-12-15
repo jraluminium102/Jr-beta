@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import FloorInstallmentSheet from "@/components/floor/FloorInstallmentSheet";
 import Harness from "./Harness";
 
 /**
@@ -23,8 +24,23 @@ const ITEMS = RAW.map(([group_label, name, p], i) => ({
   remark: i === 5 ? "งานเพิ่ม" : "", sort_order: i,
 }));
 
-export default function DevFloorTest({ searchParams }: { searchParams: { edit?: string; n?: string } }) {
+export default function DevFloorTest({ searchParams }: { searchParams: { edit?: string; n?: string; inst?: string } }) {
   if (process.env.NODE_ENV === "production") notFound();
+  // ?inst=8 = ใบเบิกงวด 8 งวด
+  const inst = Number(searchParams.inst) || 0;
+  if (inst) {
+    let line = 0;
+    return (
+      <div className="min-h-dvh bg-gray-100 print:bg-white">
+        <FloorInstallmentSheet customerName="คุณกาญจนา 089-035-8526" revLabel=" (Rev02)" date="2026-12-15"
+          contractor={{ name: "นายเพยาว์", phone: "081", bank_acc: "000-0-00000-0", bank_name: "กสิกรไทย" }}
+          rows={Array.from({ length: inst }, (_, i) => ({
+            id: i, label: i === inst - 1 ? "งวดสุดท้าย" : `งวด ${i + 1}`, amount: 1000, is_final: i === inst - 1,
+            work_items: Array.from({ length: i === 2 ? 45 : 5 }, () => `#${++line}# งานผูกเหล็กเทฟุตติ้ง`).join("\n"),
+          }))} />
+      </div>
+    );
+  }
   const n = Number(searchParams.n) || 0;
   const items = n ? Array.from({ length: n }, (_, i) => ({
     ...ITEMS[i % 6], group_label: i < n / 2 ? ITEMS[0].group_label : ITEMS[5].group_label, sort_order: i,
