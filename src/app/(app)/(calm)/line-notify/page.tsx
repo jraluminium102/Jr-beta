@@ -196,6 +196,17 @@ export default function LineNotifyPage() {
           <div className="text-sm text-slate-600">คนที่ทักไลน์ร้านเข้ามาแล้ว {data.contactsCount} คน — ผูกได้เฉพาะคนที่ทักเข้ามาหลังต่อระบบ</div>
         </div>
         {!days.length && <div className="text-sm text-slate-600 mt-3">ไม่มีนัดใน 7 วันข้างหน้า</div>}
+        {data.canLink && days.length > 0 && (
+          <div className="mt-3 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-slate-800">
+            <div className="font-semibold">วิธีผูกไลน์ (ทำครั้งเดียวต่อลูกค้า 1 คน)</div>
+            <ol className="list-decimal pl-5 mt-1 space-y-0.5">
+              <li>ดูนัดที่ขึ้นว่า <span className="text-amber-800 font-medium">ยังไม่ผูกไลน์</span> แล้วกดปุ่ม <b>ผูกไลน์</b> ท้ายแถว</li>
+              <li>หน้าต่างรายชื่อคนที่ทักไลน์ร้านจะเด้งขึ้นมา — พิมพ์ชื่อไลน์ของลูกค้าในช่องค้น (ดูได้จาก "ชื่อไลน์ที่จดไว้" ใต้ชื่อลูกค้า)</li>
+              <li>กดที่ชื่อไลน์ของลูกค้าคนนั้น — เสร็จ แถวจะขึ้นชื่อไลน์สีเขียว</li>
+            </ol>
+            <div className="text-xs text-slate-600 mt-1">ถ้าขึ้นป้ายฟ้า "น่าจะใช่: …" กดป้ายนั้นได้เลย ไม่ต้องค้น · หาชื่อไม่เจอ = ลูกค้ายังไม่ได้ทักไลน์ร้านหลังต่อระบบ ให้ลูกค้าทักมา 1 ข้อความก่อน · ผูกผิดกดกากบาทที่ชื่อเพื่อเลิกผูกได้</div>
+          </div>
+        )}
         {days.map((d) => {
           const list = data.appts.filter((a) => a.date === d);
           const linked = list.filter((a) => a.recipients.length).length;
@@ -312,12 +323,14 @@ function ApptRow({ a, data, busy, act, onLink }: { a: ApptView; data: Data; busy
               <button key={s.line_user_id} disabled={!!busy} onClick={() => link(s.line_user_id, s.display_name)}
                 className="inline-flex items-center gap-1.5 pl-1 pr-2 py-0.5 rounded-full border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-900">
                 <Avatar url={s.picture_url} name={s.display_name} />
-                <span className="max-w-[150px] truncate">น่าจะใช่: {s.display_name}</span>
+                <span className="max-w-[150px] truncate">น่าจะใช่: {s.display_name}</span><span className="font-semibold whitespace-nowrap">· กดเพื่อผูก</span>
               </button>
             ))}
             {canKey && data.canLink && (
-              <button disabled={!!busy} onClick={onLink} className="inline-flex items-center gap-1 text-[#1F4E78] font-semibold hover:underline">
-                <Link2 className="w-3.5 h-3.5" /> {a.recipients.length ? "เพิ่มไลน์" : "ผูกไลน์"}
+              <button disabled={!!busy} onClick={onLink} className={a.recipients.length
+                ? "inline-flex items-center gap-1 text-[#1F4E78] font-semibold hover:underline"
+                : "inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#1F4E78] text-white font-semibold hover:bg-[#173b5c] disabled:opacity-50"}>
+                <Link2 className="w-3.5 h-3.5" /> {a.recipients.length ? "เพิ่มไลน์" : a.suggestions.length ? "เลือกคนอื่น" : "ผูกไลน์"}
               </button>
             )}
             {a.skipped && <span className="inline-flex items-center gap-1 text-slate-700"><Ban className="w-3.5 h-3.5" /> ตั้งไว้ว่าไม่ต้องส่ง</span>}
