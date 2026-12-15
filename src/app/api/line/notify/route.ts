@@ -25,6 +25,7 @@ const schema = z.object({
   mode: z.enum(["OFF", "TEST", "LIVE"]).optional(),
   kinds: z.object({ ASSESS: z.boolean(), MEASURE: z.boolean(), INSTALL: z.boolean() }).partial().optional(),
   include_pending: z.boolean().optional(),
+  auto_link_phone: z.boolean().optional(),
   templates: z.object({ ASSESS: tpl, MEASURE: tpl, INSTALL: tpl }).partial().optional(),
   test_user_id: z.string().trim().max(64).optional(),
 });
@@ -40,6 +41,7 @@ export const POST = withRoute(async (req: Request) => {
     ...cur,
     ...(p.data.mode ? { mode: p.data.mode } : {}),
     ...(p.data.include_pending != null ? { include_pending: p.data.include_pending } : {}),
+    ...(p.data.auto_link_phone != null ? { auto_link_phone: p.data.auto_link_phone } : {}),
     ...(p.data.test_user_id != null ? { test_user_id: p.data.test_user_id } : {}),
     kinds: { ...cur.kinds, ...(p.data.kinds ?? {}) },
     templates: { ...cur.templates, ...(p.data.templates ?? {}) },
@@ -59,8 +61,8 @@ export const POST = withRoute(async (req: Request) => {
   const saved = await setNotifyConfig(next, sb);
   await audit({
     userId: ctx.user.id, action: "LINE_NOTIFY_CONFIG", table: "app_config",
-    oldValue: { mode: cur.mode, kinds: cur.kinds, include_pending: cur.include_pending },
-    newValue: { mode: saved.mode, kinds: saved.kinds, include_pending: saved.include_pending, templates_changed: JSON.stringify(cur.templates) !== JSON.stringify(saved.templates) },
+    oldValue: { mode: cur.mode, kinds: cur.kinds, include_pending: cur.include_pending, auto_link_phone: cur.auto_link_phone },
+    newValue: { mode: saved.mode, kinds: saved.kinds, include_pending: saved.include_pending, auto_link_phone: saved.auto_link_phone, templates_changed: JSON.stringify(cur.templates) !== JSON.stringify(saved.templates) },
   });
   return ok({ config: saved });
 });

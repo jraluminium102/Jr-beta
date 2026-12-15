@@ -168,6 +168,60 @@ eq("แนะนำจากเบอร์: เบอร์ที่สอง�
 eq("แนะนำจากเบอร์: ไม่ตรงใคร", L.suggestByPhone(["0800000000"], pc), []);
 eq("แนะนำจากเบอร์: นัดไม่มีเบอร์ ไม่ไปตรงกับคนที่เบอร์ว่าง", L.suggestByPhone([], pc), []);
 eq("แนะนำจากเบอร์: เบอร์บางส่วนไม่ตรง", L.suggestByPhone(["081234567"], pc), []);
+// ── ผูกไลน์ให้เองจากเบอร์ที่พิมพ์มา (เจ้าของ 15 ธ.ค.69: ต้องคอยมากดผูกเอง ทำงานช้า) ──
+const AP = (o) => ({ phone_key: "0812345678", phone_all: ["0812345678"], customer_id: null, customer_name: "คุณเอ", ...o });
+const C1 = { line_user_id: "Ua", phones: "0812345678", following: true };
+const C2 = { line_user_id: "Ub", phones: "0891112222 0812345678", following: true };
+const C3 = { line_user_id: "Uc", phones: "0800000009", following: true };
+eq("ผูกเอง: เบอร์ตรงคนเดียว", L.autoLinkPlan([AP({})], [C1, C3], []), [{ line_user_id: "Ua", phone_key: "0812345678", customer_id: null, label: "คุณเอ" }]);
+eq("ผูกเอง: 2 คนพิมพ์เบอร์เดียวกัน = ไม่ผูก", L.autoLinkPlan([AP({})], [C1, C2], []), []);
+eq("ผูกเอง: ไม่มีใครพิมพ์เบอร์นี้ = ไม่ผูก", L.autoLinkPlan([AP({})], [C3], []), []);
+eq("ผูกเอง: นัดมีไลน์ผูกอยู่แล้ว (คนละคน) = ไม่แตะ", L.autoLinkPlan([AP({})], [C1], [{ id: "x", line_user_id: "Uz", phone_key: "0812345678", customer_id: null }]), []);
+eq("ผูกเอง: ผูกผ่านรหัสลูกค้าอยู่แล้ว = ไม่แตะ", L.autoLinkPlan([AP({ customer_id: 52 })], [C1], [{ id: "x", line_user_id: "Uz", phone_key: null, customer_id: 52 }]), []);
+eq("ผูกเอง: คนที่บล็อกร้านไม่นับ", L.autoLinkPlan([AP({})], [{ ...C1, following: false }], []), []);
+eq("ผูกเอง: คนบล็อกร้านไม่ทำให้นับเป็น 2 คน", L.autoLinkPlan([AP({})], [C1, { ...C2, following: false }], []).map((p) => p.line_user_id), ["Ua"]);
+eq("ผูกเอง: ตรงด้วยเบอร์รอง + นัดไม่มีรหัสลูกค้า = ไม่ผูก (กันเบอร์แรกร่วม)", L.autoLinkPlan([AP({ phone_all: ["0812345678", "0800000009"] })], [C3], []), []);
+eq("ผูกเอง: ตรงด้วยเบอร์รอง + มีรหัสลูกค้า = ผูกด้วยรหัสลูกค้าอย่างเดียว", L.autoLinkPlan([AP({ customer_id: 52, phone_all: ["0812345678", "0800000009"] })], [C3], []), [{ line_user_id: "Uc", phone_key: null, customer_id: 52, label: "คุณเอ" }]);
+{
+  // นัด A [X,Y] กับนัด B [X,Z] ใช้เบอร์แรก X ร่วมกัน: คนที่พิมพ์ Y ต้องไม่ได้ข้อความของ B
+  const A = AP({ customer_id: 1, phone_all: ["0812345678", "0800000009"] }), B = AP({ customer_id: 2, phone_all: ["0812345678", "0800000008"] });
+  const plan = L.autoLinkPlan([A, B], [C3], []).map((p, i) => ({ id: "n" + i, ...p }));
+  eq("ผูกเอง: เบอร์แรกร่วม — คนพิมพ์เบอร์รองของ A ได้เฉพาะนัด A", [L.recipientIds(A, plan), L.recipientIds(B, plan)], [["Uc"], []]);
+}
+eq("ผูกเอง: 2 เบอร์ของนัด ตรงกันคนละคน = 2 คน ไม่ผูก", L.autoLinkPlan([AP({ phone_all: ["0812345678", "0800000009"] })], [C1, C3], []), []);
+eq("ผูกเอง: นัดไม่มีเบอร์ = ไม่ผูก", L.autoLinkPlan([AP({ phone_key: "", phone_all: [], customer_id: 7 })], [C1, { line_user_id: "Ud", phones: "" }], []), []);
+eq("ผูกเอง: นัดไม่มีกุญแจผูก = ไม่ผูก", L.autoLinkPlan([AP({ phone_key: "", customer_id: null })], [C1], []), []);
+eq("ผูกเอง: 2 นัดของลูกค้าคนเดียว = ผูกครั้งเดียว", L.autoLinkPlan([AP({}), AP({})], [C1], []).length, 1);
+eq("ผูกเอง: มีรหัสลูกค้า ผูกทั้งเบอร์+รหัส", L.autoLinkPlan([AP({ customer_id: 52 })], [C1], []), [{ line_user_id: "Ua", phone_key: "0812345678", customer_id: 52, label: "คุณเอ" }]);
+eq("ผูกเอง: คู่ที่คนเลิกผูก (เบอร์เดียวกัน) ไม่ผูกกลับ", L.autoLinkPlan([AP({})], [C1], [], [L.linkPairKey("Ua", "0812345678", null)]), []);
+eq("ผูกเอง: เลิกผูกตอนยังไม่มีรหัสลูกค้า ภายหลังมีรหัส ก็ไม่ผูกกลับ", L.autoLinkPlan([AP({ customer_id: 52 })], [C1], [], [L.linkPairKey("Ua", "0812345678", null)]), []);
+eq("ผูกเอง: เลิกผูกด้วยรหัสลูกค้า เบอร์เปลี่ยน ก็ไม่ผูกกลับ", L.autoLinkPlan([AP({ customer_id: 52, phone_key: "0800000009", phone_all: ["0800000009", "0812345678"] })], [C1], [], [L.linkPairKey("Ua", "0812345678", 52)]), []);
+eq("ผูกเอง: คู่ที่เลิกผูกเป็นของไลน์อื่น ไม่เกี่ยว", L.autoLinkPlan([AP({})], [C1], [], [L.linkPairKey("Uz", "0812345678", null)]).length, 1);
+eq("ผูกเอง: คู่ที่เลิกผูกเป็นของเบอร์อื่น ไม่เกี่ยว", L.autoLinkPlan([AP({})], [C1], [], [L.linkPairKey("Ua", "0800000001", 9)]).length, 1);
+eq("ผูกเอง: รายการว่าง/ค่าเสีย ไม่ล้ม", [L.autoLinkPlan([], [C1], []), L.autoLinkPlan(null, null, []), L.pairDenied("Ua", AP({}), ["", "x", null])], [[], [], false]);
+eq("ค่าตั้ง: ผูกเองเปิดเป็นค่าเริ่มต้น · ค่าที่เก็บไว้เดิม (ไม่มีช่องนี้) = เปิด · ปิดได้", [L.defaultConfig().auto_link_phone, L.normConfig({ mode: "TEST" }).auto_link_phone, L.normConfig({ auto_link_phone: false }).auto_link_phone, L.normConfig("{bad").auto_link_phone], [true, true, false, true]);
+// สุ่ม: ทุกคู่ที่ระบบจะผูก ต้องเป็นคนที่พิมพ์เบอร์ของนัดนั้นจริง และเป็นคนเดียว
+{
+  let badAuto = 0; let sd = 7;
+  const rnd = (n) => { sd = (sd * 1103515245 + 12345) & 0x7fffffff; return sd % n; };
+  const ph = (i) => "08" + String(10000000 + i).slice(0, 8);
+  for (let t = 0; t < 5000; t++) {
+    const cs2 = Array.from({ length: 1 + rnd(5) }, (_, i) => ({ line_user_id: "U" + i, following: rnd(5) > 0, phones: Array.from({ length: rnd(3) }, () => ph(rnd(6))).join(" ") }));
+    const aps = Array.from({ length: 1 + rnd(3) }, () => { const all = Array.from({ length: rnd(3) }, () => ph(rnd(6))); return { phone_key: all[0] ?? "", phone_all: [...new Set(all)], customer_id: rnd(3) ? null : 1 + rnd(3), customer_name: "x" }; });
+    const lk = rnd(3) ? [] : [{ id: "l", line_user_id: "U9", phone_key: ph(rnd(6)), customer_id: null }];
+    for (const p of L.autoLinkPlan(aps, cs2, lk)) {
+      const who = cs2.find((c) => c.line_user_id === p.line_user_id);
+      const okOne = aps.some((a) => a.customer_id === p.customer_id && !L.linksFor(a, lk).length &&
+        (p.phone_key === null ? a.customer_id != null : a.phone_key === p.phone_key && who.phones.split(" ").includes(p.phone_key)) &&
+        cs2.filter((c) => c.following && c.phones.split(" ").some((x) => x && a.phone_all.includes(x))).map((c) => c.line_user_id).join() === p.line_user_id);
+      // ผูกแล้ว ทุกนัดที่ได้คนนี้เป็นผู้รับ ต้องเป็นนัดที่เขาพิมพ์เบอร์มาจริง หรือเป็นลูกค้ารหัสเดียวกัน
+      const leak = aps.some((a) => L.linksFor(a, [{ id: "n", ...p }]).length && !(who.phones.split(" ").some((x) => x && a.phone_all.includes(x)) || (p.customer_id != null && a.customer_id === p.customer_id)));
+      if (leak) badAuto++;
+      if (!okOne) badAuto++;
+    }
+  }
+  eq("สุ่ม 5,000 ชุด: ระบบผูกเองเฉพาะคนเดียวที่พิมพ์เบอร์ของนัดนั้นจริง", badAuto, 0);
+}
 eq("ทุกเบอร์ของนัด", L.phoneKeys("081-234-5678, 082-345-6789 (แม่บ้าน)"), ["0812345678", "0823456789"]);
 eq("ทุกเบอร์ของนัด: งาน + ทะเบียน ไม่ซ้ำ", L.phoneKeys("0812345678", "081-234-5678", "0891112222"), ["0812345678", "0891112222"]);
 eq("ทุกเบอร์ของนัด: ว่าง", L.phoneKeys(null, ""), []);

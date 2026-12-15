@@ -26,6 +26,8 @@ export type NotifyConfig = {
   templates: Record<NotifyKind, string>;
   /** ไลน์ของผู้ทดสอบ (โหมดทดสอบ + ปุ่มส่งตัวอย่าง) */
   test_user_id: string;
+  /** ผูกไลน์ให้เองเมื่อมีคน "คนเดียว" พิมพ์เบอร์ตรงกับเบอร์ของนัดมาในแชท (เจ้าของ 15 ธ.ค.69: ต้องคอยมากดผูกเอง ทำงานช้า) */
+  auto_link_phone: boolean;
 };
 
 export const TEMPLATE_MAX = 1000;
@@ -52,6 +54,7 @@ export function defaultConfig(): NotifyConfig {
     include_pending: false,
     templates: { ...DEFAULT_TEMPLATES },
     test_user_id: "",
+    auto_link_phone: true,
   };
 }
 
@@ -80,6 +83,7 @@ export function normConfig(raw: unknown): NotifyConfig {
     include_pending: o.include_pending === true,
     templates,
     test_user_id: typeof o.test_user_id === "string" ? o.test_user_id.trim() : "",
+    auto_link_phone: o.auto_link_phone !== false,
   };
 }
 
@@ -301,7 +305,7 @@ export function sortAppts(list: Appt[]): Appt[] {
 }
 
 // ── ผู้รับ ─────────────────────────────────────────────────────
-export type LineLink = { id: string; line_user_id: string; phone_key: string | null; customer_id: number | null; label?: string | null };
+export type LineLink = { id: string; line_user_id: string; phone_key: string | null; customer_id: number | null; label?: string | null; created_by_name?: string | null };
 export type LineContact = { line_user_id: string; display_name: string; picture_url?: string | null; following: boolean; last_seen_at?: string | null; phones?: string | null; last_text?: string | null; last_text_at?: string | null };
 
 /** ลิงก์ที่ตรงกับนัดนี้ (รหัสลูกค้าตรง หรือเบอร์แรกตรง) */
@@ -422,6 +426,51 @@ export function suggestByPhone<C extends { phones?: string | null }>(apptPhones:
   return (contacts ?? []).filter((c) => String(c.phones ?? "").split(/\s+/).some((p) => want.has(p))).slice(0, max);
 }
 
+// ── ผูกไลน์ให้เองจากเบอร์ที่พิมพ์มา ──────────────────────────────
+export const AUTO_LINK_BY = "ระบบ (เบอร์ตรงกัน)";
+/** กุญแจของการผูก 1 คู่ — ใช้จำคู่ที่คน "กดเลิกผูก" ไว้ ระบบจะได้ไม่ผูกคู่นั้นกลับเอง */
+export const linkPairKey = (uid: string, phoneKey: string | null | undefined, customerId: number | null | undefined) => `${uid}|${phoneKey || ""}|${customerId ?? ""}`;
+/** คู่นี้เคยถูกคนเลิกผูกไหม (ไลน์เดียวกัน + เบอร์เดียวกัน หรือ ลูกค้าคนเดียวกัน) */
+export function pairDenied(uid: string, a: Pick<Appt, "phone_key" | "customer_id">, deny: string[]): boolean {
+  for (const d of deny ?? []) {
+    const [u, p, c] = String(d).split("|");
+    if (u !== uid) continue;
+    if (p && a.phone_key && p === a.phone_key) return true;
+    if (c && a.customer_id != null && Number(c) === a.customer_id) return true;
+  }
+  return false;
+}
+export type AutoLink = { line_user_id: string; phone_key: string | null; customer_id: number | null; label: string };
+/**
+ * นัดที่ระบบผูกไลน์ให้เองได้ — ต้องครบทุกข้อ:
+ *   1) นัดนั้นยังไม่มีไลน์ผูกอยู่เลย (มีคนผูกไว้แล้ว = ไม่แตะ)
+ *   2) มีคนที่ยังเป็นเพื่อนกับร้าน "คนเดียวเท่านั้น" ที่พิมพ์เบอร์ตรงกับเบอร์ใดเบอร์หนึ่งของนัดมาในแชท (2 คนขึ้นไป = ให้คนเลือกเอง)
+ *   3) คู่นั้นไม่เคยถูกคนกดเลิกผูก
+ *   กุญแจที่ผูก: เขาพิมพ์ "เบอร์แรก" ของนัด = ผูกด้วยเบอร์แรก (+ รหัสลูกค้า) เหมือนคนกดผูกเอง
+ *                เขาพิมพ์เบอร์รองของนัด = ผูกด้วยรหัสลูกค้าอย่างเดียว (นัดไม่มีรหัสลูกค้า = ไม่ผูก ให้คนเลือกเอง)
+ *                — กันนัดอื่นที่ใช้เบอร์แรกร่วมกัน (ออฟฟิศ/ผู้รับเหมา) ได้ข้อความไปหาคนที่ไม่เคยพิมพ์เบอร์นั้น
+ *   ชื่อไลน์ไม่ถูกใช้ตัดสิน
+ */
+export function autoLinkPlan<C extends { line_user_id: string; phones?: string | null; following?: boolean }>(
+  appts: Pick<Appt, "phone_key" | "phone_all" | "customer_id" | "customer_name">[], contacts: C[], links: LineLink[], deny: string[] = [],
+): AutoLink[] {
+  const out = new Map<string, AutoLink>();
+  for (const a of appts ?? []) {
+    if (!a.phone_key && a.customer_id == null) continue;
+    if (linksFor(a, links).length) continue;
+    const hit = suggestByPhone(a.phone_all, (contacts ?? []).filter((c) => c.following !== false), 50);
+    const ids = [...new Set(hit.map((c) => c.line_user_id))];
+    if (ids.length !== 1) continue;
+    if (pairDenied(ids[0], a, deny)) continue;
+    const typedFirst = !!a.phone_key && hit.some((c) => String(c.phones ?? "").split(/\s+/).includes(a.phone_key));
+    if (!typedFirst && a.customer_id == null) continue;
+    const phone = typedFirst ? a.phone_key : null;
+    const key = linkPairKey(ids[0], phone, a.customer_id);
+    if (!out.has(key)) out.set(key, { line_user_id: ids[0], phone_key: phone, customer_id: a.customer_id, label: a.customer_name });
+  }
+  return [...out.values()];
+}
+
 // ── ข้อความ ────────────────────────────────────────────────────
 /** เติมค่าลงแบบข้อความ: {วัน} {เวลา} {ชื่อ} · ช่องว่างซ้อน/ท้ายบรรทัดถูกเก็บ */
 export function renderMessage(tpl: string, a: Pick<Appt, "date" | "time" | "customer_name">): string {
@@ -485,7 +534,7 @@ export function inCronWindow(now = new Date()): boolean {
 
 /** หน้าตาของสิ่งที่ API ส่งให้หน้าเว็บ (ต่อ 1 นัด) */
 export type ApptView = Appt & {
-  recipients: { link_id: string; line_user_id: string; display_name: string; picture_url: string | null; following: boolean }[];
+  recipients: { link_id: string; line_user_id: string; display_name: string; picture_url: string | null; following: boolean; auto?: boolean }[];
   suggestions: { line_user_id: string; display_name: string; picture_url: string | null; last_seen_at: string | null; by?: "phone" | "name" }[];
   skipped: boolean;
   sent: { to_name: string; status: string; at: string | null; error: string | null; test_mode: boolean }[];

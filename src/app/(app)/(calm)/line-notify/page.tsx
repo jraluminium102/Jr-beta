@@ -79,10 +79,15 @@ export default function LineNotifyPage() {
   const reload = () => qc.invalidateQueries({ queryKey: ["line-notify"] });
 
   /** ทำงาน 1 อย่าง: ล็อกปุ่ม → เรียก → แจ้งผล → โหลดใหม่ */
-  async function act(key: string, fn: () => Promise<string | void>) {
+  async function act(key: string, fn: () => Promise<string | void>, quick?: (d: Data) => Data) {
     if (busy) return;
     setBusy(key); setMsg(null);
-    try { const t = await fn(); if (t) setMsg({ ok: true, text: t }); await reload(); }
+    try {
+      const t = await fn(); if (t) setMsg({ ok: true, text: t });
+      // quick = แก้ข้อมูลบนจอทันที (ผูก/เลิกผูก) ไม่ต้องรอโหลดทั้งหน้า — ของจริงโหลดตามหลังมาทับเอง
+      if (quick) { qc.setQueryData<Data>(["line-notify"], (d) => (d ? quick(d) : d)); void reload(); }
+      else await reload();
+    }
     catch (e) { setMsg({ ok: false, text: errMsg(e) }); }
     finally { setBusy(""); }
   }
@@ -201,6 +206,7 @@ export default function LineNotifyPage() {
         {data.canLink && days.length > 0 && (
           <div className="mt-3 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-slate-800">
             <div className="font-semibold">วิธีผูกไลน์ (ทำครั้งเดียวต่อลูกค้า 1 คน)</div>
+            {cfg.auto_link_phone && <div className="mt-1 text-emerald-900"><b>ลูกค้าที่พิมพ์เบอร์โทรมาในแชทไลน์ร้าน ระบบผูกให้เอง ไม่ต้องกด</b> (เบอร์ต้องตรงกับเบอร์ในนัด และตรงอยู่คนเดียว) — ที่ต้องกดเองคือลูกค้าที่ไม่ได้พิมพ์เบอร์มา</div>}
             <ol className="list-decimal pl-5 mt-1 space-y-0.5">
               <li>ดูนัดที่ขึ้นว่า <span className="text-amber-800 font-medium">ยังไม่ผูกไลน์</span> แล้วกดปุ่ม <b>ผูกไลน์</b> ท้ายแถว</li>
               <li>หน้าต่างรายชื่อคนที่ทักไลน์ร้านจะเด้งขึ้นมา เรียงตามเวลาที่ทักล่าสุด (ลำดับเดียวกับในแชทไลน์ร้าน) — ดูรูปโปรไฟล์ เวลา และข้อความล่าสุด ว่าเป็นแชทของลูกค้าคนนี้ หรือพิมพ์เบอร์โทรลูกค้าในช่องค้น</li>
@@ -270,25 +276,36 @@ export default function LineNotifyPage() {
         else void act("link", async () => {
           await api.post("/line/links", { line_user_id: c.line_user_id, phone_key: t.appt.phone_key || null, customer_id: t.appt.customer_id, label: t.appt.customer_name });
           return `ผูกไลน์ "${c.display_name || "ไม่มีชื่อ"}" กับ ${t.appt.customer_name || "ลูกค้า"} แล้ว`;
-        });
+        }, addOnScreen(t.appt, c));
       }} />}
     </div>
   );
 }
 
-type Act = (key: string, fn: () => Promise<string | void>) => Promise<void>;
+type Act = (key: string, fn: () => Promise<string | void>, quick?: (d: Data) => Data) => Promise<void>;
+type Who = { line_user_id: string; display_name: string; picture_url?: string | null };
+/** บนจอ: ใส่ไลน์นี้ให้ทุกนัดของลูกค้าคนเดียวกัน (รหัสลูกค้าตรง หรือเบอร์แรกตรง — กติกาเดียวกับเซิร์ฟเวอร์) */
+const addOnScreen = (a: ApptView, c: Who) => (d: Data): Data => ({
+  ...d,
+  appts: d.appts.map((x) => {
+    const same = (a.customer_id != null && x.customer_id === a.customer_id) || (!!a.phone_key && x.phone_key === a.phone_key);
+    if (!same || x.recipients.some((r) => r.line_user_id === c.line_user_id)) return x;
+    return { ...x, suggestions: [], recipients: [...x.recipients, { link_id: `new-${c.line_user_id}`, line_user_id: c.line_user_id, display_name: c.display_name, picture_url: c.picture_url ?? null, following: true }] };
+  }),
+});
+const removeOnScreen = (linkId: string) => (d: Data): Data => ({ ...d, appts: d.appts.map((x) => ({ ...x, recipients: x.recipients.filter((r) => r.link_id !== linkId) })) });
 
 function ApptRow({ a, data, busy, act, onLink }: { a: ApptView; data: Data; busy: string; act: Act; onLink: () => void }) {
   const canKey = !!a.phone_key || a.customer_id != null;
   const off = !data.config.kinds[a.kind];
   const past = a.date <= data.today;
-  const link = (lineUserId: string, name: string) => act("link", async () => {
-    await api.post("/line/links", { line_user_id: lineUserId, phone_key: a.phone_key || null, customer_id: a.customer_id, label: a.customer_name });
-    return `ผูกไลน์ "${name || "ไม่มีชื่อ"}" กับ ${a.customer_name || "ลูกค้า"} แล้ว`;
-  });
+  const link = (who: Who) => act("link", async () => {
+    await api.post("/line/links", { line_user_id: who.line_user_id, phone_key: a.phone_key || null, customer_id: a.customer_id, label: a.customer_name });
+    return `ผูกไลน์ "${who.display_name || "ไม่มีชื่อ"}" กับ ${a.customer_name || "ลูกค้า"} แล้ว`;
+  }, addOnScreen(a, who));
   const unlink = (id: string, name: string) => {
     if (!window.confirm(`เลิกผูกไลน์ "${name || "ไม่มีชื่อ"}" กับ ${a.customer_name || "ลูกค้านี้"}?\nนัดครั้งต่อไปของลูกค้านี้จะไม่ส่งถึงไลน์นี้ (ผูกใหม่ได้ทุกเมื่อ)`)) return;
-    void act("unlink", async () => { await api.del(`/line/links/${id}`); return "เลิกผูกแล้ว"; });
+    void act("unlink", async () => { await api.del(`/line/links/${id}`); return "เลิกผูกแล้ว"; }, removeOnScreen(id));
   };
   const skip = (on: boolean) => act("skip", async () => {
     await api.post("/line/send", { action: on ? "skip" : "unskip", kind: a.kind, ref_id: a.ref_id, date: a.date, customer_name: a.customer_name });
@@ -315,14 +332,15 @@ function ApptRow({ a, data, busy, act, onLink }: { a: ApptView; data: Data; busy
               <span key={r.link_id} className={`inline-flex items-center gap-1.5 pl-1 pr-1.5 py-0.5 rounded-full border ${r.following ? "bg-emerald-50 border-emerald-200" : "bg-rose-50 border-rose-200"}`}>
                 <Avatar url={r.picture_url} name={r.display_name} />
                 <span className="max-w-[160px] truncate">{r.display_name || "ไม่มีชื่อ"}</span>
+                {r.auto && <span className="text-[11px] text-emerald-800 font-semibold whitespace-nowrap" title="ลูกค้าพิมพ์เบอร์ของนัดนี้มาในแชทไลน์ร้าน ระบบจึงผูกให้เอง — ถ้าไม่ใช่ลูกค้าคนนี้ กดกากบาทเพื่อเลิกผูก (ระบบจะไม่ผูกคู่นี้กลับ)">ระบบผูกให้ (เบอร์ตรง)</span>}
                 {!r.following && <span className="text-xs text-rose-700">บล็อกร้าน</span>}
-                {data.canLink && <button disabled={!!busy} onClick={() => unlink(r.link_id, r.display_name)} aria-label="เลิกผูกไลน์นี้" className="text-slate-500 hover:text-rose-700"><X className="w-3.5 h-3.5" /></button>}
+                {data.canLink && !r.link_id.startsWith("new-") && <button disabled={!!busy} onClick={() => unlink(r.link_id, r.display_name)} aria-label="เลิกผูกไลน์นี้" className="text-slate-500 hover:text-rose-700"><X className="w-3.5 h-3.5" /></button>}
               </span>
             ))}
             {!a.recipients.length && !canKey && <span className="text-slate-600">นัดนี้ไม่มีเบอร์โทร — ใส่เบอร์ก่อนจึงผูกไลน์ได้</span>}
             {!a.recipients.length && canKey && <span className="text-amber-800 font-medium">ยังไม่ผูกไลน์</span>}
             {!a.recipients.length && canKey && data.canLink && a.suggestions.map((s) => (
-              <button key={s.line_user_id} disabled={!!busy} onClick={() => link(s.line_user_id, s.display_name)}
+              <button key={s.line_user_id} disabled={!!busy} onClick={() => link(s)}
                 className={`inline-flex items-center gap-1.5 pl-1 pr-2 py-0.5 rounded-full border ${s.by === "phone" ? "border-emerald-400 bg-emerald-50 hover:bg-emerald-100 text-emerald-900" : "border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-900"}`}>
                 <Avatar url={s.picture_url} name={s.display_name} />
                 <span className="max-w-[170px] truncate">{s.by === "phone" ? "เบอร์ตรงกัน" : "น่าจะใช่"}: {s.display_name || "ไม่มีชื่อ"}</span><span className="font-semibold whitespace-nowrap">· กดเพื่อผูก</span>
@@ -451,12 +469,13 @@ function TemplateCard({ cfg, tomorrow, busy, act, hasTester }: { cfg: NotifyConf
   const [tpl, setTpl] = useState(cfg.templates);
   const [kinds, setKinds] = useState(cfg.kinds);
   const [pending, setPending] = useState(cfg.include_pending);
+  const [autoLink, setAutoLink] = useState(cfg.auto_link_phone);
   // โหลดค่าที่บันทึกไว้เข้าฟอร์มเฉพาะตอน "ค่าที่บันทึกเปลี่ยนจริง" (สลับโหมด/โหลดใหม่ ไม่ล้างข้อความที่พิมพ์ค้าง)
-  const savedSig = JSON.stringify([cfg.templates, cfg.kinds, cfg.include_pending]);
+  const savedSig = JSON.stringify([cfg.templates, cfg.kinds, cfg.include_pending, cfg.auto_link_phone]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { setTpl(cfg.templates); setKinds(cfg.kinds); setPending(cfg.include_pending); }, [savedSig]);
-  const dirty = useMemo(() => JSON.stringify([tpl, kinds, pending]) !== JSON.stringify([cfg.templates, cfg.kinds, cfg.include_pending]), [tpl, kinds, pending, cfg]);
-  const save = () => act("tpl", async () => { await api.post("/line/notify", { templates: tpl, kinds, include_pending: pending }); return "บันทึกข้อความแล้ว"; });
+  useEffect(() => { setTpl(cfg.templates); setKinds(cfg.kinds); setPending(cfg.include_pending); setAutoLink(cfg.auto_link_phone); }, [savedSig]);
+  const dirty = useMemo(() => JSON.stringify([tpl, kinds, pending, autoLink]) !== JSON.stringify([cfg.templates, cfg.kinds, cfg.include_pending, cfg.auto_link_phone]), [tpl, kinds, pending, autoLink, cfg]);
+  const save = () => act("tpl", async () => { await api.post("/line/notify", { templates: tpl, kinds, include_pending: pending, auto_link_phone: autoLink }); return "บันทึกแล้ว"; });
   const sample = (k: NotifyKind) => act("sample", async () => {
     const r = (await api.post<{ to: string }>("/line/send", { action: "sample", kind: k })).data;
     return `ส่งตัวอย่างเข้าไลน์ "${r.to || "ผู้ทดสอบ"}" แล้ว`;
@@ -489,7 +508,11 @@ function TemplateCard({ cfg, tomorrow, busy, act, hasTester }: { cfg: NotifyConf
         <input type="checkbox" className="w-4 h-4 mt-0.5" checked={pending} onChange={(e) => setPending(e.target.checked)} />
         <span>เตือนคิวประเมินที่สถานะยังเป็น “รอ” ด้วย <span className="text-slate-600">(ปกติส่งเฉพาะคิวที่ “ยืนยัน” แล้ว · คิวสถานะ “เสนอ” ไม่ส่งเสมอ)</span></span>
       </label>
-      <button className={`${btnBase} ${btnPrimary} mt-3`} disabled={!!busy || !dirty || NOTIFY_KINDS.some((k) => !tpl[k].trim())} onClick={save}>บันทึกข้อความ</button>
+      <label className="flex items-start gap-2 text-sm mt-2">
+        <input type="checkbox" className="w-4 h-4 mt-0.5" checked={autoLink} onChange={(e) => setAutoLink(e.target.checked)} />
+        <span>ผูกไลน์ให้เอง เมื่อลูกค้าพิมพ์เบอร์โทรมาในแชทตรงกับเบอร์ในนัด <span className="text-slate-600">(ต้องตรงอยู่คนเดียว · มี 2 คนขึ้นไปพิมพ์เบอร์เดียวกัน = ให้พนักงานเลือกเอง · คู่ที่พนักงานกดเลิกผูก ระบบไม่ผูกกลับ)</span></span>
+      </label>
+      <button className={`${btnBase} ${btnPrimary} mt-3`} disabled={!!busy || !dirty || NOTIFY_KINDS.some((k) => !tpl[k].trim())} onClick={save}>บันทึก</button>
     </section>
   );
 }
