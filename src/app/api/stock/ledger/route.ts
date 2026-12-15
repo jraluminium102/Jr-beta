@@ -29,7 +29,7 @@ export const GET = withRoute(async (req: Request) => {
   const blind = !canSeeCost(ctx.role);   // role สโตร์ = ตาบอดราคา → ส่งต้นทุน/มูลค่าเป็น 0
 
   const url = new URL(req.url);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
   const from = isoDay(url.searchParams.get("from"), today);
   const to = isoDay(url.searchParams.get("to"), from);
   const start = `${from}T00:00:00+07:00`;

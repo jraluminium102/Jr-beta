@@ -26,7 +26,9 @@ type Data = { from: string; to: string; rows: Row[]; cats: string[] };
 const TYPE_LABEL: Record<string, string> = { in: "รับเข้า", out: "เบิกออก", adjust: "ปรับยอด" };
 const THAI_MONTH = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 
-const todayISO = () => new Date().toISOString().slice(0, 10);
+// วันที่ตามเวลาไทยเสมอ — เดิมใช้เวลาสากล ทำให้ก่อน 7 โมงเช้า "วันนี้" กลายเป็นเมื่อวาน
+const dayBK = (at: string | Date) => new Date(at).toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
+const todayISO = () => dayBK(new Date());
 const shift = (iso: string, d: number) => { const [y, m, dd] = iso.split("-").map(Number); return new Date(Date.UTC(y, m - 1, dd + d)).toISOString().slice(0, 10); };
 const daysBetween = (a: string, b: string) => { const [y1, m1, d1] = a.split("-").map(Number); const [y2, m2, d2] = b.split("-").map(Number); return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000); };
 const monthStart = (iso: string) => iso.slice(0, 8) + "01";
@@ -35,7 +37,12 @@ const nqty = (n: number) => n.toLocaleString("th-TH", { maximumFractionDigits: 2
 const nkg = (n: number) => (n ? n.toLocaleString("th-TH", { maximumFractionDigits: 1 }) : "—");
 const fmtDate = (iso: string) => { const [y, m, d] = iso.split("-").map(Number); return `${d} ${THAI_MONTH[m - 1]} ${(y + 543) % 100}`; };
 const fmtRange = (from: string, to: string) => (from === to ? fmtDate(from) : `${fmtDate(from)} – ${fmtDate(to)}`);
-const timeBK = (iso: string) => new Date(iso).toLocaleString("th-TH", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" });
+const hmBK = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" });
+const timeBK = (iso: string) => fmtDate(dayBK(iso)) + " · " + hmBK(iso);
+// รายชื่อวันที่แบบสั้น: วันเดียว = วันนั้น · หลายวัน = วันแรก – วันสุดท้าย
+const fmtDays = (days: Iterable<string>) => { const a = [...days].sort(); return a.length ? fmtRange(a[0], a[a.length - 1]) : ""; };
+
+type PresetKey = "today" | "yesterday" | "week" | "month";
 
 type View = "moves" | "count";
 
@@ -55,7 +62,7 @@ export default function StockLedger({ canViewCost, canRelink }: { canViewCost: b
       .then((r) => r.json())
       .then((j) => setData(j?.data ?? null))
       .catch((e) => { if (e.name !== "AbortError") setData(null); })
-      .finally(() => setLoading(false));
+      .finally(() => { if (!ctrl.signal.aborted) setLoading(false); });
     return () => ctrl.abort();
   }, [from, to, reload]);
 
@@ -69,9 +76,11 @@ export default function StockLedger({ canViewCost, canRelink }: { canViewCost: b
     });
   }, [data, q]);
 
-  const preset = (f: string, t: string) => { setFrom(f); setTo(t); };
+  const [picked, setPicked] = useState<PresetKey | null>("today");
+  const preset = (f: string, t: string, k: PresetKey | null = null) => { setFrom(f); setTo(t); setPicked(k); };
   const span = Math.max(1, daysBetween(from, to) + 1);
-  const isMonthMode = from === monthStart(from) && (to === monthEnd(from) || to === todayISO());
+  // วันที่ 1 ช่วง "วันนี้" กับ "เดือนนี้" เป็นวันเดียวกัน — ดูวันเดียวให้ปุ่ม ‹ › เลื่อนทีละวัน เว้นแต่กดปุ่มเดือนนี้
+  const isMonthMode = from === monthStart(from) && (to === monthEnd(from) || to === todayISO()) && (from !== to || picked === "month");
   const prevRange: [string, string] = isMonthMode
     ? (() => { const a = shift(monthStart(from), -1); return [monthStart(a), monthEnd(a)]; })()
     : [shift(from, -span), shift(to, -span)];
@@ -80,12 +89,17 @@ export default function StockLedger({ canViewCost, canRelink }: { canViewCost: b
     : [shift(from, span), shift(to, span)];
   const nextDisabled = nextRange[0] > todayISO();
 
-  const presetBtns: [string, () => void][] = [
-    ["วันนี้", () => preset(todayISO(), todayISO())],
-    ["เมื่อวาน", () => preset(shift(todayISO(), -1), shift(todayISO(), -1))],
-    ["7 วัน", () => preset(shift(todayISO(), -6), todayISO())],
-    ["เดือนนี้", () => preset(monthStart(todayISO()), todayISO())],
+  const today = todayISO();
+  const presetBtns: { k: PresetKey; lbl: string; f: string; t: string }[] = [
+    { k: "today", lbl: "วันนี้", f: today, t: today },
+    { k: "yesterday", lbl: "เมื่อวาน", f: shift(today, -1), t: shift(today, -1) },
+    { k: "week", lbl: "7 วันล่าสุด", f: shift(today, -6), t: today },
+    { k: "month", lbl: "เดือนนี้", f: monthStart(today), t: today },
   ];
+  // ปุ่มที่ติดสี = ช่วงที่กำลังดูจริง (เลื่อนด้วย ‹ › หรือเลือกวันเอง แล้วไปตรงกับปุ่มไหน ปุ่มนั้นก็ติด) · บางวันสองปุ่มได้ช่วงเดียวกัน → ติดปุ่มที่กด
+  const matches = presetBtns.filter((b) => b.f === from && b.t === to);
+  const dateCls = `rounded-lg border px-2.5 py-1.5 outline-none tabular-nums ${matches.length ? "border-black/10 bg-white" : "border-brand bg-brand/5 font-semibold text-brand-dark"}`;
+  const activeKey = (matches.find((b) => b.k === picked) ?? matches[0])?.k ?? null;
 
   return (
     <div className="min-h-dvh bg-gray-100 print:bg-white">
@@ -96,7 +110,6 @@ export default function StockLedger({ canViewCost, canRelink }: { canViewCost: b
         <div className="flex items-center gap-3 flex-wrap">
           <Link href="/stock" className="press inline-flex items-center gap-1.5 text-sm text-ink-2"><Icon name="arrowLeft" size={16} /> กลับสต๊อก</Link>
           <span className="font-bold text-brand-dark">📒 สมุดสโตร์</span>
-          <span className="text-sm text-ink-3">{fmtRange(from, to)}</span>
           <div className="ml-auto flex items-center gap-1.5">
             <button onClick={() => preset(prevRange[0], prevRange[1])} title="ก่อนหน้า" className="press rounded-lg border px-2.5 py-1.5 text-sm">‹</button>
             <button onClick={() => preset(nextRange[0], nextRange[1])} disabled={nextDisabled} title="ถัดไป" className="press rounded-lg border px-2.5 py-1.5 text-sm disabled:opacity-40">›</button>
@@ -106,14 +119,22 @@ export default function StockLedger({ canViewCost, canRelink }: { canViewCost: b
 
         {/* ช่วงวัน + ค้นหา */}
         <div className="flex items-center gap-1.5 flex-wrap text-xs">
-          {presetBtns.map(([lbl, fn]) => (
-            <button key={lbl} onClick={fn} className="press rounded-lg glass-soft px-2.5 py-1.5 text-ink-2 hover:bg-white/70">{lbl}</button>
-          ))}
-          <input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value || from)} className="rounded-lg glass-soft px-2.5 py-1.5 outline-none tabular-nums" />
+          {presetBtns.map((b) => {
+            const on = activeKey === b.k;
+            return (
+              <button key={b.k} onClick={() => preset(b.f, b.t, b.k)} aria-pressed={on}
+                className={`press rounded-lg border px-3 py-1.5 font-semibold ${on ? "bg-brand text-white border-brand shadow-sm" : "bg-white text-ink-2 border-black/10 hover:bg-black/5"}`}>{b.lbl}</button>
+            );
+          })}
+          <span className={`ml-1 ${activeKey ? "text-ink-3" : "font-semibold text-brand-dark"}`}>เลือกวันเอง</span>
+          <input type="date" value={from} max={to} onChange={(e) => preset(e.target.value || from, to)} className={dateCls} />
           <span className="text-ink-3">–</span>
-          <input type="date" value={to} min={from} max={todayISO()} onChange={(e) => setTo(e.target.value || to)} className="rounded-lg glass-soft px-2.5 py-1.5 outline-none tabular-nums" />
+          <input type="date" value={to} min={from} max={todayISO()} onChange={(e) => preset(from, e.target.value || to)} className={dateCls} />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="🔍 ค้นหา วัสดุ / คนเบิก / งาน" className="rounded-lg glass-soft px-2.5 py-1.5 outline-none w-52 ml-1" />
-          {loading && <span className="text-ink-3 ml-1">กำลังโหลด…</span>}
+        </div>
+        <div className="text-sm text-ink-2" aria-live="polite">
+          กำลังดู <b className="text-brand-dark">{fmtRange(from, to)}</b> <span className="text-ink-3">({span} วัน)</span>
+          {loading && <span className="ml-2 text-amber-700 font-semibold">⏳ กำลังโหลด…</span>}
         </div>
 
         {/* 2 มุมมอง */}
@@ -139,7 +160,7 @@ export default function StockLedger({ canViewCost, canRelink }: { canViewCost: b
         </div>
       </div>
 
-      <div className="mx-auto max-w-[1180px] px-3 py-4">
+      <div className={`mx-auto max-w-[1180px] px-3 py-4 transition-opacity ${loading && data ? "opacity-50" : ""}`}>
         {loading && !data
           ? <div className="text-center text-ink-3 py-16">— กำลังโหลด… —</div>
           : view === "count"
@@ -155,13 +176,14 @@ export default function StockLedger({ canViewCost, canRelink }: { canViewCost: b
 // ── มุม: ความเคลื่อนไหว — เบิกออก (จัดกลุ่มตามงาน) + รับเข้า (ลิสต์) ──
 function MovesView({ rows, canViewCost, canRelink, onRelinked }: { rows: Row[]; canViewCost: boolean; canRelink: boolean; onRelinked: () => void }) {
   const groups = useMemo(() => {
-    const g = new Map<string, { title: string; ref: string; refText: string; isJob: boolean; count: number; who: Set<string>; op: Set<string>; price: number; mats: Map<string, { sku: string | null; name: string; unit: string; qty: number; kg: number }> }>();
+    const g = new Map<string, { title: string; ref: string; refText: string; isJob: boolean; count: number; who: Set<string>; op: Set<string>; price: number; days: Set<string>; mats: Map<string, { day: string; times: Set<string>; sku: string | null; name: string; unit: string; qty: number; kg: number }> }>();
     for (const r of rows.filter((x) => x.type === "out")) {
       const key = r.jobId ? `j:${r.jobId}` : r.ref ? `r:${r.ref}` : "other";
-      const e = g.get(key) ?? { title: r.jobId ? (r.customer ?? "—") : r.cutlistName || r.ref || "งานเบิกอื่น ๆ", ref: r.jobId ? (r.jobCode ?? "") : r.ref, refText: r.jobId ? "" : r.ref, isJob: !!r.jobId, count: 0, who: new Set(), op: new Set(), price: 0, mats: new Map() };
-      const mk = r.sku || r.name;
-      const m = e.mats.get(mk) ?? { sku: r.sku, name: r.name, unit: r.unit, qty: 0, kg: 0 };
-      m.qty += r.qty; m.kg += r.kg; e.mats.set(mk, m);
+      const e = g.get(key) ?? { title: r.jobId ? (r.customer ?? "—") : r.cutlistName || r.ref || "งานเบิกอื่น ๆ", ref: r.jobId ? (r.jobCode ?? "") : r.ref, refText: r.jobId ? "" : r.ref, isJob: !!r.jobId, count: 0, who: new Set(), op: new Set(), price: 0, days: new Set(), mats: new Map() };
+      const day = dayBK(r.at); e.days.add(day);
+      const mk = `${day}|${r.sku || r.name}`;
+      const m = e.mats.get(mk) ?? { day, times: new Set<string>(), sku: r.sku, name: r.name, unit: r.unit, qty: 0, kg: 0 };
+      m.qty += r.qty; m.kg += r.kg; m.times.add(hmBK(r.at)); e.mats.set(mk, m);
       e.price += r.price; e.count += 1; if (r.who) e.who.add(r.who); if (r.operator) e.op.add(r.operator);
       g.set(key, e);
     }
@@ -180,6 +202,7 @@ function MovesView({ rows, canViewCost, canRelink, onRelinked }: { rows: Row[]; 
               <span className="font-bold text-ink-1 text-[15px]">{g.title}</span>
               {g.ref && <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-sky-100 text-sky-800">{g.ref}</span>}
               {!g.isJob && <span className="text-[11px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-900">งานเบิก (ไม่ผูกลูกค้า)</span>}
+              <span className="text-[12px] text-ink-3">📅 เบิกวันที่ <b className="text-ink-2">{fmtDays(g.days)}</b></span>
               {g.who.size > 0 && <span className="text-[12px] text-ink-3">ผู้เบิก(ช่าง): <b className="text-ink-2">{[...g.who].join(", ")}</b></span>}
               {g.op.size > 0 && <span className="text-[12px] text-ink-3">อนุมัติ(ระบบ): <b className="text-ink-2">{[...g.op].join(", ")}</b></span>}
               {canViewCost && <span className="ml-auto text-[13px] font-semibold text-ink-2 tabular-nums">{baht(g.price)} บาท</span>}
@@ -187,10 +210,11 @@ function MovesView({ rows, canViewCost, canRelink, onRelinked }: { rows: Row[]; 
             {!g.isJob && canRelink && g.refText.trim() && <RelinkRow refText={g.refText} count={g.count} onDone={onRelinked} />}
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
-                <thead><tr className="text-left text-ink-3 text-xs border-b border-black/5"><th className="py-1.5 pr-2 font-medium">รหัส</th><th className="py-1.5 pr-2 font-medium">วัสดุ</th><th className="py-1.5 pr-2 font-medium text-right">จำนวน</th><th className="py-1.5 pr-2 font-medium text-right">กก.</th></tr></thead>
+                <thead><tr className="text-left text-ink-3 text-xs border-b border-black/5"><th className="py-1.5 pr-3 font-medium">วันที่เบิก</th><th className="py-1.5 pr-2 font-medium">รหัส</th><th className="py-1.5 pr-2 font-medium">วัสดุ</th><th className="py-1.5 pr-2 font-medium text-right">จำนวน</th><th className="py-1.5 pr-2 font-medium text-right">กก.</th></tr></thead>
                 <tbody>
-                  {[...g.mats.values()].sort((a, b) => (a.sku || a.name).localeCompare(b.sku || b.name)).map((m, j) => (
+                  {[...g.mats.values()].sort((a, b) => b.day.localeCompare(a.day) || (a.sku || a.name).localeCompare(b.sku || b.name)).map((m, j) => (
                     <tr key={j} className="border-b border-black/[0.04] last:border-0">
+                      <td className="py-1.5 pr-3 tabular-nums whitespace-nowrap text-ink-2">{fmtDate(m.day)} <span className="text-[11px] text-ink-3">{[...m.times].sort().join(", ")}</span></td>
                       <td className="py-1.5 pr-2 font-mono text-ink-2">{m.sku || "—"}</td>
                       <td className="py-1.5 pr-2 text-ink-1">{m.name}</td>
                       <td className="py-1.5 pr-2 text-right tabular-nums text-ink-1">{nqty(m.qty)} {m.unit}</td>
@@ -235,8 +259,8 @@ function MovesView({ rows, canViewCost, canRelink, onRelinked }: { rows: Row[]; 
 // ── มุม: นับรายวัน — จัดกลุ่มตามลูกค้า (ป้ายคลิก → ดูรายการที่เบิก) · รวมเบิกเอง+เบิกใบตัดชื่อเดียวกัน + ป้ายไม่ระบุ/รับเข้า ──
 const isCL = (ref: string) => /^CL-/i.test((ref || "").trim());
 
-type CountItem = { sid: number; sku: string | null; name: string; unit: string; onHand: number; qty: number; sources: Set<string>; who: Set<string>; op: Set<string> };
-type CountGroup = { key: string; label: string; none: boolean; lastAt: string; items: Map<number, CountItem> };
+type CountItem = { sid: number; sku: string | null; name: string; unit: string; onHand: number; qty: number; days: Set<string>; sources: Set<string>; who: Set<string>; op: Set<string> };
+type CountGroup = { key: string; label: string; none: boolean; lastAt: string; days: Set<string>; items: Map<number, CountItem> };
 
 function CountView({ rows, reload }: { rows: Row[]; reload: () => void }) {
   // จัดกลุ่มเบิกออกตาม "ชื่อลูกค้า" (customer ถ้าผูกงาน · ไม่งั้นชื่อที่พิมพ์/ชื่อใบตัด) → รวมเบิกเอง+ใบตัดถ้าชื่อตรงกัน
@@ -247,9 +271,10 @@ function CountView({ rows, reload }: { rows: Row[]; reload: () => void }) {
       const src = isCL(r.ref) ? "ใบตัด" : "เบิกเอง";
       const nm = (r.customer || "").trim() || (isCL(r.ref) ? (r.cutlistName || "").trim() : (r.ref || "").trim());
       const key = nm || "__none__";
-      const grp = g.get(key) ?? { key, label: nm || "ไม่ระบุลูกค้า", none: !nm, lastAt: "", items: new Map<number, CountItem>() };
-      const it = grp.items.get(r.sid) ?? { sid: r.sid, sku: r.sku, name: r.name, unit: r.unit, onHand: r.onHand, qty: 0, sources: new Set<string>(), who: new Set<string>(), op: new Set<string>() };
+      const grp = g.get(key) ?? { key, label: nm || "ไม่ระบุลูกค้า", none: !nm, lastAt: "", days: new Set<string>(), items: new Map<number, CountItem>() };
+      const it = grp.items.get(r.sid) ?? { sid: r.sid, sku: r.sku, name: r.name, unit: r.unit, onHand: r.onHand, qty: 0, days: new Set<string>(), sources: new Set<string>(), who: new Set<string>(), op: new Set<string>() };
       it.qty += r.qty; it.onHand = r.onHand; it.sources.add(src);
+      const day = dayBK(r.at); it.days.add(day); grp.days.add(day);
       if (r.who) it.who.add(r.who);
       if (r.operator) it.op.add(r.operator);
       grp.items.set(r.sid, it);
@@ -290,7 +315,7 @@ function CountView({ rows, reload }: { rows: Row[]; reload: () => void }) {
     <div className="space-y-2">
       <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900 no-print">
         🔢 นับรายวัน — <b>กดหัวข้อ</b> (ลูกค้า / ไม่ระบุ / รับเข้า) เพื่อกางรายการที่เบิก · กรอก <b>นับจริง</b> เทียบ “ยอดระบบ” (คงเหลือปัจจุบัน) ต่างกด <b>“ปรับให้ตรง”</b>
-        <div className="text-[12px] text-amber-800 mt-1">💡 ไม่ได้นับทุกวัน? เลือกช่วง <b>7 วัน / เดือนนี้</b> ด้านบน แล้วนับรวดเดียว</div>
+        <div className="text-[12px] text-amber-800 mt-1">💡 ไม่ได้นับทุกวัน? เลือกช่วง <b>7 วันล่าสุด / เดือนนี้</b> ด้านบน แล้วนับรวดเดียว</div>
       </div>
 
       {groups.length === 0 && received.length === 0 ? <Empty text="ช่วงนี้ยังไม่มีความเคลื่อนไหวให้นับ" /> : (
@@ -305,7 +330,7 @@ function CountView({ rows, reload }: { rows: Row[]; reload: () => void }) {
                   <span className={`text-ink-3 transition-transform ${isOpen ? "rotate-90" : ""}`}>▸</span>
                   <span className="font-bold text-ink-1">{grp.label}</span>
                   {grp.none && <span className="text-[11px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-900">ไม่ผูกลูกค้า</span>}
-                  <span className="ml-auto text-xs text-ink-3">เบิก {grp.items.size} รายการ</span>
+                  <span className="ml-auto text-xs text-ink-3 text-right">📅 <b className="text-ink-2">{fmtDays(grp.days)}</b> · เบิก {grp.items.size} รายการ</span>
                 </button>
                 {isOpen && (
                   <div className="border-t border-black/5 overflow-x-auto">
@@ -329,6 +354,7 @@ function CountView({ rows, reload }: { rows: Row[]; reload: () => void }) {
                                     <span key={s} className={`text-[10px] px-1.5 py-0.5 rounded ${s === "ใบตัด" ? "bg-indigo-100 text-indigo-800" : "bg-slate-100 text-slate-700"}`}>{s}</span>
                                   ))}
                                 </span>
+                                <div className="text-[11px] text-ink-3 mt-0.5">เบิกวันที่: <span className="text-ink-2">{[...it.days].sort().map(fmtDate).join(", ")}</span></div>
                                 {(it.who.size > 0 || it.op.size > 0) && (
                                   <div className="text-[11px] text-ink-3 mt-0.5">
                                     {it.who.size > 0 && <>เบิกโดย(ช่าง): <span className="text-ink-2">{[...it.who].join(", ")}</span></>}
