@@ -1756,6 +1756,7 @@ console.log("\n═══ 🧱 ผนังยิปซั่ม ═══");
   }
   const rc = fs.readFileSync(new URL("../src/components/calculator40/RoomComposer.tsx", import.meta.url), "utf8");
   ok("งานกั้นห้อง: มีปุ่มผนังยิปซั่ม และชี้รุ่น wall_gypsum", /key: "gypsum", label: "ยิปซั่ม/.test(rc) && /gypsum: "wall_gypsum"/.test(rc));
+  ok("ใบเสนอห้องกระจก: ชื่อผนังไม่มีป้ายหลังบ้าน (R3.9)/(R4.0)", /`\$\{wallQuoteName\(s\.wallType\)\}/.test(rc) && /wallQuoteName[^\n]*replace\(\/\\s\*\\\(R/.test(rc));
 }
 
 // ── 🔐 มือจับดิจิตอล JR Prime ไม่บังคับโช้ค (เจ้าของท้วง 26 พ.ย.69 "ไม่เคยพูดนะว่าบังคับใส่") ──
