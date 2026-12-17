@@ -1756,6 +1756,9 @@ console.log("\n═══ 🧱 ผนังยิปซั่ม ═══");
   }
   const rc = fs.readFileSync(new URL("../src/components/calculator40/RoomComposer.tsx", import.meta.url), "utf8");
   ok("งานกั้นห้อง: มีปุ่มผนังยิปซั่ม และชี้รุ่น wall_gypsum", /key: "gypsum", label: "ยิปซั่ม/.test(rc) && /gypsum: "wall_gypsum"/.test(rc));
+  const cc = fs.readFileSync(new URL("../src/components/Calculator40Client.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const nameOf = (id) => (cc.split('prod.id === "' + id + '")')[1] || "").match(/itemName = `([^$]*)/)?.[1];
+  ok("ใบเสนอ: ผนังยิปซั่ม ≠ ฝ้ายิปซั่ม (คนละแบบ คนละชื่อ)", nameOf("wall_gypsum") === "ผนังยิปซั่ม" && nameOf("ceil_gypsum") === "ฝ้ายิปซั่ม", nameOf("wall_gypsum") + " / " + nameOf("ceil_gypsum"));
   ok("ใบเสนอห้องกระจก: ชื่อผนังไม่มีป้ายหลังบ้าน (R3.9)/(R4.0)", /`\$\{wallQuoteName\(s\.wallType\)\}/.test(rc) && /wallQuoteName[^\n]*replace\(\/\\s\*\\\(R/.test(rc));
 }
 
