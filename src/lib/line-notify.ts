@@ -384,9 +384,14 @@ export function hintSymbols(hint: string | null | undefined): string[] {
  *   ชื่อตรงกันทั้งชื่อมาก่อน · ชื่อที่มีอยู่ในกันและกัน (≥ 3 ตัวอักษร) ตามมา
  */
 export function suggestContacts<C extends { display_name: string }>(hint: string, contacts: C[], max = 3): C[] {
+  const { exact, part } = nameMatches(hint, contacts);
+  return [...exact, ...part].slice(0, max);
+}
+/** แยกผลเทียบชื่อ: ตรงทั้งชื่อ / มีอยู่ในกันและกัน */
+export function nameMatches<C extends { display_name: string }>(hint: string, contacts: C[]): { exact: C[]; part: C[] } {
   const names = hintNames(hint);
   const syms = hintSymbols(hint);
-  if (!names.length && !syms.length) return [];
+  if (!names.length && !syms.length) return { exact: [], part: [] };
   const exact: C[] = [], part: C[] = [];
   for (const c of contacts ?? []) {
     const n = nameKey(c.display_name);
@@ -395,7 +400,7 @@ export function suggestContacts<C extends { display_name: string }>(hint: string
     if (names.includes(n)) exact.push(c);
     else if (n.length >= 3 && names.some((h) => h.length >= 3 && (n.includes(h) || h.includes(n)))) part.push(c);
   }
-  return [...exact, ...part].slice(0, max);
+  return { exact, part };
 }
 
 // ── สิ่งที่ลูกค้าพิมพ์มาในแชท (0181) ────────────────────────────
@@ -488,6 +493,34 @@ export function autoLinkPlan<C extends { line_user_id: string; phones?: string |
     if (!out.has(key)) out.set(key, { line_user_id: ids[0], phone_key: phone, customer_id: a.customer_id, label: a.customer_name });
   }
   return [...out.values()];
+}
+
+// ── เลือกไลน์ในฟอร์มคิว (เจ้าของ 17 ธ.ค.69: ผูกให้จบตอนลงคิว ไม่ต้องไปอีกหน้า) ──
+export type LineMatchContact = LineContact & { by?: "phone" | "name"; link_id?: string; linked_label?: string };
+export type LineMatch = { ready: boolean; linked: LineMatchContact[]; suggestions: LineMatchContact[]; preselect: string | null; recent: LineMatchContact[] };
+/** ชื่อไลน์ตรงอย่างเดียวยังซ้ำกันได้ → ต้องเพิ่งทักมาภายในกี่วันด้วย ระบบถึงเลือกให้ก่อน */
+export const PRESELECT_DAYS = 3;
+/**
+ * ไลน์ที่ "เลือกให้ก่อน" ในฟอร์มคิว (พนักงานเห็นรูป กดเปลี่ยนได้ และผูกจริงตอนกดบันทึก) — ไม่มั่นใจ = null ให้คนกดเลือก
+ *   1) พิมพ์เบอร์ตรงกับนัดมาในแชท และมีคนเดียว   2) ไม่มีใครพิมพ์เบอร์ + ชื่อไลน์ตรงทั้งชื่อคนเดียว + เพิ่งทักมาไม่เกิน 3 วัน
+ *   เบอร์ชี้คนหนึ่ง ชื่อชี้อีกคน = ไม่เลือก · exclude = คนที่ผูกกับลูกค้าอื่นอยู่ / คู่ที่เคยกดเลิกผูก = ไม่เลือก
+ */
+export function preselectLine(hint: string, phones: string[], contacts: LineContact[], nowMs: number, exclude: Set<string> = new Set()): string | null {
+  const act = [...new Map((contacts ?? []).filter((c) => c.following !== false).map((c) => [c.line_user_id, c] as const)).values()];
+  const byPhone = suggestByPhone(phones, act, 50);
+  const exact = nameMatches(hint, act).exact;
+  let hit: LineContact | null = null;
+  if (byPhone.length) {
+    if (byPhone.length > 1) return null;
+    if (exact.length && !exact.some((c) => c.line_user_id === byPhone[0].line_user_id)) return null;
+    hit = byPhone[0];
+  } else {
+    if (exact.length !== 1) return null;
+    const seen = exact[0].last_seen_at ? Date.parse(exact[0].last_seen_at) : NaN;
+    if (!Number.isFinite(seen) || nowMs - seen > PRESELECT_DAYS * 86400_000) return null;
+    hit = exact[0];
+  }
+  return exclude.has(hit.line_user_id) ? null : hit.line_user_id;
 }
 
 // ── ข้อความ ────────────────────────────────────────────────────

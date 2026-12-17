@@ -208,7 +208,8 @@ export default function LineNotifyPage() {
         {!days.length && <div className="text-sm text-slate-600 mt-3">ไม่มีนัดใน 7 วันข้างหน้า</div>}
         {data.canLink && days.length > 0 && (
           <div className="mt-3 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-slate-800">
-            <div className="font-semibold">วิธีผูกไลน์ (ทำครั้งเดียวต่อลูกค้า 1 คน)</div>
+            <div className="font-semibold">ปกติผูกไลน์ตอนลงคิวได้เลย — ช่อง "ช่องทางติดต่อลูกค้า" ในฟอร์มคิว ไม่ต้องมาหน้านี้</div>
+            <div className="mt-1">หน้านี้ไว้ตามเก็บนัดที่ยังไม่ผูก (ทำครั้งเดียวต่อลูกค้า 1 คน):</div>
             {cfg.auto_link_phone && <div className="mt-1 text-emerald-900"><b>ลูกค้าที่พิมพ์เบอร์โทรมาในแชทไลน์ร้าน ระบบผูกให้เอง ไม่ต้องกด</b> (เบอร์ต้องตรงกับเบอร์ในนัด และตรงอยู่คนเดียว) — ที่ต้องกดเองคือลูกค้าที่ไม่ได้พิมพ์เบอร์มา</div>}
             <ol className="list-decimal pl-5 mt-1 space-y-0.5">
               <li>ดูนัดที่ขึ้นว่า <span className="text-amber-800 font-medium">ยังไม่ผูกไลน์</span> แล้วกดปุ่ม <b>ผูกไลน์</b> ท้ายแถว</li>

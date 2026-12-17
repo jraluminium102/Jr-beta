@@ -2,9 +2,9 @@ import crypto from "node:crypto";
 import { createServiceClient } from "@/lib/supabase/admin";
 import {
   normConfig, defaultConfig, addDays, thaiToday, apptFromQueue, apptFromMeasure, installAppts, sortAppts,
-  linksFor, suggestContacts, suggestByPhone, mergePhones, autoLinkPlan, linkPairKey, AUTO_LINK_BY, renderMessage, testWrap, isSkipped, sendDecision, logKey,
+  linksFor, suggestContacts, suggestByPhone, preselectLine, pairDenied, phoneKey, phoneKeys, mergePhones, autoLinkPlan, linkPairKey, AUTO_LINK_BY, renderMessage, testWrap, isSkipped, sendDecision, logKey,
   INSTALL_PROD_STATUSES, SKIP_USER, TEST_USER_PREFIX,
-  type NotifyConfig, type Appt, type ApptView, type LineLink, type LineContact, type LogRow,
+  type NotifyConfig, type Appt, type ApptView, type LineLink, type LineContact, type LineMatch, type LineMatchContact, type LogRow,
   type QueueRow, type MeasureRow, type InstallProdRow, type InstallAssignRow, type CustomerLite, type JobLite,
 } from "@/lib/line-notify";
 
@@ -465,6 +465,49 @@ export async function autoLinkByPhone(sb: Sb, appts: Appt[], links: LineLink[], 
     console.error("[line auto-link]", e instanceof Error ? e.message : e);
     return links;
   }
+}
+
+// ── หาไลน์ให้ฟอร์มคิว (อ่านอย่างเดียว) ──────────────────────────
+export async function matchLine(sb: Sb, i: { hint: string; tel: string; customer_id: number | null }): Promise<LineMatch> {
+  const none: LineMatch = { ready: false, linked: [], suggestions: [], preselect: null, recent: [] };
+  const phones = phoneKeys(i.tel);
+  const who = { phone_key: phoneKey(i.tel), customer_id: i.customer_id };
+  const cR = await contactsQuery((cols) => sb.from("line_contacts").select(cols).order("last_seen_at", { ascending: false }).limit(1000));
+  if (cR.error) { if (isMissingTable(cR.error)) return none; throw new Error(cR.error.message); }
+  const recent = (cR.data ?? []) as LineContact[];
+  const [links, hits] = await Promise.all([
+    loadLinksFor(sb, [who as Appt]),
+    cR.extra && phones.length ? contactsByPhones(sb, phones) : Promise.resolve([] as LineContact[]),
+  ]);
+  const known = new Map([...hits, ...recent].map((c) => [c.line_user_id, c] as const));
+  const mine = linksFor(who, links);
+  for (const [id, c] of await loadContacts(sb, mine.map((l) => l.line_user_id).filter((id) => !known.has(id)))) known.set(id, c);
+  const linked: LineMatchContact[] = mine.map((l) => ({ ...(known.get(l.line_user_id) ?? { line_user_id: l.line_user_id, display_name: "", following: false }), link_id: l.id }));
+  const active = [...known.values()].filter((c) => c.following);
+  const seen = new Set<string>();
+  const sug: LineMatchContact[] = [
+    ...suggestByPhone(phones, active).map((c) => ({ ...c, by: "phone" as const })),
+    ...suggestContacts(i.hint, active).map((c) => ({ ...c, by: "name" as const })),
+  ].filter((c) => (seen.has(c.line_user_id) ? false : (seen.add(c.line_user_id), true))).slice(0, 4);
+  const last: LineMatchContact[] = recent.filter((c) => c.following).slice(0, 6);
+  // คนที่ผูกกับลูกค้ารายอื่นอยู่แล้ว: บอกในรายการ และไม่เลือกให้เอง
+  const ids = [...new Set([...sug, ...last].map((c) => c.line_user_id))];
+  const other = new Map<string, string>();
+  if (ids.length) {
+    const { data, error } = await sb.from("line_links").select("line_user_id, label").in("line_user_id", ids);
+    if (error) throw new Error(error.message);
+    for (const r of (data ?? []) as { line_user_id: string; label: string | null }[]) if (!other.has(r.line_user_id)) other.set(r.line_user_id, r.label || "ลูกค้ารายอื่น");
+  }
+  const tag = (c: LineMatchContact) => (other.has(c.line_user_id) ? { ...c, linked_label: other.get(c.line_user_id) } : c);
+  let preselect: string | null = null;
+  if (!mine.length) {
+    const deny = await getAutoDeny(sb);   // อ่านไม่ได้ = ไม่เลือกให้ (กันเอาคู่ที่คนเลิกผูกกลับมา)
+    if (deny) {
+      const id = preselectLine(i.hint, phones, active, Date.now(), new Set(other.keys()));
+      if (id && !pairDenied(id, who, deny) && sug.some((c) => c.line_user_id === id)) preselect = id;
+    }
+  }
+  return { ready: true, linked, suggestions: mine.length ? [] : sug.map(tag), preselect, recent: last.map(tag) };
 }
 
 type FullLog = LogRow & { error?: string | null; to_name?: string | null; sent_at?: string | null; test_mode?: boolean | null; customer_name?: string | null; message?: string | null; created_by_name?: string | null };
