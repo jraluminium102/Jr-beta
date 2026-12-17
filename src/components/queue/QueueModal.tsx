@@ -1376,7 +1376,7 @@ export function QueueModal({
   }
 
   async function remove() {
-    if (!entry || !confirm(`ลบคิวของ "${entry.customer_name}" ?`)) return;
+    if (!entry || !confirm(`ลบคิวของ "${entry.customer_name}" ?\n(เอากลับมาได้ที่ปุ่ม "ประวัติคิว")`)) return;
     setBusy(true); setErr("");
     try {
       await api.del(`/queue/${entry.id}`);

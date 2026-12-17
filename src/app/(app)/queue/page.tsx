@@ -9,6 +9,7 @@ import { LeaveModal } from "@/components/queue/LeaveModal";
 import { OfficeCalendarModal } from "@/components/queue/OfficeCalendarModal";
 import { SalesMonthCard, type QueueSettingsLite } from "@/components/queue/SalesMonthCard";
 import { FeeCheckButton } from "@/components/queue/FeeCheck";
+import QueueHistoryModal from "@/components/queue/QueueHistoryModal";
 import PhotoQueueModal from "@/components/queue/PhotoQueueModal";
 import { phoneLines } from "@/lib/phone";
 import { isPhotoQueue, photoCrew, buildPhotoCopy, photoConfirmOf, PHOTO_CONFIRMS, PHOTO_CONFIRM_LABEL, PHOTO_CONFIRM_STATUS, type PhotoConfirm, photoSalesOf, photoCopyBlock, queueHalf } from "@/lib/photo-queue";
@@ -283,6 +284,7 @@ export default function QueuePage() {
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [officeOpen, setOfficeOpen] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [geoBusy, setGeoBusy] = useState(false);
   const [geoMsg, setGeoMsg] = useState("");
   // ตั้งค่าคิว (0174): ต้องอยู่ออฟฟิศกี่วัน/เดือน · ออกติดกันกี่วันถึงเตือน — ใช้ในการ์ดเซลล์เดือนนี้ + ปฏิทินออฟฟิศ
@@ -770,6 +772,11 @@ export default function QueuePage() {
           <FeeCheckButton today={todayStr} refreshKey={statsKey} onChanged={load} onOpenEntry={(e) => setModal({ entry: e })} />
           {canWrite && (
             <>
+              <button onClick={() => setHistoryOpen(true)}
+                title="ดูว่าใครย้ายวันเวลา / ลบคิวไหนไป แล้วเอากลับมาได้"
+                className="press inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-sm font-semibold glass-soft text-ink-2">
+                <Icon name="clipboard" size={16} /> ประวัติคิว
+              </button>
               <SalesLinkButton />
               <button onClick={() => setLeaveOpen(true)}
                 className="press inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-sm font-semibold glass-soft text-ink-2">
@@ -1239,6 +1246,18 @@ export default function QueuePage() {
             if (mo && mo !== filterMonth) setFilterMonth(mo); // effect reload เอง
             else load();
             if (savedDate) setTimeout(() => document.getElementById(`qday-${savedDate}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 600);
+          }}
+        />
+      )}
+
+      {historyOpen && (
+        <QueueHistoryModal
+          onClose={() => setHistoryOpen(false)}
+          onRestored={(date) => {
+            // พาไปเดือน/สัปดาห์ของคิวที่เอากลับ ปิดหน้าต่างแล้วเห็นเลย (เปลี่ยนเดือน = โหลดใหม่เอง)
+            const mo = date ? date.slice(0, 7) : "";
+            if (viewMode === "list" && mo && mo !== filterMonth) setFilterMonth(mo);
+            else load();
           }}
         />
       )}

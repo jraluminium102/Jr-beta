@@ -302,7 +302,7 @@ export default function PhotoQueueModal({ entry, presetDate, knownCrew, salesPeo
 
   async function remove() {
     if (!entry || lock.current || readOnly) return;
-    if (!window.confirm(`ลบคิวถ่ายผลงานของ ${entry.customer_name} ?\nลบแล้วเอากลับไม่ได้ และจะหายจากประวัติถ่ายผลงานด้วย`)) return;
+    if (!window.confirm(`ลบคิวถ่ายผลงานของ ${entry.customer_name} ?\nจะหายจากประวัติถ่ายผลงานด้วย (เอากลับมาได้ที่ปุ่ม "ประวัติคิว")`)) return;
     lock.current = true; setBusy(true);
     try {
       await api.del(`/queue/${entry.id}`);
