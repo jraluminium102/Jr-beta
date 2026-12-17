@@ -534,6 +534,7 @@ export function sendDecision(existing: LogRow | undefined, nowMs: number): "send
 /** ช่วงเวลาที่ตัวตั้งเวลาอัตโนมัติส่งได้ (เวลาไทย) — นอกช่วงนี้ไม่ส่ง กันคนนอกเรียกลิงก์ตั้งเวลาเองกลางดึก */
 //   เจ้าของกำหนด 14 ธ.ค.69: ส่ง 09:30 น. · เก็บตก 17:00 น. (vercel.json)
 export const CRON_WINDOW = { from: 9, to: 19 };
+// Vercel แพ็กเกจที่ใช้อยู่ยิงไม่ตรงนาที (ช้าได้ถึง 1 ชม. — 17 ธ.ค.69 ตั้ง 09:30 ยิงจริง 10:13) → vercel.json ตั้ง 09:00 เพื่อให้ออกในช่วง 09:00–10:00
 export const SEND_TIME_TEXT = "09:30 น.";
 export const SWEEP_TIME_TEXT = "17:00 น.";
 export function inCronWindow(now = new Date()): boolean {
