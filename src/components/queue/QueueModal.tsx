@@ -10,7 +10,7 @@ const MapPicker = dynamic(() => import("./MapPicker"), {
   loading: () => <div className="rounded-xl border border-gray-200 bg-gray-50 flex items-center justify-center text-sm text-ink-3" style={{ height: 280 }}>กำลังโหลดแผนที่…</div>,
 });
 import { Badge } from "@/components/ui";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import DateField from "@/components/ui/DateField";
 import { formatThaiPhone } from "@/lib/phone";
 import {
@@ -19,6 +19,8 @@ import {
   type QueueEntry, type QueueSales, type JobSize, type QueueStatus, type QueueTeam,
 } from "@/lib/queue";
 import { parseContactBlob } from "@/lib/queue-paste";
+import { phoneKey } from "@/lib/line-notify";
+import LineLinkPicker, { type LinePlan } from "@/components/queue/LineLinkPicker";
 import { sysFill as sysFillRaw, backToOwn as backToOwnRaw, markAuto as markAutoRaw, findSiteJob, MEM_FIELDS as MEM_FIELDS_RAW } from "@/lib/queue-form-memory.mjs";
 import { isPhotoQueue, queueOfSales, queueHalf } from "@/lib/photo-queue";
 import type { JobSearchResult } from "@/app/api/jobs/search/route";
@@ -271,9 +273,12 @@ export function QueueModal({
   // ---- วางข้อความแล้วเติมข้อมูลอัตโนมัติ ----
   const [pasteText, setPasteText] = useState("");
   const [pasteMsg, setPasteMsg] = useState("");
+  const [pasteN, setPasteN] = useState(0);             // วางข้อความใหม่ = อาจเป็นลูกค้าคนละคน → ล้างไลน์ที่เลือกไว้
+  const linePlanRef = useRef<LinePlan | null>(null);   // ไลน์ที่เลือกในฟอร์ม — ผูกจริงหลังบันทึกคิวสำเร็จ
   const [surveyCopied, setSurveyCopied] = useState(false); // (0175) ก๊อปแบบสอบถาม "รู้จัก JR จากไหน"
   function applyPaste() {
     const p = parseContactBlob(pasteText);
+    setPasteN((n) => n + 1);
     const got: string[] = [];
     setF((s) => ({
       ...s,
@@ -1189,6 +1194,24 @@ export function QueueModal({
     }
   }
 
+  /** ผูก/เลิกผูกไลน์ตามที่เลือกในฟอร์ม — เรียกหลังบันทึกคิวสำเร็จแล้วเท่านั้น · พลาด = คืนข้อความ ไม่ทำให้คิวล้ม */
+  async function commitLine(plan: LinePlan | null, p: { tel: string | null; target_customer_id: number | null; customer_name: string }): Promise<string> {
+    if (!plan) return "";
+    const bad: string[] = [];
+    const msg = (e: unknown) => (e instanceof Error ? e.message : "ไม่ทราบสาเหตุ");
+    // เลิกผูกคนผิดก่อนเสมอ — ผูกคนใหม่พลาด ก็ยังไม่เหลือคนผิดค้างอยู่
+    for (const id of plan.unlink) {
+      try { await api.del(`/line/links/${id}`); }
+      catch (e) { if (!(e instanceof ApiError && e.status === 404)) bad.push(msg(e)); }   // 404 = ถูกเลิกผูกไปแล้วจากอีกหน้า
+    }
+    const phone = phoneKey(p.tel) || null;
+    if (plan.link && (phone || p.target_customer_id)) {
+      try { await api.post("/line/links", { line_user_id: plan.link.line_user_id, phone_key: phone, customer_id: p.target_customer_id, label: p.customer_name.slice(0, 200) }); }
+      catch (e) { bad.push(msg(e)); }
+    }
+    return bad.join(" · ");
+  }
+
   async function save() {
     if (savingRef.current) return; // กันกดบันทึกรัว/ดับเบิลแท็ป
     const isOldAssess = jobCat === "ประเมินหน้างาน" && f.custMode === "old";
@@ -1272,6 +1295,7 @@ export function QueueModal({
 
     savingRef.current = true;
     setBusy(true); setErr("");
+    const linePlan = linePlanRef.current;   // ไลน์ที่เลือก "ตอนกดบันทึก" — แก้ฟอร์มระหว่างรอบันทึกต้องไม่เปลี่ยนคนที่ผูก
 
     // ---- format เบอร์โทรก่อน save (ฟีเจอร์ C) ----
     const telFormatted = f.tel.trim() ? formatThaiPhone(f.tel) || null : null;
@@ -1363,7 +1387,10 @@ export function QueueModal({
           doneJobId = r.meta?.job_id;
         }
       }
+      // ยกเลิกคิว = ไม่ผูกไลน์
+      const lineErr = (payload.status as string) === "CANCELLED" ? "" : await commitLine(linePlan, payload);
       if (payload.status === "DONE") announceDone(doneJobId);
+      if (lineErr) alert(`บันทึกคิวแล้ว\n\nแต่ผูกไลน์ไม่สำเร็จ — ${lineErr}\nเปิดคิวนี้แล้วเลือกไลน์อีกครั้งได้ (ไม่ต้องลงคิวใหม่)`);
       // (0175) บอกให้รู้เฉย ๆ หลังบันทึกสำเร็จ — ไม่บล็อก ไม่ต้องกดซ้ำ
       if (leadNotSaved) alert("บันทึกคิวแล้ว\n\nแต่ยังเก็บ \"ลูกค้ามาจากไหน / รหัสแอด\" ไม่ได้ เพราะฐานข้อมูลยังไม่ได้เปิดใช้ช่องนี้ (ไฟล์ 0175_queue_lead_source.sql)\nแจ้งเจ้าของให้เปิดใช้ก่อน แล้วค่อยกรอกที่มาอีกครั้ง");
       onSaved((payload as { queue_date?: string | null }).queue_date ?? null);
@@ -2210,8 +2237,18 @@ export function QueueModal({
                 <option value="FB">FB</option>
               </select>
               <input value={f.line_contact} onChange={(e) => set("line_contact", e.target.value)}
-                placeholder={f.contact_channel === "FB" ? "ชื่อ/ลิงก์ FB" : "ชื่อ/ID Line"} className={`${inp} flex-1`} />
+                placeholder={f.contact_channel === "FB" ? "ชื่อ/ลิงก์ FB" : "ชื่อไลน์เดิม (คุณ…)"} className={`${inp} flex-1 min-w-0`} />
             </div>
+            {/* ผูกไลน์ลูกค้าตรงนี้เลย (17 ธ.ค.69) — ใช้ส่งแจ้งเตือนก่อนวันนัด · ไม่เลือกก็บันทึกคิวได้ */}
+            {!readOnly && jobCat === "ประเมินหน้างาน" && f.contact_channel !== "FB" && (
+              <LineLinkPicker
+                hint={f.line_contact} tel={f.tel} editing={editing}
+                customerId={f.target_customer_id ?? (f.custMode === "old" ? selectedCust?.id ?? null : null)}
+                resetKey={`${f.custMode}|${f.target_customer_id ?? (f.custMode === "old" ? selectedCust?.id ?? "" : "")}|${pasteN}`}
+                onPlan={(p) => { linePlanRef.current = p; }}
+                onPickName={(name) => setF((s) => (s.line_contact.trim() ? s : { ...s, line_contact: name }))}
+              />
+            )}
           </Field>
 
           {/* (0175) ที่มาของลูกค้า + รหัสแอด — ไม่บังคับ ไม่มีคำเตือน · วางข้อความลูกค้าที่มี (A12) ด้านบนแล้วเติมให้เอง */}

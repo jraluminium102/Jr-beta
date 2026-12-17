@@ -230,6 +230,31 @@ eq("นัดประเมิน: phone_all ครบทุกเบอร์ 
 eq("นัดวัด: phone_all รวมเบอร์งาน + ทะเบียน", L.apptFromMeasure(M({ job: { customer_tel: "0800000001", customer_id: 7 } }), { id: 7, phone: "0891112222" }).phone_all, ["0800000001", "0891112222"]);
 eq("ไม่ตรงเลย", L.suggestContacts("คุณหญิง", cs), []);
 
+// ── เลือกไลน์ในฟอร์มคิว (17 ธ.ค.69) ──
+{
+  const NOW = Date.parse("2026-12-17T08:00:00Z"), d = (n) => new Date(NOW - n * 86400000).toISOString();
+  const K = (id, name, days = 0, x = {}) => ({ line_user_id: id, display_name: name, following: true, last_seen_at: d(days), ...x });
+  const P = (hint, phones, cs, ex) => L.preselectLine(hint, phones, cs, NOW, ex);
+  eq("ชื่อตรงคนเดียว + เพิ่งทัก = เลือกให้", P("Neil(คุณเฉลิมพงษ์)", [], [K("a", "Neil"), K("b", "Oat")]), "a");
+  eq("ชื่อซ้ำ 2 คน (New / New.🐇) = ไม่เลือก", P("New (คุณนิว)", [], [K("a", "New"), K("b", "New.🐇")]), null);
+  eq("ชื่อแค่คล้าย = ไม่เลือก", P("Madame (คุณวรณิช)", [], [K("a", "MadameBeaugy:)")]), null);
+  eq("ชื่อตรงแต่ทักนานเกิน 3 วัน = ไม่เลือก", P("Neil", [], [K("a", "Neil", 4)]), null);
+  eq("ไม่มีเวลาทัก = ไม่เลือก", P("Neil", [], [K("a", "Neil", 0, { last_seen_at: null })]), null);
+  eq("บล็อกร้าน = ไม่เลือก", P("Neil", [], [K("a", "Neil", 0, { following: false })]), null);
+  eq("เบอร์ตรงคนเดียว = เลือก แม้ทักนานแล้ว", P("", ["0812345678"], [K("a", "x", 30, { phones: "0812345678" })]), "a");
+  eq("เบอร์ตรง 2 คน = ไม่เลือก แม้ชื่อตรง", P("Neil", ["0812345678"], [K("a", "Neil", 0, { phones: "0812345678" }), K("b", "y", 0, { phones: "0812345678" })]), null);
+  eq("เบอร์ชี้คนหนึ่ง ชื่อชี้อีกคน = ไม่เลือก", P("Neil", ["0812345678"], [K("a", "Neil"), K("b", "y", 0, { phones: "0812345678" })]), null);
+  eq("ผูกกับลูกค้าอื่นอยู่ = ไม่เลือก", P("Neil", [], [K("a", "Neil")], new Set(["a"])), null);
+  eq("ไม่ได้กรอกอะไร = ไม่เลือก", P("", [], [K("a", "Neil")]), null);
+  eq("คนเดียวกันซ้ำในรายการ = นับคนเดียว", P("Neil", [], [K("a", "Neil"), K("a", "Neil")]), "a");
+  const qm = read("src/components/queue/QueueModal.tsx").replace(/\r\n/g, "\n");
+  ok("ใช้ไลน์ที่เลือกตอนกดบันทึก (จับก่อนส่งคิว)", qm.indexOf("const linePlan = linePlanRef.current;") > 0 && qm.indexOf("const linePlan = linePlanRef.current;") < qm.indexOf('api.post<{ id: string }>("/queue", payload)'));
+  ok("คิวเดิม: ชื่อตรงอย่างเดียวไม่เลือกให้เอง", read("src/components/queue/LineLinkPicker.tsx").includes('(!editing || pre.by === "phone")'));
+  ok("ผูกไลน์หลังบันทึกคิวสำเร็จเท่านั้น", qm.indexOf("await commitLine(linePlan,") > qm.indexOf('api.post<{ id: string }>("/queue", payload)'));
+  const mt = read("src/app/api/line/match/route.ts");
+  ok("หาไลน์ในฟอร์มคิว: ต้องมีสิทธิ์เขียนคิว + ไม่เขียนอะไร", mt.includes('requirePermission("queue", "write")') && !/insert|update|delete/.test(mt));
+}
+
 // ── ข้อความ ──
 const msg = L.renderMessage(L.DEFAULT_TEMPLATES.ASSESS, { date: "2026-12-16", time: "10:00", customer_name: "คุณเอ" });
 // ประเมิน = ข้อความเดียวกับปุ่ม "คอนเฟิร์ม" หน้าคิวงาน ทุกตัวอักษร (เจ้าของ 17 ธ.ค.69)
