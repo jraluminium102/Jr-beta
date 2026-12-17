@@ -125,7 +125,8 @@ export default function LineLinkPicker({ hint, tel, customerId, editing, resetKe
   // แก้เบอร์/ชื่อของคิวเดิมแล้วการผูกหลุด → เสนอคนเดิมขึ้นก่อน
   const prev = !linked.length && opened.current?.resetKey === resetKey ? opened.current.linked.filter((l) => !removed.includes(l.link_id ?? "")) : [];
   const sugg = [...prev, ...(view?.suggestions ?? []).filter((c) => !prev.some((p) => p.line_user_id === c.line_user_id))];
-  const options = sugg.length ? sugg : (view?.recent ?? []).slice(0, 4);
+  // ชื่อที่น่าจะใช่ก่อน แล้วต่อด้วยคนที่เพิ่งคุย (ส่วนมากลงคิววันที่คุย)
+  const options = [...sugg, ...(view?.recent ?? []).filter((c) => !sugg.some((s) => s.line_user_id === c.line_user_id))].slice(0, 6);
   const row = "w-full flex items-center gap-2 px-2 py-1.5 border-b border-slate-100 last:border-0 hover:bg-slate-50 disabled:opacity-50";
 
   return (
@@ -163,14 +164,16 @@ export default function LineLinkPicker({ hint, tel, customerId, editing, resetKe
       {!picked && !kept.length && view && !open && (
         <div className="rounded-lg border border-slate-200 bg-white">
           <p className="px-2 pt-1.5 text-[11px] text-slate-700">
-            {sugg.length ? "ไลน์ของลูกค้าคนไหน กดเลือก" : hint.trim() ? "หาชื่อนี้ไม่เจอ — เลือกจากคนที่เพิ่งทักมา" : "เลือกไลน์ลูกค้าจากคนที่เพิ่งทักมา"} (ข้ามได้)
+            {sugg.length ? "ไลน์ของลูกค้าคนไหน กดเลือก" : hint.trim() ? "หาชื่อนี้ไม่เจอในคนที่คุยไม่เกิน 30 วัน — เลือกจากคนที่เพิ่งคุย" : "เลือกไลน์ลูกค้าจากคนที่เพิ่งคุย"} (ข้ามได้)
           </p>
+          <div className="max-h-72 overflow-y-auto">
           {options.map((c) => (
             <button key={c.line_user_id} type="button" disabled={!c.following} onClick={() => pick(c)} className={row}>
               <Face c={c} /><Info c={c} tag={prev.includes(c) ? "ผูกไว้กับเบอร์เดิมของคิวนี้" : BY_TAG[c.by ?? ""]} />
             </button>
           ))}
-          {!options.length && <p className="px-2 py-1.5 text-[11px] text-slate-600">ยังไม่มีใครทักไลน์ร้านเข้ามา</p>}
+          </div>
+          {!options.length && <p className="px-2 py-1.5 text-[11px] text-slate-600">ไม่มีใครคุยกับไลน์ร้านใน 30 วัน</p>}
         </div>
       )}
 

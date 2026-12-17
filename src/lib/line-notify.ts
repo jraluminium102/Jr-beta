@@ -159,7 +159,18 @@ export type Appt = {
   line_hint: string;            // ชื่อไลน์ที่พนักงานพิมพ์ไว้ (ใช้แนะนำตอนผูก)
   /** มีค่า = นัดนี้ระบบไม่ส่ง พร้อมเหตุผล (โชว์ในหน้าเว็บ) */
   blocked: string;
+  /** ลูกค้าติดต่อทาง FB/IG = ระบบไม่ผูกไลน์ ไม่ส่ง · พนักงานส่งข้อความบอกเอง (เจ้าของ 17 ธ.ค.69) */
+  manual?: boolean;
+  /** เบอร์แรกของคิวก่อน ๆ / ทะเบียน ของลูกค้ารายเดียวกัน — ผูกไลน์ตอนประเมินครั้งเดียว ใช้ต่อถึงวัดจริง/ติดตั้ง แม้เบอร์บนงานถูกแก้ */
+  link_phones?: string[];
 };
+
+/** ช่องทางที่ระบบส่งไลน์ให้ไม่ได้ (FB/IG) → ป้ายช่องทาง · ไลน์/ไม่ระบุ/อื่น ๆ = "" */
+export function manualChannel(ch: string | null | undefined): string {
+  const c = String(ch ?? "").trim().toUpperCase();
+  return c === "FB" || c === "IG" ? c : "";
+}
+const manualMsg = (ch: string) => `ลูกค้าติดต่อทาง ${ch} — ส่งข้อความบอกเอง`;
 
 /** เบอร์ที่ใช้เป็นกุญแจผูกไลน์ได้ = เบอร์แรก 9–10 หลักขึ้นต้น 0 (กันเลขมั่ว/เลขสั้นไปตรงกับคนอื่น) */
 export function phoneKey(raw: string | null | undefined): string {
@@ -183,13 +194,13 @@ const ASSESS_TYPES = new Set(["", "ประเมินหน้างาน", 
 export type QueueRow = {
   id: string; status: string | null; queue_date: string | null; queue_time: string | null;
   job_type: string | null; customer_name: string | null; tel: string | null;
-  line_contact?: string | null; target_customer_id?: number | null;
+  line_contact?: string | null; contact_channel?: string | null; target_customer_id?: number | null;
   sales?: { name?: string | null } | null;
   job?: { customer_id?: number | null; job_code?: string | null } | null;
 };
 
 /** คิวงาน → นัดประเมิน (ไม่ใช่คิวประเมิน / ยกเลิก / เสร็จแล้ว / ไม่มีวัน = null) */
-export function apptFromQueue(q: QueueRow, cfg: Pick<NotifyConfig, "include_pending">): Appt | null {
+export function apptFromQueue(q: QueueRow, cfg: Pick<NotifyConfig, "include_pending">, cust?: CustomerLite | null): Appt | null {
   if (!q || !isIso(q.queue_date)) return null;
   if (!ASSESS_TYPES.has(String(q.job_type ?? "").trim())) return null;
   const st = String(q.status ?? "");
@@ -198,6 +209,7 @@ export function apptFromQueue(q: QueueRow, cfg: Pick<NotifyConfig, "include_pend
   if (st === "PROPOSED") blocked = "ยังรอลูกค้าคอนเฟิมวัน";
   else if (st === "PENDING" && !cfg.include_pending) blocked = "สถานะยังเป็น \"รอ\" (ส่งเฉพาะคิวที่ยืนยันแล้ว)";
   else if (st !== "CONFIRMED" && st !== "PENDING") blocked = "สถานะคิวไม่รู้จัก";
+  const ch = manualChannel(q.contact_channel);
   return {
     kind: "ASSESS", ref_id: String(q.id), date: q.queue_date, time: fmtTime(q.queue_time),
     customer_name: String(q.customer_name ?? "").trim(), code: String(q.job?.job_code ?? ""),
@@ -206,7 +218,9 @@ export function apptFromQueue(q: QueueRow, cfg: Pick<NotifyConfig, "include_pend
     phone_all: phoneKeys(q.tel),
     customer_id: numOrNull(q.target_customer_id) ?? numOrNull(q.job?.customer_id),
     line_hint: String(q.line_contact ?? "").trim(),
-    blocked,
+    blocked: blocked || (ch ? manualMsg(ch) : ""),
+    ...(ch ? { manual: true } : {}),
+    ...(cust ? { link_phones: custPhones(cust) } : {}),
   };
 }
 
@@ -214,7 +228,7 @@ export type JobLite = {
   job_code?: string | null; customer_name?: string | null; customer_tel?: string | null;
   customer_id?: number | null; status?: string | null; hidden_from_production?: boolean | null;
 };
-export type CustomerLite = { id: number; phone?: string | null; line_id?: string | null };
+export type CustomerLite = { id: number; phone?: string | null; line_id?: string | null; contact_channel?: string | null; queue_phones?: string[] };
 
 function numOrNull(v: unknown): number | null {
   const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
@@ -226,8 +240,17 @@ export function jobActive(j: JobLite | null | undefined): boolean {
   return !!j && j.status !== "CANCELLED" && j.status !== "COMPLETED" && j.hidden_from_production !== true;
 }
 
-function jobParts(job: JobLite | null | undefined, cust: CustomerLite | null | undefined) {
+/** เบอร์ในทะเบียน + เบอร์คิวก่อน ๆ ของลูกค้า (ใช้ตามหาไลน์ที่เคยผูกไว้) */
+export function custPhones(cust: Pick<CustomerLite, "phone" | "queue_phones"> | null | undefined): string[] {
+  return [...new Set([phoneKey(cust?.phone), ...(cust?.queue_phones ?? [])].filter(Boolean))];
+}
+
+function jobParts(job: JobLite | null | undefined, cust: CustomerLite | null | undefined, blocked = "") {
+  const ch = manualChannel(cust?.contact_channel);
   return {
+    blocked: blocked || (ch ? manualMsg(ch) : ""),
+    ...(ch ? { manual: true } : {}),
+    link_phones: custPhones(cust),
     customer_name: String(job?.customer_name ?? "").trim(),
     code: String(job?.job_code ?? ""),
     // เบอร์บนตัวงานก่อน ไม่มีค่อยใช้เบอร์ในทะเบียนลูกค้า
@@ -250,7 +273,7 @@ export function apptFromMeasure(p: MeasureRow, cust?: CustomerLite | null): Appt
   if (!jobActive(p.job)) return null;
   return {
     kind: "MEASURE", ref_id: String(p.id), date: p.measure_scheduled, time: fmtTime(p.measure_time),
-    who: String(p.measurer_name ?? "").trim(), blocked: "",
+    who: String(p.measurer_name ?? "").trim(),
     ...jobParts(p.job, cust),
   };
 }
@@ -295,8 +318,7 @@ export function installAppts(
     if (out.has(key)) continue;
     out.set(key, {
       kind: "INSTALL", ref_id: String(a.job_id), date: a.date, time: "", who: "",
-      blocked: statusBlock(prodStatusByJob.get(a.job_id)),
-      ...jobParts(a.job, custOf(a.job)),
+      ...jobParts(a.job, custOf(a.job), statusBlock(prodStatusByJob.get(a.job_id))),
     });
   }
 
@@ -306,8 +328,7 @@ export function installAppts(
     if (days.has(p.job_id)) continue;   // มีคิวช่างแล้ว = ยึดวันในคิวช่าง
     out.set(`${p.job_id}|${p.planned_install_date}`, {
       kind: "INSTALL", ref_id: String(p.job_id), date: p.planned_install_date, time: "", who: "",
-      blocked: statusBlock(p.status),
-      ...jobParts(p.job, custOf(p.job)),
+      ...jobParts(p.job, custOf(p.job), statusBlock(p.status)),
     });
   }
   return [...out.values()];
@@ -328,14 +349,18 @@ export type LineLink = { id: string; line_user_id: string; phone_key: string | n
 export type LineContact = { line_user_id: string; display_name: string; picture_url?: string | null; following: boolean; last_seen_at?: string | null; phones?: string | null; last_text?: string | null; last_text_at?: string | null };
 
 /** ลิงก์ที่ตรงกับนัดนี้ (รหัสลูกค้าตรง หรือเบอร์แรกตรง) */
-export function linksFor(a: Pick<Appt, "phone_key" | "customer_id">, links: LineLink[]): LineLink[] {
-  return (links ?? []).filter((l) =>
+//   ตรงตัว (เบอร์ของนัด / รหัสลูกค้า) ก่อนเสมอ · ไม่มีเลย ค่อยใช้ไลน์ที่ผูกไว้กับเบอร์ในคิวก่อน ๆ ของลูกค้ารายเดียวกัน (link_phones)
+export function linksFor(a: Pick<Appt, "phone_key" | "customer_id" | "link_phones">, links: LineLink[]): LineLink[] {
+  const direct = (links ?? []).filter((l) =>
     (a.customer_id != null && l.customer_id != null && Number(l.customer_id) === a.customer_id) ||
     (!!a.phone_key && !!l.phone_key && l.phone_key === a.phone_key));
+  if (direct.length || !a.link_phones?.length) return direct;
+  // ลิงก์ที่ระบุลูกค้ารายอื่นไว้แล้ว ห้ามหยิบมา (เบอร์ออฟฟิศ/ผู้รับเหมาใช้ร่วมหลายราย)
+  return (links ?? []).filter((l) => l.customer_id == null && !!l.phone_key && a.link_phones!.includes(l.phone_key));
 }
 
 /** รหัสไลน์ผู้รับของนัดนี้ (ไม่ซ้ำ) */
-export function recipientIds(a: Pick<Appt, "phone_key" | "customer_id">, links: LineLink[]): string[] {
+export function recipientIds(a: Pick<Appt, "phone_key" | "customer_id" | "link_phones">, links: LineLink[]): string[] {
   return [...new Set(linksFor(a, links).map((l) => l.line_user_id))];
 }
 
@@ -455,11 +480,11 @@ export const AUTO_LINK_BY = "ระบบ (เบอร์ตรงกัน)";
 /** กุญแจของการผูก 1 คู่ — ใช้จำคู่ที่คน "กดเลิกผูก" ไว้ ระบบจะได้ไม่ผูกคู่นั้นกลับเอง */
 export const linkPairKey = (uid: string, phoneKey: string | null | undefined, customerId: number | null | undefined) => `${uid}|${phoneKey || ""}|${customerId ?? ""}`;
 /** คู่นี้เคยถูกคนเลิกผูกไหม (ไลน์เดียวกัน + เบอร์เดียวกัน หรือ ลูกค้าคนเดียวกัน) */
-export function pairDenied(uid: string, a: Pick<Appt, "phone_key" | "customer_id">, deny: string[]): boolean {
+export function pairDenied(uid: string, a: Pick<Appt, "phone_key" | "customer_id" | "link_phones">, deny: string[]): boolean {
   for (const d of deny ?? []) {
     const [u, p, c] = String(d).split("|");
     if (u !== uid) continue;
-    if (p && a.phone_key && p === a.phone_key) return true;
+    if (p && ((a.phone_key && p === a.phone_key) || a.link_phones?.includes(p))) return true;
     if (c && a.customer_id != null && Number(c) === a.customer_id) return true;
   }
   return false;
@@ -476,10 +501,11 @@ export type AutoLink = { line_user_id: string; phone_key: string | null; custome
  *   ชื่อไลน์ไม่ถูกใช้ตัดสิน
  */
 export function autoLinkPlan<C extends { line_user_id: string; phones?: string | null; following?: boolean }>(
-  appts: Pick<Appt, "phone_key" | "phone_all" | "customer_id" | "customer_name">[], contacts: C[], links: LineLink[], deny: string[] = [],
+  appts: Pick<Appt, "phone_key" | "phone_all" | "customer_id" | "customer_name" | "manual" | "link_phones">[], contacts: C[], links: LineLink[], deny: string[] = [],
 ): AutoLink[] {
   const out = new Map<string, AutoLink>();
   for (const a of appts ?? []) {
+    if (a.manual) continue;   // ลูกค้า FB/IG = ไม่ผูกไลน์ให้
     if (!a.phone_key && a.customer_id == null) continue;
     if (linksFor(a, links).length) continue;
     const hit = suggestByPhone(a.phone_all, (contacts ?? []).filter((c) => c.following !== false), 50);
@@ -498,17 +524,21 @@ export function autoLinkPlan<C extends { line_user_id: string; phones?: string |
 // ── เลือกไลน์ในฟอร์มคิว (เจ้าของ 17 ธ.ค.69: ผูกให้จบตอนลงคิว ไม่ต้องไปอีกหน้า) ──
 export type LineMatchContact = LineContact & { by?: "phone" | "name"; link_id?: string; linked_label?: string };
 export type LineMatch = { ready: boolean; linked: LineMatchContact[]; suggestions: LineMatchContact[]; preselect: string | null; recent: LineMatchContact[] };
-/** ชื่อไลน์ตรงอย่างเดียวยังซ้ำกันได้ → ต้องเพิ่งทักมาภายในกี่วันด้วย ระบบถึงเลือกให้ก่อน */
-export const PRESELECT_DAYS = 3;
+/** หาคนจากชื่อ/รายชื่อให้เลือก เอาเฉพาะคนที่คุยกับร้านไม่เกินกี่วัน (เจ้าของ 17 ธ.ค.69: "เอาคนที่มีประวัติการคุยไม่เกิน 30 วัน" — ส่วนมากลงคิววันที่คุย) · เบอร์ตรงไม่จำกัดวัน */
+export const RECENT_CHAT_DAYS = 30;
+export function chattedRecently(c: Pick<LineContact, "last_seen_at">, nowMs: number): boolean {
+  const t = c.last_seen_at ? Date.parse(c.last_seen_at) : NaN;
+  return Number.isFinite(t) && nowMs - t <= RECENT_CHAT_DAYS * 86400_000;
+}
 /**
  * ไลน์ที่ "เลือกให้ก่อน" ในฟอร์มคิว (พนักงานเห็นรูป กดเปลี่ยนได้ และผูกจริงตอนกดบันทึก) — ไม่มั่นใจ = null ให้คนกดเลือก
- *   1) พิมพ์เบอร์ตรงกับนัดมาในแชท และมีคนเดียว   2) ไม่มีใครพิมพ์เบอร์ + ชื่อไลน์ตรงทั้งชื่อคนเดียว + เพิ่งทักมาไม่เกิน 3 วัน
+ *   1) พิมพ์เบอร์ตรงกับนัดมาในแชท และมีคนเดียว   2) ไม่มีใครพิมพ์เบอร์ + ชื่อไลน์ตรงทั้งชื่อคนเดียว ในกลุ่มที่คุยไม่เกิน 30 วัน
  *   เบอร์ชี้คนหนึ่ง ชื่อชี้อีกคน = ไม่เลือก · exclude = คนที่ผูกกับลูกค้าอื่นอยู่ / คู่ที่เคยกดเลิกผูก = ไม่เลือก
  */
 export function preselectLine(hint: string, phones: string[], contacts: LineContact[], nowMs: number, exclude: Set<string> = new Set()): string | null {
   const act = [...new Map((contacts ?? []).filter((c) => c.following !== false).map((c) => [c.line_user_id, c] as const)).values()];
   const byPhone = suggestByPhone(phones, act, 50);
-  const exact = nameMatches(hint, act).exact;
+  const exact = nameMatches(hint, act.filter((c) => chattedRecently(c, nowMs))).exact;
   let hit: LineContact | null = null;
   if (byPhone.length) {
     if (byPhone.length > 1) return null;
@@ -516,8 +546,6 @@ export function preselectLine(hint: string, phones: string[], contacts: LineCont
     hit = byPhone[0];
   } else {
     if (exact.length !== 1) return null;
-    const seen = exact[0].last_seen_at ? Date.parse(exact[0].last_seen_at) : NaN;
-    if (!Number.isFinite(seen) || nowMs - seen > PRESELECT_DAYS * 86400_000) return null;
     hit = exact[0];
   }
   return exclude.has(hit.line_user_id) ? null : hit.line_user_id;

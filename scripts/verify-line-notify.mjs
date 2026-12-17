@@ -230,6 +230,25 @@ eq("นัดประเมิน: phone_all ครบทุกเบอร์ 
 eq("นัดวัด: phone_all รวมเบอร์งาน + ทะเบียน", L.apptFromMeasure(M({ job: { customer_tel: "0800000001", customer_id: 7 } }), { id: 7, phone: "0891112222" }).phone_all, ["0800000001", "0891112222"]);
 eq("ไม่ตรงเลย", L.suggestContacts("คุณหญิง", cs), []);
 
+// ── ลูกค้า FB = ส่งเอง · ผูกครั้งเดียวใช้ยาวถึงติดตั้ง (17 ธ.ค.69) ──
+{
+  const fb = L.apptFromQueue(Q({ contact_channel: "FB" }), cfg);
+  ok("คิว FB = ไม่ส่ง + เป็นงานส่งเอง", fb.manual === true && fb.blocked.includes("FB"));
+  ok("คิว FB ที่ยังไม่คอนเฟิม = บอกเหตุผลสถานะก่อน", L.apptFromQueue(Q({ contact_channel: "FB", status: "PROPOSED" }), cfg).blocked === "ยังรอลูกค้าคอนเฟิมวัน");
+  eq("คิว LINE / ไม่ระบุ / OTHER = ส่งปกติ", ["LINE", null, "OTHER"].map((c) => L.apptFromQueue(Q({ contact_channel: c }), cfg).blocked), ["", "", ""]);
+  ok("วัดจริงของลูกค้า FB = ส่งเอง", L.apptFromMeasure(M({}), { id: 7, phone: "0891112222", contact_channel: "FB" }).manual === true);
+  eq("ลูกค้า FB เบอร์ตรง = ไม่ผูกให้เอง", L.autoLinkPlan([{ ...fb, phone_key: "0812345678", phone_all: ["0812345678"] }], [{ line_user_id: "Ua", phones: "0812345678" }], []), []);
+  const LK = [{ id: "q", line_user_id: "Uq", phone_key: "0811111111", customer_id: null }, { id: "z", line_user_id: "Uz", phone_key: "0822222222", customer_id: null }];
+  const mz = L.apptFromMeasure(M({ job: { customer_tel: "0899999999", customer_id: 7 } }), { id: 7, phone: "0899999999", queue_phones: ["0811111111"] });
+  eq("ผูกตอนประเมิน → เบอร์บนงานถูกแก้แล้ว วัดจริงยังตามไลน์เดิมได้", L.recipientIds(mz, LK), ["Uq"]);
+  eq("มีไลน์ผูกตรงเบอร์ของนัดอยู่แล้ว = ใช้ตัวนั้น ไม่ดึงไลน์เก่ามาเพิ่ม", L.recipientIds({ ...mz, phone_key: "0822222222" }, LK), ["Uz"]);
+  const iz = L.installAppts([{ id: "p", job_id: "j", status: "READY", planned_install_date: "2026-12-20", job: { customer_tel: "", customer_id: 7 } }], [], "2026-12-20", "2026-12-20", new Map([[7, { id: 7, phone: "", queue_phones: ["0811111111"] }]]));
+  eq("ติดตั้งก็ตามไลน์เดิมได้", L.recipientIds(iz[0], LK), ["Uq"]);
+  eq("ลูกค้าเดิมลงคิวใหม่ด้วยเบอร์ใหม่ = ใช้ไลน์ที่ผูกไว้เดิม", L.recipientIds(L.apptFromQueue(Q({ tel: "0877777777", target_customer_id: 7 }), cfg, { id: 7, phone: "", queue_phones: ["0811111111"] }), LK), ["Uq"]);
+  eq("เบอร์ร่วม: ไลน์ที่ระบุเป็นของลูกค้ารายอื่น ห้ามหยิบมา", L.recipientIds(mz, [{ id: "o", line_user_id: "Uo", phone_key: "0811111111", customer_id: 99 }]), []);
+  ok("คู่ที่เลิกผูกไว้กับเบอร์คิวเดิม = ไม่เลือกให้อีก", L.pairDenied("Uq", mz, [L.linkPairKey("Uq", "0811111111", null)]));
+}
+
 // ── เลือกไลน์ในฟอร์มคิว (17 ธ.ค.69) ──
 {
   const NOW = Date.parse("2026-12-17T08:00:00Z"), d = (n) => new Date(NOW - n * 86400000).toISOString();
@@ -238,7 +257,9 @@ eq("ไม่ตรงเลย", L.suggestContacts("คุณหญิง", cs)
   eq("ชื่อตรงคนเดียว + เพิ่งทัก = เลือกให้", P("Neil(คุณเฉลิมพงษ์)", [], [K("a", "Neil"), K("b", "Oat")]), "a");
   eq("ชื่อซ้ำ 2 คน (New / New.🐇) = ไม่เลือก", P("New (คุณนิว)", [], [K("a", "New"), K("b", "New.🐇")]), null);
   eq("ชื่อแค่คล้าย = ไม่เลือก", P("Madame (คุณวรณิช)", [], [K("a", "MadameBeaugy:)")]), null);
-  eq("ชื่อตรงแต่ทักนานเกิน 3 วัน = ไม่เลือก", P("Neil", [], [K("a", "Neil", 4)]), null);
+  eq("ชื่อตรง คุยเมื่อ 29 วันก่อน = เลือก", P("Neil", [], [K("a", "Neil", 29)]), "a");
+  eq("ชื่อตรงแต่คุยเกิน 30 วัน = ไม่เลือก", P("Neil", [], [K("a", "Neil", 31)]), null);
+  eq("ชื่อซ้ำ แต่อีกคนคุยเกิน 30 วัน = เลือกคนที่เพิ่งคุย", P("Neil", [], [K("a", "Neil", 40), K("b", "Neil", 1)]), "b");
   eq("ไม่มีเวลาทัก = ไม่เลือก", P("Neil", [], [K("a", "Neil", 0, { last_seen_at: null })]), null);
   eq("บล็อกร้าน = ไม่เลือก", P("Neil", [], [K("a", "Neil", 0, { following: false })]), null);
   eq("เบอร์ตรงคนเดียว = เลือก แม้ทักนานแล้ว", P("", ["0812345678"], [K("a", "x", 30, { phones: "0812345678" })]), "a");

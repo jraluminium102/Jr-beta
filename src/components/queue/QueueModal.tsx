@@ -32,6 +32,7 @@ type CustomerSearchResult = {
   phone: string | null;
   line_id: string | null;
   address: string | null;
+  contact_channel?: string | null;
 };
 
 // ---- helpers ----------------------------------------------------------------
@@ -819,7 +820,9 @@ export function QueueModal({
     setCustSearch("");
     setCustSearchResults([]);
     // เติมชื่อ+เบอร์+ที่อยู่+line จากลูกค้า (ของที่ผู้ใช้กรอกไว้ถูกจำไว้ — เลือก "หน้างานใหม่"/เปลี่ยนลูกค้า แล้วได้คืน)
-    const fill: MemPatch = { customer_name: c.name, tel: c.phone ? formatThaiPhone(c.phone) : null, address: c.address, line_contact: c.line_id };
+    const fill: MemPatch = { customer_name: c.name, tel: c.phone ? formatThaiPhone(c.phone) : null, address: c.address, line_contact: c.line_id,
+      // ลูกค้า FB ในทะเบียน → ช่องทางเป็น FB ให้เลย (เดิมค้าง Line แล้วระบบพยายามผูกไลน์)
+      contact_channel: c.contact_channel === "FB" || c.contact_channel === "LINE" ? c.contact_channel : null };
     setF((s) => ({
       ...sysFill(s, fill),
       target_customer_id: null,    // ยังไม่ผูกจนกว่าจะเลือก หน้างานเดิม/หน้างานใหม่
@@ -2239,6 +2242,9 @@ export function QueueModal({
               <input value={f.line_contact} onChange={(e) => set("line_contact", e.target.value)}
                 placeholder={f.contact_channel === "FB" ? "ชื่อ/ลิงก์ FB" : "ชื่อไลน์เดิม (คุณ…)"} className={`${inp} flex-1 min-w-0`} />
             </div>
+            {!readOnly && jobCat === "ประเมินหน้างาน" && f.contact_channel === "FB" && (
+              <p className="mt-1 text-[11px] text-amber-800">ลูกค้า FB: ระบบไม่ผูกไลน์และไม่ส่งแจ้งเตือนให้ — ก่อนวันนัดกดปุ่ม "คอนเฟิร์ม" ที่คิวนี้ แล้วก๊อปไปส่งใน FB เอง</p>
+            )}
             {/* ผูกไลน์ลูกค้าตรงนี้เลย (17 ธ.ค.69) — ใช้ส่งแจ้งเตือนก่อนวันนัด · ไม่เลือกก็บันทึกคิวได้ */}
             {!readOnly && jobCat === "ประเมินหน้างาน" && f.contact_channel !== "FB" && (
               <LineLinkPicker

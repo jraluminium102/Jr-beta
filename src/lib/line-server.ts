@@ -2,8 +2,8 @@ import crypto from "node:crypto";
 import { createServiceClient } from "@/lib/supabase/admin";
 import {
   normConfig, defaultConfig, addDays, thaiToday, apptFromQueue, apptFromMeasure, installAppts, sortAppts,
-  linksFor, suggestContacts, suggestByPhone, preselectLine, pairDenied, phoneKey, phoneKeys, mergePhones, autoLinkPlan, linkPairKey, AUTO_LINK_BY, renderMessage, testWrap, isSkipped, sendDecision, logKey,
-  INSTALL_PROD_STATUSES, SKIP_USER, TEST_USER_PREFIX,
+  linksFor, suggestContacts, suggestByPhone, preselectLine, chattedRecently, pairDenied, custPhones, phoneKey, phoneKeys, mergePhones, autoLinkPlan, linkPairKey, AUTO_LINK_BY, renderMessage, testWrap, isSkipped, sendDecision, logKey,
+  INSTALL_PROD_STATUSES, RECENT_CHAT_DAYS, SKIP_USER, TEST_USER_PREFIX,
   type NotifyConfig, type Appt, type ApptView, type LineLink, type LineContact, type LineMatch, type LineMatchContact, type LogRow,
   type QueueRow, type MeasureRow, type InstallProdRow, type InstallAssignRow, type CustomerLite, type JobLite,
 } from "@/lib/line-notify";
@@ -318,7 +318,7 @@ export async function loadAppointments(sb: Sb, from: string, to: string, cfg: No
 
   const [qR, mR, pR, aR] = await Promise.all([
     sb.from("queue_entries")
-      .select("id, status, queue_date, queue_time, job_type, customer_name, tel, line_contact, target_customer_id, sales:sales_id(name)")
+      .select("id, status, queue_date, queue_time, job_type, customer_name, tel, line_contact, contact_channel, target_customer_id, sales:sales_id(name)")
       .gte("queue_date", from).lte("queue_date", to).in("status", ["PENDING", "PROPOSED", "CONFIRMED"]).limit(1000),
     measureQ(),
     prodInstall(),
@@ -364,37 +364,69 @@ export async function loadAppointments(sb: Sb, from: string, to: string, cfg: No
   // ทะเบียนลูกค้า (เบอร์สำรอง + ชื่อไลน์ที่พิมพ์ไว้) ของงานวัดจริง/ติดตั้ง
   const custIds = new Set<number>();
   const addCust = (j: JobLite | null | undefined) => { const id = Number(j?.customer_id); if (Number.isFinite(id) && id > 0) custIds.add(id); };
+  queues.forEach((q) => addCust({ customer_id: q.target_customer_id }));   // ลูกค้าเดิมลงคิวใหม่: ไลน์ที่ผูกไว้ตั้งแต่คิวก่อนใช้ต่อได้
   measures.forEach((m) => addCust(m.job)); prods.forEach((p) => addCust(p.job)); assigns.forEach((a) => addCust(a.job));
   const custById = new Map<number, CustomerLite>();
+  let custFail = false;
   if (custIds.size) {
-    const { data, error } = await sb.from("customers").select("id, phone, line_id").in("id", [...custIds]);
-    if (error) warnings.push(`อ่านทะเบียนลูกค้าไม่ได้: ${error.message}`);
-    for (const c of (data ?? []) as CustomerLite[]) custById.set(Number(c.id), c);
+    const [{ data, error }, qp] = await Promise.all([
+      sb.from("customers").select("id, phone, line_id, contact_channel").in("id", [...custIds]),
+      queuePhonesOf(sb, [...custIds]),
+    ]);
+    if (error) { custFail = true; warnings.push(`อ่านทะเบียนลูกค้าไม่ได้: ${error.message}`); }
+    for (const c of (data ?? []) as CustomerLite[]) custById.set(Number(c.id), { ...c, queue_phones: qp.get(Number(c.id)) ?? [] });
   }
 
   const appts: Appt[] = [];
-  for (const q of queues) { const a = apptFromQueue(q, cfg); if (a) appts.push(a); }
+  for (const q of queues) { const a = apptFromQueue(q, cfg, custById.get(Number(q.target_customer_id)) ?? null); if (a) appts.push(a); }
   for (const m of measures) {
     const a = apptFromMeasure(m, custById.get(Number(m.job?.customer_id)) ?? null);
     if (a) appts.push(a);
   }
   appts.push(...installAppts(prods, assigns, from, to, custById, prodStatusByJob));
+  // อ่านทะเบียนไม่ได้ = ไม่รู้ว่าเป็นลูกค้า FB ไหม → วัดจริง/ติดตั้งไม่ส่งรอบนี้ (รอบเก็บตกลองใหม่)
+  if (custFail) for (const a of appts) if (a.kind !== "ASSESS" && a.customer_id != null && !a.blocked) a.blocked = "อ่านทะเบียนลูกค้าไม่ได้ชั่วคราว";
   return { appts: sortAppts(appts), warnings };
+}
+
+/**
+ * เบอร์แรกของคิวทุกใบของลูกค้า (รวมคิวที่ประเมินเสร็จแล้ว) — ไลน์ที่ผูกตอนลงคิวจดด้วยเบอร์คิว จึงตามไปถึงวัดจริง/ติดตั้งได้แม้เบอร์บนงาน/ทะเบียนถูกแก้ทีหลัง
+ *   อ่านไม่ได้ = ไม่มีเบอร์เสริม (ใช้เบอร์บนงาน/รหัสลูกค้าเหมือนเดิม)
+ */
+async function queuePhonesOf(sb: Sb, custIds: number[]): Promise<Map<number, string[]>> {
+  const out = new Map<number, string[]>();
+  const want = new Set(custIds);
+  for (let i = 0; i < custIds.length; i += 100) {
+    const ids = custIds.slice(i, i + 100).join(",");
+    const { data, error } = await sb.from("queue_entries").select("customer_id, target_customer_id, tel")
+      .or(`customer_id.in.(${ids}),target_customer_id.in.(${ids})`).not("tel", "is", null).neq("status", "CANCELLED").order("created_at", { ascending: false }).limit(1000);
+    if (error) { console.warn("[line] queue phones:", error.message); continue; }
+    for (const r of (data ?? []) as { customer_id: number | null; target_customer_id: number | null; tel: string | null }[]) {
+      const k = phoneKey(r.tel);
+      if (!k) continue;
+      for (const id of new Set([r.customer_id, r.target_customer_id].filter((x) => x != null).map(Number))) {
+        if (!want.has(id)) continue;
+        const cur = out.get(id) ?? [];
+        if (!cur.includes(k)) out.set(id, [...cur, k]);
+      }
+    }
+  }
+  return out;
 }
 
 /** ลิงก์ไลน์ที่เกี่ยวกับนัดชุดนี้ (ตามเบอร์/รหัสลูกค้า) */
 export async function loadLinksFor(sb: Sb, appts: Appt[]): Promise<LineLink[]> {
-  const phones = [...new Set(appts.map((a) => a.phone_key).filter(Boolean))];
+  const phones = [...new Set(appts.flatMap((a) => [a.phone_key, ...(a.link_phones ?? [])]).filter(Boolean))];
   const custs = [...new Set(appts.map((a) => a.customer_id).filter((x): x is number => x != null))];
   const sel = "id, line_user_id, phone_key, customer_id, label, created_by_name";
-  const [a, b] = await Promise.all([
-    phones.length ? sb.from("line_links").select(sel).in("phone_key", phones) : Promise.resolve({ data: [], error: null }),
-    custs.length ? sb.from("line_links").select(sel).in("customer_id", custs) : Promise.resolve({ data: [], error: null }),
+  const parts = <T,>(xs: T[]) => Array.from({ length: Math.ceil(xs.length / 100) }, (_, i) => xs.slice(i * 100, i * 100 + 100));   // กันคำขอยาวเกิน
+  const rs = await Promise.all([
+    ...parts(phones).map((p) => sb.from("line_links").select(sel).in("phone_key", p)),
+    ...parts(custs).map((c) => sb.from("line_links").select(sel).in("customer_id", c)),
   ]);
-  if (a.error) throw new Error(a.error.message);
-  if (b.error) throw new Error(b.error.message);
+  for (const r of rs) if (r.error) throw new Error(r.error.message);
   const byId = new Map<string, LineLink>();
-  for (const l of [...(a.data ?? []), ...(b.data ?? [])] as LineLink[]) byId.set(l.id, { ...l, customer_id: l.customer_id == null ? null : Number(l.customer_id) });
+  for (const l of rs.flatMap((r) => r.data ?? []) as LineLink[]) byId.set(l.id, { ...l, customer_id: l.customer_id == null ? null : Number(l.customer_id) });
   return [...byId.values()];
 }
 
@@ -471,8 +503,17 @@ export async function autoLinkByPhone(sb: Sb, appts: Appt[], links: LineLink[], 
 export async function matchLine(sb: Sb, i: { hint: string; tel: string; customer_id: number | null }): Promise<LineMatch> {
   const none: LineMatch = { ready: false, linked: [], suggestions: [], preselect: null, recent: [] };
   const phones = phoneKeys(i.tel);
-  const who = { phone_key: phoneKey(i.tel), customer_id: i.customer_id };
-  const cR = await contactsQuery((cols) => sb.from("line_contacts").select(cols).order("last_seen_at", { ascending: false }).limit(1000));
+  const since = new Date(Date.now() - RECENT_CHAT_DAYS * 86400_000).toISOString();   // ชื่อ/รายชื่อ: เฉพาะคนที่คุยไม่เกิน 30 วัน
+  const [cR, qp, cust] = await Promise.all([
+    contactsQuery((cols) => sb.from("line_contacts").select(cols).gte("last_seen_at", since).order("last_seen_at", { ascending: false }).limit(1000)),
+    i.customer_id != null ? queuePhonesOf(sb, [i.customer_id]) : Promise.resolve(new Map<number, string[]>()),
+    i.customer_id != null ? sb.from("customers").select("phone").eq("id", i.customer_id).maybeSingle() : Promise.resolve({ data: null }),
+  ]);
+  // ลูกค้าเดิม: ไลน์ที่ผูกไว้ตั้งแต่คิวก่อน ๆ ใช้ต่อได้เลย ไม่ต้องผูกใหม่
+  const who = {
+    phone_key: phoneKey(i.tel), customer_id: i.customer_id,
+    link_phones: i.customer_id == null ? [] : custPhones({ phone: cust.data?.phone, queue_phones: qp.get(i.customer_id) }),
+  };
   if (cR.error) { if (isMissingTable(cR.error)) return none; throw new Error(cR.error.message); }
   const recent = (cR.data ?? []) as LineContact[];
   const [links, hits] = await Promise.all([
@@ -487,7 +528,7 @@ export async function matchLine(sb: Sb, i: { hint: string; tel: string; customer
   const seen = new Set<string>();
   const sug: LineMatchContact[] = [
     ...suggestByPhone(phones, active).map((c) => ({ ...c, by: "phone" as const })),
-    ...suggestContacts(i.hint, active).map((c) => ({ ...c, by: "name" as const })),
+    ...suggestContacts(i.hint, active.filter((c) => chattedRecently(c, Date.now()))).map((c) => ({ ...c, by: "name" as const })),
   ].filter((c) => (seen.has(c.line_user_id) ? false : (seen.add(c.line_user_id), true))).slice(0, 4);
   const last: LineMatchContact[] = recent.filter((c) => c.following).slice(0, 6);
   // คนที่ผูกกับลูกค้ารายอื่นอยู่แล้ว: บอกในรายการ และไม่เลือกให้เอง
@@ -569,11 +610,11 @@ export async function buildOverview(days = 7): Promise<Overview> {
 
   base.contactsCount = recentCt.count ?? (recentCt.data ?? []).length;
   const recentContacts = (recentCt.data ?? []) as LineContact[];
-  const active = recentContacts.filter((c) => c.following);
+  const active = recentContacts.filter((c) => c.following && chattedRecently(c, Date.now()));
   // คนที่พิมพ์เบอร์ของนัดช่วงนี้มาในแชท (รวมคนที่ทักนานแล้วจนหลุด 300 คนล่าสุด) — ยังไม่รัน 0181 = ไม่มี
   const [links0, phoneHits] = await Promise.all([
     loadLinksFor(sb, appts),
-    recentCt.extra ? contactsByPhones(sb, [...new Set(appts.flatMap((a) => a.phone_all))]) : Promise.resolve([] as LineContact[]),
+    recentCt.extra ? contactsByPhones(sb, [...new Set(appts.filter((a) => !a.manual).flatMap((a) => a.phone_all))]) : Promise.resolve([] as LineContact[]),
   ]);
   // เบอร์ตรงอยู่คนเดียว = ผูกให้เลย (หน้านี้เขียนข้อมูลตรงนี้จุดเดียว · รอบส่งอัตโนมัติก็ทำแบบเดียวกัน ไม่ต้องรอคนเปิดหน้า)
   const links = await autoLinkByPhone(sb, appts, links0, phoneHits, config);
@@ -597,7 +638,7 @@ export async function buildOverview(days = 7): Promise<Overview> {
     });
     // แนะนำ: คนที่พิมพ์เบอร์ตรงกับนัดมาในแชท (แน่นสุด) ก่อน แล้วค่อยคนที่ชื่อไลน์คล้ายชื่อที่จดไว้ — ให้คนกดยืนยันเองทั้งคู่
     const sugSeen = new Set<string>();
-    const suggestions = recipients.length ? [] : [
+    const suggestions = recipients.length || a.manual ? [] : [
       ...suggestByPhone(a.phone_all, [...phoneHits, ...active]).map((c) => ({ c, by: "phone" as const })),
       ...suggestContacts(a.line_hint, active).map((c) => ({ c, by: "name" as const })),
     ].filter(({ c }) => (sugSeen.has(c.line_user_id) ? false : (sugSeen.add(c.line_user_id), true))).slice(0, 4).map(({ c, by }) => ({

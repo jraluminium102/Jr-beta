@@ -301,6 +301,11 @@ const removeOnScreen = (linkId: string) => (d: Data): Data => ({ ...d, appts: d.
 
 function ApptRow({ a, data, busy, act, onLink }: { a: ApptView; data: Data; busy: string; act: Act; onLink: () => void }) {
   const canKey = !!a.phone_key || a.customer_id != null;
+  const [copied, setCopied] = useState(false);
+  const copyMsg = async () => {
+    const text = renderMessage(data.config.templates[a.kind], a);
+    try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { window.prompt("ก๊อปข้อความนี้ไปส่งลูกค้า", text); }
+  };
   const off = !data.config.kinds[a.kind];
   const past = a.date <= data.today;
   const link = (who: Who) => act("link", async () => {
@@ -330,7 +335,13 @@ function ApptRow({ a, data, busy, act, onLink }: { a: ApptView; data: Data; busy
       </div>
       <div className="flex-1 min-w-0 text-sm">
         {off ? <span className="text-slate-500">ปิดการเตือนนัดประเภทนี้อยู่</span> :
-         a.blocked ? <span className="text-slate-600">ไม่ส่ง — {a.blocked}</span> : (
+         a.blocked ? (
+           <div className="flex flex-wrap items-center gap-2">
+             <span className={a.manual ? "text-amber-800 font-medium" : "text-slate-600"}>{a.manual ? "" : "ไม่ส่ง — "}{a.blocked}</span>
+             {/* ข้อความเขียนว่า "พรุ่งนี้" จึงให้ก๊อปเฉพาะวันก่อนนัด */}
+             {a.manual && a.date === data.tomorrow && <button onClick={copyMsg} className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-slate-300 bg-white font-semibold text-slate-800 hover:bg-slate-50"><Copy className="w-3.5 h-3.5" /> {copied ? "ก๊อปแล้ว" : "ก๊อปข้อความไปส่ง"}</button>}
+           </div>
+         ) : (
           <div className="flex flex-wrap items-center gap-1.5">
             {a.recipients.map((r) => (
               <span key={r.link_id} className={`inline-flex items-center gap-1.5 pl-1 pr-1.5 py-0.5 rounded-full border ${r.following ? "bg-emerald-50 border-emerald-200" : "bg-rose-50 border-rose-200"}`}>

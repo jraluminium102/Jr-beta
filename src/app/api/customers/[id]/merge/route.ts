@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getProfile } from "@/lib/auth";
 import { ok, fail, UNAUTHORIZED, FORBIDDEN } from "@/lib/bff";
 import { audit } from "@/lib/bff/handler";
+import { svc } from "@/lib/line-server";
 
 // POST /api/customers/[id]/merge  { into: number }
 // รวมลูกค้าซ้ำ: ย้ายงาน/คิว/ใบเสนอ/นามออกบิลของ [id] (ตัวลบ) ไปอยู่ใต้ `into` (ตัวที่เก็บ) แล้วลบ [id] ออกจากทะเบียน
@@ -28,6 +29,16 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     if (/function .*merge_customers|schema cache/i.test(m)) return fail("ยังไม่ได้รัน SQL 0171 (merge_customers) ในฐานข้อมูล", 503);
     return fail("รวมลูกค้าไม่สำเร็จ: " + m, 500);
   }
+
+  // ไลน์ที่ผูกกับตัวลบ → ย้ายตามไปตัวที่เก็บ (ผูกครั้งเดียวใช้ยาว) · พลาด = ไม่กระทบการรวม (ยังตามได้จากเบอร์คิว)
+  try {
+    const sb = svc();
+    const { data: ls } = await sb.from("line_links").select("id").eq("customer_id", removeId);
+    for (const l of (ls ?? []) as { id: string }[]) {
+      const { error: lErr } = await sb.from("line_links").update({ customer_id: keepId }).eq("id", l.id);
+      if (lErr && lErr.code !== "23505") console.warn("[merge] line link:", lErr.message);
+    }   // ทีละแถว: คู่ที่ซ้ำกับของเดิมไม่ทำให้แถวอื่นพลาด
+  } catch (e) { console.warn("[merge] line links:", e instanceof Error ? e.message : e); }
 
   await audit({
     userId: profile.id,
