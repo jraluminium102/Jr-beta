@@ -239,7 +239,11 @@ ok("หน้าคิวงานใช้ข้อความจากแห�
 const noT = L.renderMessage(L.DEFAULT_TEMPLATES.ASSESS, { date: "2026-12-16", time: "", customer_name: "" });
 ok("ประเมินไม่มีเวลา = ไม่เหลือคำว่าเวลาประมาณ/ช่องว่างซ้อน", !noT.includes("เวลาประมาณ") && !/ {2}/.test(noT) && noT.includes("วันพรุ่งนี้ ไม่ทราบ"));
 const msgM = L.renderMessage(L.DEFAULT_TEMPLATES.MEASURE, { date: "2026-12-16", time: "10:00", customer_name: "คุณเอ" });
-ok("วัดจริงมีวัน + เวลา", msgM.includes("วันพุธที่ 16 ธ.ค.") && msgM.includes("เวลา 10:00 น."));
+eq("วัดจริง: สั้น โทนค่ะ ไม่มีบรรทัดเลื่อนนัด", msgM, "สวัสดีค่ะ แจ้งเตือนนัดวัดขนาดหน้างานจริงนะคะ 📏\n📅 พรุ่งนี้ วันพุธที่ 16 ธ.ค. เวลาประมาณ 10.00 น.\nแล้วเจอกันนะคะ 😊");
+const OLD_M = "สวัสดีครับ JR Aluminium ขอแจ้งเตือนนัดวัดขนาดหน้างานจริงครับ 📏\n📅 พรุ่งนี้ {วัน} {เวลา}\nหากไม่สะดวกหรือต้องการเลื่อนนัด แจ้งในแชทนี้ได้เลยครับ 🙏";
+eq("วัดจริง: ตั้งต้นรุ่นเก่าที่บันทึกค้าง → รุ่นใหม่", L.normConfig({ templates: { MEASURE: OLD_M } }).templates.MEASURE, L.DEFAULT_TEMPLATES.MEASURE);
+eq("อีโมจิที่หลุดเป็นตัวหนังสือ → กลับเป็นอีโมจิ", L.renderMessage("ป่าวคะ\\uD83D\\uDE0A {วัน}", { date: "2026-12-16", time: "", customer_name: "" }), "ป่าวคะ😊 วันพุธที่ 16 ธ.ค.");
+ok("queue-confirm ห้ามใช้ข้อความแบบ ${} (อีโมจิเพี้ยนตอน build)", !/\$\{/.test(read("src/lib/queue-confirm.ts").replace(/\/\*[\s\S]*?\*\//g, "")));
 const OLD_A = "สวัสดีครับ JR Aluminium ขอแจ้งเตือนนัดประเมินหน้างานครับ 😊\n📅 พรุ่งนี้ {วัน} {เวลา}\nหากไม่สะดวกหรือต้องการเลื่อนนัด แจ้งในแชทนี้ได้เลยครับ 🙏";
 eq("ตั้งต้นรุ่นเก่าที่บันทึกค้าง → เลื่อนเป็นรุ่นใหม่", L.normConfig({ templates: { ASSESS: OLD_A } }).templates.ASSESS, L.DEFAULT_TEMPLATES.ASSESS);
 eq("ข้อความที่คนแก้เอง ไม่ถูกทับ", L.normConfig({ templates: { ASSESS: OLD_A + " x" } }).templates.ASSESS, OLD_A + " x");

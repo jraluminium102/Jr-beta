@@ -35,10 +35,11 @@ export const TEMPLATE_MAX = 1000;
 export const DEFAULT_TEMPLATES: Record<NotifyKind, string> = {
   // เหมือนปุ่ม "คอนเฟิร์ม" ในหน้าคิวงานทุกตัวอักษร (เจ้าของสั่ง 17 ธ.ค.69) · ระบบส่งก่อนนัด 1 วันเสมอ จึงเป็น "วันพรุ่งนี้"
   ASSESS: assessConfirmText("วันพรุ่งนี้", "{เวลาประมาณ}"),
+  // เจ้าของสั่ง 17 ธ.ค.69: เปลี่ยนเป็น "ค่ะ" สั้นกระชับ โทนผู้หญิงพูด ตัดบรรทัดเลื่อนนัดออก
   MEASURE:
-    "สวัสดีครับ JR Aluminium ขอแจ้งเตือนนัดวัดขนาดหน้างานจริงครับ 📏\n" +
-    "📅 พรุ่งนี้ {วัน} {เวลา}\n" +
-    "หากไม่สะดวกหรือต้องการเลื่อนนัด แจ้งในแชทนี้ได้เลยครับ 🙏",
+    "สวัสดีค่ะ แจ้งเตือนนัดวัดขนาดหน้างานจริงนะคะ 📏\n" +
+    "📅 พรุ่งนี้ {วัน} {เวลาประมาณ}\n" +
+    "แล้วเจอกันนะคะ 😊",
   INSTALL:
     "สวัสดีครับ JR Aluminium ขอแจ้งเตือนนัดเข้าติดตั้งครับ 🔧\n" +
     "📅 พรุ่งนี้ {วัน} {เวลา}\n" +
@@ -52,7 +53,17 @@ const RETIRED_DEFAULTS: Partial<Record<NotifyKind, string[]>> = {
     "📅 พรุ่งนี้ {วัน} {เวลา}\n" +
     "หากไม่สะดวกหรือต้องการเลื่อนนัด แจ้งในแชทนี้ได้เลยครับ 🙏",
   ],
+  MEASURE: [
+    "สวัสดีครับ JR Aluminium ขอแจ้งเตือนนัดวัดขนาดหน้างานจริงครับ 📏\n" +
+    "📅 พรุ่งนี้ {วัน} {เวลา}\n" +
+    "หากไม่สะดวกหรือต้องการเลื่อนนัด แจ้งในแชทนี้ได้เลยครับ 🙏",
+  ],
 };
+
+/** "\\uD83D\\uDE0A" ที่หลุดเป็นตัวหนังสือ → อีโมจิจริง (ข้อความที่เพี้ยนจากการ build อาจถูกบันทึกค้างในค่าตั้ง) */
+export function fixEscapes(s: string): string {
+  return String(s ?? "").replace(/\\u([0-9a-fA-F]{4})/g, (_m, h: string) => String.fromCharCode(parseInt(h, 16)));
+}
 
 export function defaultConfig(): NotifyConfig {
   return {
@@ -82,7 +93,7 @@ export function normConfig(raw: unknown): NotifyConfig {
   const templates = { ...d.templates };
   for (const k of NOTIFY_KINDS) {
     if (typeof kindsIn[k] === "boolean") kinds[k] = kindsIn[k] as boolean;
-    const t = typeof tplIn[k] === "string" ? (tplIn[k] as string).trim() : "";
+    const t = typeof tplIn[k] === "string" ? fixEscapes(tplIn[k] as string).trim() : "";
     if (t && !RETIRED_DEFAULTS[k]?.includes(t)) templates[k] = t.slice(0, TEMPLATE_MAX);
   }
   return {
@@ -488,7 +499,7 @@ export function renderMessage(tpl: string, a: Pick<Appt, "date" | "time" | "cust
     "เวลาประมาณ": a.time ? `เวลาประมาณ ${a.time.replace(":", ".")} น.` : "",
     "ชื่อ": a.customer_name,
   };
-  return String(tpl ?? "")
+  return fixEscapes(tpl)
     .replace(/\{(วัน|เวลาประมาณ|เวลา|ชื่อ)\}/g, (_m, k: string) => vars[k] ?? "")
     .split("\n").map((l) => l.replace(/[ \t]{2,}/g, " ").trimEnd()).join("\n")
     .trim();
