@@ -40,6 +40,7 @@ applyBootstrap(PRODUCTS, R39DATA);
 /** ผนังทึบ (รวมโครง) — ใส่เป็น "ช่องบาน" ในด้านได้ · ไม่ใช่ G1 จึงระบุมือ */
 export const WALL_PANES: { key: string; label: string }[] = [
   { key: "wall_smartboard", label: "ผนังสมาร์ทบอร์ด (รวมโครง)" },
+  { key: "wall_gypsum", label: "ผนังยิปซั่ม (รวมโครง)" },   // 17 ธ.ค.69
   { key: "wall_corrugated", label: "ผนังอลูลูกฟูก (รวมโครง)" },
   { key: "wall_composite", label: "ผนังคอมโพสิต (รวมโครง)" },
   { key: "wall_roofsheet", label: "ผนังแผ่นหลังคา (รวมโครง)" },   // 14 ต.ค.69 — เลือกวัสดุ (โพลีตัน/ดีไลท์/ชินโค/เมทัล/ไวนิล) ผ่าน pane.material
@@ -66,7 +67,7 @@ export const PANE_BY_KEY: Record<string, any> = Object.fromEntries(
 export const SHEET_FIN: Record<string, number> = { white: 0, sahara: 300, special: 1700, woodSpecial: 2400, woodStock: 2400 };
 /** รุ่นที่ใช้ "สีโครงพิเศษ/ตร.ม." (R3.9) — เฉพาะผนังแผ่นที่ BOM ไม่คิดสีเอง · รุ่นอื่น (ระแนง/รั้ว/ราว/ฯลฯ) คิดสีจากเส้น/กล่องใน BOM แล้ว ห้ามบวกซ้ำ */
 //   30 ต.ค.69 เจ้าของเคาะ: ลูกฟูกคิดค่าอบสีเฉพาะสีที่ต้องอบ (engine prod.sheetBakeFin) · คอมโพสิตไม่คิดสี → สองรุ่นนี้ออกจากชุดนี้ (G6 = G1)
-export const SHEET_FIN_PRODS = new Set(["wall_smartboard", "wall_roofsheet", "aluwave"]);
+export const SHEET_FIN_PRODS = new Set(["wall_smartboard", "wall_gypsum", "wall_roofsheet", "aluwave"]);
 
 export type Pane = {
   key: number;

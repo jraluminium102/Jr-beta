@@ -971,6 +971,10 @@ export default function Calculator40Client({ customers = [], priceOverride, line
       // เจ้าของสั่ง 5 ต.ค.69 — ผนังสมาร์ทบอร์ด: สะท้อนฉนวน(form)+โครง(wallframe)
       const ins = form === 'ใส่ฉนวน 3"' ? "พร้อมฉนวนกันร้อนกันเสียง" : "(ไม่ใส่ฉนวน)";
       itemName = `ผนังสมาร์ทบอร์ด${ins} โครง${spec?.wallframe || "เหล็กชุบซิงค์ (ไร้สนิม)"}` + szTxt;
+    } else if (prod.id === "wall_gypsum") {
+      // เจ้าของสั่ง 17 ธ.ค.69 — ผนังยิปซั่ม (งานกั้นห้อง): สะท้อนฉนวน(form)+โครง(wallframe)
+      const ins = form === 'ใส่ฉนวน 3"' ? "พร้อมฉนวนกันร้อนกันเสียง" : "(ไม่ใส่ฉนวน)";
+      itemName = `ผนังยิปซั่ม${ins} โครง${spec?.wallframe || "เหล็กชุบซิงค์ (ไร้สนิม)"}` + szTxt;
     } else if (prod.id === "ceil_gypsum") {
       // เจ้าของสั่ง 5 ต.ค.69 — ผนังยิปซั่ม: สะท้อนฉนวน(form) · โครงคร่าวซี-ไลน์เสริมแรง
       const ins = form === 'ใส่ฉนวน rockwool 3"' ? "พร้อมฉนวนกันร้อนกันเสียง" : "(ไม่ใส่ฉนวน)";

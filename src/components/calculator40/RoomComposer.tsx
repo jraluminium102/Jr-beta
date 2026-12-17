@@ -80,7 +80,7 @@ function fmtNum(n: number) {
 type Col = { key: number; pcs: Pane[] };
 // stash = จำข้อมูลของชนิดอื่นไว้ตอนสลับชนิดด้าน (กระจก/ผนัง/เปิดโล่ง) → สลับกลับมาไม่หาย (เจ้าของสั่ง 4ส.ค.69)
 // cols ของ wall/open (ประตู/หน้าต่างในด้านนี้ — เจ้าของสั่ง 5ส.ค.69) ก็ stash แยกตามชนิดด้วย (กันหายตอนสลับ)
-type WallKind = "light" | "smartboard" | "isowall" | "roofsheet";
+type WallKind = "light" | "smartboard" | "gypsum" | "isowall" | "roofsheet";
 type WallData = { wallType: WallKind; wmat?: string; aw: number; ah: number; addons: Record<string, any>; cols?: Col[] };
 type SideStash = { glass?: Col[]; wall?: WallData; open?: Col[] };
 type Side =
@@ -93,9 +93,13 @@ const WALL_RATE = 1350; // ผนังเบา ฿/ตร.ม. (R3.9 flat — 
 const WALL_TYPES: { key: WallKind; label: string }[] = [
   { key: "light", label: "ผนังเบา (R3.9)" },
   { key: "smartboard", label: "สมาร์ทบอร์ด 12มม. (R4.0)" },
+  { key: "gypsum", label: "ยิปซั่ม (R4.0)" },   // 17 ธ.ค.69 เจ้าของสั่ง "งานกั้นห้อง เพิ่มผนังยิปซั่ม"
   { key: "isowall", label: "ไอโซวอล 100มม. (R4.0)" },
   { key: "roofsheet", label: "แผ่นหลังคา (R4.0)" },   // 14 ต.ค.69 — เลือกวัสดุผ่าน wmat
 ];
+// ชนิดผนัง → รุ่นที่ใช้คิดราคา (ผนังเบา = เรตเหมา ไม่มีรุ่น) + ชื่อสั้นในสรุป — แหล่งเดียว เพิ่มชนิดใหม่แล้วลืมเติม tsc จะฟ้อง
+const WALL_PROD: Record<Exclude<WallKind, "light">, string> = { smartboard: "wall_smartboard", gypsum: "wall_gypsum", isowall: "wall_isowall", roofsheet: "wall_roofsheet" };
+const WALL_SHORT: Record<WallKind, string> = { light: "เบา", smartboard: "สมาร์ทบอร์ด", gypsum: "ยิปซั่ม", isowall: "ไอโซวอล", roofsheet: "แผ่นหลังคา" };
 // วัสดุแผ่นหลังคาที่ใช้เป็นผนัง (จากรุ่น wall_roofsheet) — label dropdown
 const ROOFSHEET_MATS: string[] = ((PRODUCTS as any).wall_roofsheet?.materials ?? []) as string[];
 const DEF_ROOFSHEET_MAT: string = ((PRODUCTS as any).wall_roofsheet?.defMaterial ?? ROOFSHEET_MATS[0] ?? "") as string;
@@ -174,8 +178,7 @@ function wallPrice(s: Extract<Side, { kind: "wall" }>, pb: any, profitPct: numbe
   const paneArea = paneAreaSum(s);
   const netArea = Math.max(0, fullArea - paneArea); // clamp ≥0 กันบานใหญ่กว่าผนัง
   if (s.wallType === "light") return Math.round(netArea * WALL_RATE); // เรต/ตร.ม. ตรงตัว → net-area ตรง ๆ
-  const prodId = s.wallType === "smartboard" ? "wall_smartboard" : s.wallType === "isowall" ? "wall_isowall" : "wall_roofsheet";
-  const prod = (PRODUCTS as any)[prodId];
+  const prod = (PRODUCTS as any)[WALL_PROD[s.wallType]];
   if (!prod) return 0;
   const r: any = computeCost(pb, prod, {
     w: (s.aw || 3) * 100, h: (s.ah || 2.6) * 100, p: 1, form: prod.defForm, profitPct, installProfitPct: profitPct, addons: s.addons || {},
@@ -1175,7 +1178,7 @@ export default function RoomComposer({
                       colorKey={mainColor}
                       form={prod.defForm}
                     />
-                  ) : null)((PRODUCTS as any)[s.wallType === "smartboard" ? "wall_smartboard" : s.wallType === "isowall" ? "wall_isowall" : "wall_roofsheet"])}
+                  ) : null)((PRODUCTS as any)[WALL_PROD[s.wallType]])}
 
                   {/* ประตู/หน้าต่างในด้านผนังนี้ — reuse ตัวแก้ไขบานเดียวกับด้านกระจก (หักพื้นที่ผนังสุทธิด้านบนอัตโนมัติ) */}
                   <div className="pt-2.5 border-t border-black/5">
@@ -1618,7 +1621,7 @@ export default function RoomComposer({
             const kindLabel = s.kind === "glass"
               ? `กระจก ${s.cols.length} ช่อง · ${s.cols.reduce((a, c) => a + c.pcs.length, 0)} บาน`
               : s.kind === "wall"
-                ? `ผนัง${s.wallType === "light" ? "เบา" : s.wallType === "smartboard" ? "สมาร์ทบอร์ด" : s.wallType === "isowall" ? "ไอโซวอล" : "แผ่นหลังคา " + (s.wmat || DEF_ROOFSHEET_MAT)}${doorNote}`
+                ? `ผนัง${WALL_SHORT[s.wallType]}${s.wallType === "roofsheet" ? " " + (s.wmat || DEF_ROOFSHEET_MAT) : ""}${doorNote}`
                 : `เปิดโล่ง${doorNote}`;
             return (
               <div key={i} className="flex items-center justify-between">

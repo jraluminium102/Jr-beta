@@ -2539,6 +2539,38 @@ export const PRODUCTS = {
     note: 'ผนังสมาร์ทบอร์ด 12มม. กรุ 2 หน้า · ค่าแรงผลิต 700 + ติดตั้ง 400/ตร.ม. (ฝังในทุน) → ขาย ทุน×2 ปัดร้อย · ฉนวน 3" default ใส่ (R3.9 ข้อ 40.1) · ผนัง 1 หน้า ยังไม่ทำ',
   },
 
+  // ── ผนังยิปซั่ม (เจ้าของสั่ง 17 ธ.ค.69 "งานกั้นห้อง เพิ่มผนังยิปซั่ม ให้หน่อย") ──
+  //   โครง/ฉนวน/ฉาบ/ค่าแรง = ชุดเดียวกับผนังสมาร์ทบอร์ดทุกบรรทัด ต่างแค่แผ่น: ยิปซัม 284 บาท/แผ่น (ราคาไฟล์ทุน แผ่นเดียวกับ ceil_gypsum)
+  //   ไฟล์ทุนมีราคาเฉพาะแผ่น 9มม. — แผ่น 12มม. ยังไม่มีราคา (อย่าเดา · รอเจ้าของให้ราคา แล้วแก้ที่บรรทัดแผ่นบรรทัดเดียว)
+  //   เทียบราคาเดิม R3.9: WALL_INT (ภายใน ยิปซั่ม+ฉนวน 3") ถูกกว่า WALL_EXT (สมาร์ทบอร์ด) 400/ตร.ม. ทุกช่วง · แบบถอดทุนนี้ถูกกว่า ~330/ตร.ม. = ไปทางเดียวกัน
+  wall_gypsum: {
+    id: 'wall_gypsum', group: 3, name: 'ผนังยิปซั่ม (2 หน้า)', brand: 'MTONG', laborKey: 'เหมารวม (ค่าแรงในวัสดุ)',
+    icon: '🧱', defForm: 'ใส่ฉนวน 3"', forms: ['ใส่ฉนวน 3"', 'ไม่ใส่ฉนวน'],
+    defaults: { w: 300, h: 270, p: 1 }, defGlass: null, minP: 1, maxP: 1,
+    specOpts: [
+      { key: 'wallpaint', label: 'ทาสี', opts: ['ทาสีขาว', 'รองพื้นสีขาว', 'ไม่ทาสี', 'ระบุสีเอง'], def: 'ทาสีขาว' },
+      { key: 'wallpaintcolor', type: 'text', label: 'รหัส/ชื่อสีผนัง', placeholder: 'เช่น TOA 1234 / เทาเข้ม' },
+      { key: 'wallpaintprice', type: 'number', label: 'ค่าทาสีผนังเพิ่มเติม (บาท · เว้น=รวมในราคาแล้ว)', placeholder: '0' },
+      { key: 'wallframe', label: 'โครงผนัง', opts: ['อลูมิเนียม', 'เหล็กชุบซิงค์ (ไร้สนิม)'], def: 'เหล็กชุบซิงค์ (ไร้สนิม)' },
+    ],
+    vars: PERIM_VARS,
+    alu: [], glass: null, hardware: [],
+    consum: [
+      { name: 'แผ่นยิปซัม 9มม. (1.2×2.4) (2 หน้า)', needCode: true, price: 284, unit: 'แผ่น', count: 'Math.ceil(area*2*1.1/2.88)' },
+      { name: 'โครงเหล็กกรอบ 1½×3" (รอบ)', needCode: true, price: 440, unit: 'เส้น', count: 'Math.ceil(PERIM/6)' },
+      { name: 'ซีไลน์ 3" เสาตั้ง (ดิ่ง) @0.60', needCode: true, price: 62, unit: 'เส้น', count: 'Math.ceil((Math.ceil(W/0.6)-1)*H/3)' },
+      { name: 'ซีไลน์ 3" ถักนอน (ราบ) @0.40', needCode: true, price: 62, unit: 'เส้น', count: 'Math.ceil((Math.ceil(H/0.4)-1)*W/3)' },
+      { name: 'ฉนวน 3" (60×120)', needCode: true, price: 130, unit: 'แผ่น', count: "form==='ใส่ฉนวน 3\"'?Math.ceil(area/0.72):0" },
+      { name: 'สกรูยึดแผ่น (2 หน้า)', needCode: true, price: 0.5, unit: 'ตัว', count: 'Math.ceil(area*30-1e-9)' },
+      { name: 'สกรูยึดโครง', needCode: true, price: 0.5, unit: 'ตัว', count: 'Math.ceil(area*10-1e-9)' },
+      { name: 'ปูนฉาบรอยต่อ (2 หน้า)', needCode: true, price: 240, unit: 'ถุง', count: 'Math.ceil(area*1/50)' },
+      { name: 'เทป/ตาข่าย (2 หน้า)', needCode: true, price: 70, unit: 'ม้วน', count: 'Math.ceil(area/30)' },
+      { labor: true, name: 'ค่าแรงผลิต', price: 700, unit: 'ตร.ม.', count: 'area' },
+      { labor: true, name: 'ค่าแรงติดตั้ง', price: 400, unit: 'ตร.ม.', count: 'area' },
+    ],
+    note: 'ผนังยิปซั่มกรุ 2 หน้า (ใช้ภายใน) · โครงและค่าแรงเท่าผนังสมาร์ทบอร์ด ต่างที่แผ่น · ราคาแผ่นที่ใช้ = ยิปซัม 9มม. 284 บาท/แผ่น',
+  },
+
   wall_isowall: {
     id: 'wall_isowall', group: 3, name: 'ผนังไอโซวอล 100มม.', brand: 'MTONG', laborKey: 'เหมารวม (ค่าแรงในวัสดุ)',
     icon: '🧱', defForm: 'มาตรฐาน', forms: ['มาตรฐาน'],

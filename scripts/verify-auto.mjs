@@ -1744,6 +1744,20 @@ console.log("\n═══ 🧱 ไอโซวอลขายเท่าสม�
   ok("สมาร์ทบอร์ดเองไม่ถูกแตะ (ไม่มี sellAs)", computeCost(PB, PRODUCTS.wall_smartboard, { ...o, form: 'ใส่ฉนวน 3"', spec: {} }).sellAs == null);
 }
 
+// ── 🧱 ผนังยิปซั่ม งานกั้นห้อง (เจ้าของสั่ง 17 ธ.ค.69) — ต่างจากสมาร์ทบอร์ดแค่แผ่น ──
+console.log("\n═══ 🧱 ผนังยิปซั่ม ═══");
+{
+  for (const form of ['ใส่ฉนวน 3"', "ไม่ใส่ฉนวน"]) for (const [w, h] of [[300, 260], [300, 270], [120, 100], [600, 300]]) {
+    const o = { w, h, p: 1, form, color: "white", colorKey: "white", spec: {}, addons: {} };
+    const g = computeCost(PB, PRODUCTS.wall_gypsum, o), s = computeCost(PB, PRODUCTS.wall_smartboard, o);
+    const sheets = Math.ceil(w * h / 1e4 * 2 * 1.1 / 2.88);
+    ok("ยิปซั่ม " + w + "×" + h + " " + form + ": ทุนต่างสมาร์ทบอร์ด = แผ่น × (500−284) พอดี", Math.abs(s.cost.total - g.cost.total - sheets * 216) < 0.01, s.cost.total + " / " + g.cost.total);
+    ok("ยิปซั่ม " + w + "×" + h + " " + form + ": ขายถูกกว่าสมาร์ทบอร์ด และมีราคา", g.sell.withInstall > 0 && g.sell.withInstall < s.sell.withInstall, g.sell.withInstall + " / " + s.sell.withInstall);
+  }
+  const rc = fs.readFileSync(new URL("../src/components/calculator40/RoomComposer.tsx", import.meta.url), "utf8");
+  ok("งานกั้นห้อง: มีปุ่มผนังยิปซั่ม และชี้รุ่น wall_gypsum", /key: "gypsum", label: "ยิปซั่ม/.test(rc) && /gypsum: "wall_gypsum"/.test(rc));
+}
+
 // ── 🔐 มือจับดิจิตอล JR Prime ไม่บังคับโช้ค (เจ้าของท้วง 26 พ.ย.69 "ไม่เคยพูดนะว่าบังคับใส่") ──
 //   เดิมยกกฎจากเครื่องคิดราคาเก่า: รุ่นที่ติดธง nc บนบานเปิดยูโร บวกโช้ค 5,000 ให้เอง · JR Prime เอาธงออกแล้ว
 console.log("\n═══ 🔐 JR Prime ไม่บังคับโช้ค ═══");
