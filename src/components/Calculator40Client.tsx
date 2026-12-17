@@ -974,11 +974,11 @@ export default function Calculator40Client({ customers = [], priceOverride, line
     } else if (prod.id === "wall_gypsum") {
       // เจ้าของสั่ง 17 ธ.ค.69 — ผนังยิปซั่ม (งานกั้นห้อง): สะท้อนฉนวน(form)+โครง(wallframe)
       const ins = form === 'ใส่ฉนวน 3"' ? "พร้อมฉนวนกันร้อนกันเสียง" : "(ไม่ใส่ฉนวน)";
-      itemName = `ผนังยิปซั่ม${ins} โครง${spec?.wallframe || "เหล็กชุบซิงค์ (ไร้สนิม)"}` + szTxt;
+      itemName = `ผนังยิปซั่ม${ins} โครง${spec?.wallframe || "เหล็กชุบซิงค์ (ไร้สนิม)"} พร้อมโครงคร่าวซี-ไลน์เสริมแรง` + szTxt;
     } else if (prod.id === "ceil_gypsum") {
-      // เจ้าของสั่ง 5 ต.ค.69 — ผนังยิปซั่ม: สะท้อนฉนวน(form) · โครงคร่าวซี-ไลน์เสริมแรง
+      // ฝ้ายิปซั่ม: สะท้อนฉนวน(form) · 5 ต.ค.69 เคยให้ขึ้นว่า "ผนังยิปซั่ม" → 17 ธ.ค.69 เจ้าของย้ำ "ผนังยิปซัมนะ ไม่ใช่ฝ้า คนละแบบกัน" จึงแยกเป็นรุ่น wall_gypsum แล้ว
       const ins = form === 'ใส่ฉนวน rockwool 3"' ? "พร้อมฉนวนกันร้อนกันเสียง" : "(ไม่ใส่ฉนวน)";
-      itemName = `ผนังยิปซั่ม${ins} โครงคร่าวซี-ไลน์เสริมแรง` + szTxt;
+      itemName = `ฝ้ายิปซั่ม${ins} โครงคร่าวซี-ไลน์เสริมแรง` + szTxt;
     } else if (prod.id === "ykk" && (material === "Ventilation" || material === "Tostem Airflow")) {
       // เจ้าของสั่ง 5 ต.ค.69 — YKK Ventilation / Tostem Airflow = ประตูระบายอากาศบานเปิด (Exhido คงชื่อเดิม)
       const kind = paneKindOn && paneKind === "window" ? "หน้าต่าง" : "ประตู";

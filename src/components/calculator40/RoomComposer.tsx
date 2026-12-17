@@ -100,6 +100,8 @@ const WALL_TYPES: { key: WallKind; label: string }[] = [
 // ชนิดผนัง → รุ่นที่ใช้คิดราคา (ผนังเบา = เรตเหมา ไม่มีรุ่น) + ชื่อสั้นในสรุป — แหล่งเดียว เพิ่มชนิดใหม่แล้วลืมเติม tsc จะฟ้อง
 const WALL_PROD: Record<Exclude<WallKind, "light">, string> = { smartboard: "wall_smartboard", gypsum: "wall_gypsum", isowall: "wall_isowall", roofsheet: "wall_roofsheet" };
 const WALL_SHORT: Record<WallKind, string> = { light: "เบา", smartboard: "สมาร์ทบอร์ด", gypsum: "ยิปซั่ม", isowall: "ไอโซวอล", roofsheet: "แผ่นหลังคา" };
+// ชื่อผนังที่ขึ้นใบเสนอ — ตัดป้ายหลังบ้าน (R3.9)/(R4.0) ออก ลูกค้าไม่ต้องเห็น
+const wallQuoteName = (k: WallKind): string => k === "gypsum" ? "ผนังยิปซั่ม" : (WALL_TYPES.find((w) => w.key === k)?.label || "ผนัง").replace(/\s*\(R\d\.\d\)/, "");
 // วัสดุแผ่นหลังคาที่ใช้เป็นผนัง (จากรุ่น wall_roofsheet) — label dropdown
 const ROOFSHEET_MATS: string[] = ((PRODUCTS as any).wall_roofsheet?.materials ?? []) as string[];
 const DEF_ROOFSHEET_MAT: string = ((PRODUCTS as any).wall_roofsheet?.defMaterial ?? ROOFSHEET_MATS[0] ?? "") as string;
@@ -859,7 +861,7 @@ export default function RoomComposer({
   const sideDescs = useMemo(() => sides.map((s) => {
     // ผนัง: บอกชนิดผนัง + ของเสริมผนัง ไว้หน้าสุด (ขนาดไปรวมท้ายบรรทัดแล้ว ไม่ซ้ำตรงนี้)
     const wallLabel = s.kind === "wall"
-      ? `${WALL_TYPES.find((w) => w.key === s.wallType)?.label || "ผนัง"}${s.wallType === "roofsheet" ? " " + (s.wmat || DEF_ROOFSHEET_MAT) : ""}${addonSummary(s.addons).replace(/^ \+ /, " ")}`
+      ? `${wallQuoteName(s.wallType)}${s.wallType === "roofsheet" ? " " + (s.wmat || DEF_ROOFSHEET_MAT) : ""}${addonSummary(s.addons).replace(/^ \+ /, " ")}`
       : "";
     return sideDescQuote(s, wallLabel);
     // eslint-disable-next-line react-hooks/exhaustive-deps
