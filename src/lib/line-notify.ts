@@ -10,6 +10,7 @@
  *   ⚠ แก้ไฟล์นี้ต้องรัน node scripts/verify-line-notify.mjs
  */
 import { primaryPhoneDigits, parsePhones } from "./phone";
+import { assessConfirmText } from "./queue-confirm";
 
 export type NotifyKind = "ASSESS" | "MEASURE" | "INSTALL";
 export const NOTIFY_KINDS: NotifyKind[] = ["ASSESS", "MEASURE", "INSTALL"];
@@ -32,10 +33,8 @@ export type NotifyConfig = {
 
 export const TEMPLATE_MAX = 1000;
 export const DEFAULT_TEMPLATES: Record<NotifyKind, string> = {
-  ASSESS:
-    "สวัสดีครับ JR Aluminium ขอแจ้งเตือนนัดประเมินหน้างานครับ 😊\n" +
-    "📅 พรุ่งนี้ {วัน} {เวลา}\n" +
-    "หากไม่สะดวกหรือต้องการเลื่อนนัด แจ้งในแชทนี้ได้เลยครับ 🙏",
+  // เหมือนปุ่ม "คอนเฟิร์ม" ในหน้าคิวงานทุกตัวอักษร (เจ้าของสั่ง 17 ธ.ค.69) · ระบบส่งก่อนนัด 1 วันเสมอ จึงเป็น "วันพรุ่งนี้"
+  ASSESS: assessConfirmText("วันพรุ่งนี้", "{เวลาประมาณ}"),
   MEASURE:
     "สวัสดีครับ JR Aluminium ขอแจ้งเตือนนัดวัดขนาดหน้างานจริงครับ 📏\n" +
     "📅 พรุ่งนี้ {วัน} {เวลา}\n" +
@@ -44,6 +43,15 @@ export const DEFAULT_TEMPLATES: Record<NotifyKind, string> = {
     "สวัสดีครับ JR Aluminium ขอแจ้งเตือนนัดเข้าติดตั้งครับ 🔧\n" +
     "📅 พรุ่งนี้ {วัน} {เวลา}\n" +
     "หากไม่สะดวกหรือต้องการเลื่อนนัด แจ้งในแชทนี้ได้เลยครับ 🙏",
+};
+
+/** ข้อความตั้งต้นรุ่นเก่าที่ถูกบันทึกติดไปกับค่าตั้ง (กดเปิดโหมดทดสอบก็บันทึกทั้งชุด) — ไม่มีใครแก้ = เลื่อนมาใช้ตั้งต้นรุ่นใหม่ให้ */
+const RETIRED_DEFAULTS: Partial<Record<NotifyKind, string[]>> = {
+  ASSESS: [
+    "สวัสดีครับ JR Aluminium ขอแจ้งเตือนนัดประเมินหน้างานครับ 😊\n" +
+    "📅 พรุ่งนี้ {วัน} {เวลา}\n" +
+    "หากไม่สะดวกหรือต้องการเลื่อนนัด แจ้งในแชทนี้ได้เลยครับ 🙏",
+  ],
 };
 
 export function defaultConfig(): NotifyConfig {
@@ -75,7 +83,7 @@ export function normConfig(raw: unknown): NotifyConfig {
   for (const k of NOTIFY_KINDS) {
     if (typeof kindsIn[k] === "boolean") kinds[k] = kindsIn[k] as boolean;
     const t = typeof tplIn[k] === "string" ? (tplIn[k] as string).trim() : "";
-    if (t) templates[k] = t.slice(0, TEMPLATE_MAX);
+    if (t && !RETIRED_DEFAULTS[k]?.includes(t)) templates[k] = t.slice(0, TEMPLATE_MAX);
   }
   return {
     mode,
@@ -477,17 +485,18 @@ export function renderMessage(tpl: string, a: Pick<Appt, "date" | "time" | "cust
   const vars: Record<string, string> = {
     "วัน": thaiDateLong(a.date),
     "เวลา": a.time ? `เวลา ${a.time} น.` : "",
+    "เวลาประมาณ": a.time ? `เวลาประมาณ ${a.time.replace(":", ".")} น.` : "",
     "ชื่อ": a.customer_name,
   };
   return String(tpl ?? "")
-    .replace(/\{(วัน|เวลา|ชื่อ)\}/g, (_m, k: string) => vars[k] ?? "")
+    .replace(/\{(วัน|เวลาประมาณ|เวลา|ชื่อ)\}/g, (_m, k: string) => vars[k] ?? "")
     .split("\n").map((l) => l.replace(/[ \t]{2,}/g, " ").trimEnd()).join("\n")
     .trim();
 }
 
 /** ข้อความโหมดทดสอบ: ขึ้นหัวบอกว่าของจริงจะถึงใคร */
 export function testWrap(text: string, a: Pick<Appt, "customer_name" | "kind">, toName: string): string {
-  return `[ทดสอบ] นัด${KIND_LABEL[a.kind]} · ${a.customer_name || "ไม่มีชื่อ"}\nของจริงจะส่งถึงไลน์: ${toName || "—"}\n──────────\n${text}`;
+  return `[ทดสอบ] นัด${KIND_LABEL[a.kind]} · ${a.customer_name || "ไม่มีชื่อ"}\n${toName ? `ของจริงจะส่งถึงไลน์: ${toName}` : "ยังไม่ได้ผูกไลน์ลูกค้า — ถ้าเปิดใช้จริง ลูกค้าคนนี้จะยังไม่ได้รับ"}\n──────────\n${text}`;
 }
 
 // ── ตัดสินใจส่ง ────────────────────────────────────────────────

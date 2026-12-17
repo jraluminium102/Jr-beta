@@ -12,6 +12,7 @@ import { FeeCheckButton } from "@/components/queue/FeeCheck";
 import QueueHistoryModal from "@/components/queue/QueueHistoryModal";
 import PhotoQueueModal from "@/components/queue/PhotoQueueModal";
 import { phoneLines } from "@/lib/phone";
+import { assessConfirmText } from "@/lib/queue-confirm";
 import { isPhotoQueue, photoCrew, buildPhotoCopy, photoConfirmOf, PHOTO_CONFIRMS, PHOTO_CONFIRM_LABEL, PHOTO_CONFIRM_STATUS, type PhotoConfirm, photoSalesOf, photoCopyBlock, queueHalf } from "@/lib/photo-queue";
 import { LeaveSummaryModal } from "@/components/queue/LeaveSummaryModal";
 import {
@@ -1373,13 +1374,7 @@ export function buildConfirmCopy(e: Pick<QueueEntry, "queue_date" | "queue_time"
   const tm = String(e.queue_time ?? "").match(/(\d{1,2})[:.](\d{2})/);
   const time = tm ? `${tm[1].padStart(2, "0")}.${tm[2]}` : "....";
   if (isAssessJobType(e.job_type)) {
-    return [
-      `สวัสดีค่ะ ทางลูกค้ามีนัดประเมินหน้างาน${day} เวลาประมาณ ${time} น. ไม่ทราบว่าทางลูกค้ามีให้เซลล์ดูส่วนไหนเพิ่มเติม หรือ`,
-      "ต้องการดูตัวอย่างวัสดุไหนเป็นพิเศษหรือป่าวคะ😊",
-      "",
-      "** รบกวนคุณลูกค้าอยู่หน้างานเพื่อเจอเซลล์ด้วยนะคะ **",
-      "เพื่อทำการสรุปแบบ ราคา และทราบวันเวลาการเข้าทำงานค่ะ",
-    ].join("\n");
+    return assessConfirmText(day, `เวลาประมาณ ${time} น.`);   // ข้อความเดียวกับแจ้งเตือนไลน์อัตโนมัติ
   }
   // เคลียร์แบบ และอื่น ๆ
   return `สวัสดีค่ะ ทางลูกค้ามีนัด${day} เวลาประมาณ ${time} น. นะคะ`;

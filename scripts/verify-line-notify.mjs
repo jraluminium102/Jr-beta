@@ -18,6 +18,7 @@ const transpile = (src) =>
 const emit = (name, rel) =>
   fs.writeFileSync(path.join(tmp, name + ".mjs"), transpile(read(rel)).replace(/from "\.\/([\w-]+)"/g, 'from "./$1.mjs"'));
 emit("phone", "src/lib/phone.ts");
+emit("queue-confirm", "src/lib/queue-confirm.ts");
 emit("line-notify", "src/lib/line-notify.ts");
 const L = await import(pathToFileURL(path.join(tmp, "line-notify.mjs")).href);
 
@@ -231,8 +232,19 @@ eq("ไม่ตรงเลย", L.suggestContacts("คุณหญิง", cs)
 
 // ── ข้อความ ──
 const msg = L.renderMessage(L.DEFAULT_TEMPLATES.ASSESS, { date: "2026-12-16", time: "10:00", customer_name: "คุณเอ" });
-ok("ข้อความมีวัน", msg.includes("วันพุธที่ 16 ธ.ค."));
-ok("ข้อความมีเวลา", msg.includes("เวลา 10:00 น."));
+// ประเมิน = ข้อความเดียวกับปุ่ม "คอนเฟิร์ม" หน้าคิวงาน ทุกตัวอักษร (เจ้าของ 17 ธ.ค.69)
+const COPY = "สวัสดีค่ะ ทางลูกค้ามีนัดประเมินหน้างานวันพรุ่งนี้ เวลาประมาณ 10.00 น. ไม่ทราบว่าทางลูกค้ามีให้เซลล์ดูส่วนไหนเพิ่มเติม หรือ\nต้องการดูตัวอย่างวัสดุไหนเป็นพิเศษหรือป่าวคะ😊\n\n** รบกวนคุณลูกค้าอยู่หน้างานเพื่อเจอเซลล์ด้วยนะคะ **\nเพื่อทำการสรุปแบบ ราคา และทราบวันเวลาการเข้าทำงานค่ะ";
+eq("ข้อความประเมิน = ปุ่มคอนเฟิร์มหน้าคิวงาน", msg, COPY);
+ok("หน้าคิวงานใช้ข้อความจากแหล่งเดียวกัน", read("src/app/(app)/queue/page.tsx").includes("return assessConfirmText(day, `เวลาประมาณ ${time} น.`)"));
+const noT = L.renderMessage(L.DEFAULT_TEMPLATES.ASSESS, { date: "2026-12-16", time: "", customer_name: "" });
+ok("ประเมินไม่มีเวลา = ไม่เหลือคำว่าเวลาประมาณ/ช่องว่างซ้อน", !noT.includes("เวลาประมาณ") && !/ {2}/.test(noT) && noT.includes("วันพรุ่งนี้ ไม่ทราบ"));
+const msgM = L.renderMessage(L.DEFAULT_TEMPLATES.MEASURE, { date: "2026-12-16", time: "10:00", customer_name: "คุณเอ" });
+ok("วัดจริงมีวัน + เวลา", msgM.includes("วันพุธที่ 16 ธ.ค.") && msgM.includes("เวลา 10:00 น."));
+const OLD_A = "สวัสดีครับ JR Aluminium ขอแจ้งเตือนนัดประเมินหน้างานครับ 😊\n📅 พรุ่งนี้ {วัน} {เวลา}\nหากไม่สะดวกหรือต้องการเลื่อนนัด แจ้งในแชทนี้ได้เลยครับ 🙏";
+eq("ตั้งต้นรุ่นเก่าที่บันทึกค้าง → เลื่อนเป็นรุ่นใหม่", L.normConfig({ templates: { ASSESS: OLD_A } }).templates.ASSESS, L.DEFAULT_TEMPLATES.ASSESS);
+eq("ข้อความที่คนแก้เอง ไม่ถูกทับ", L.normConfig({ templates: { ASSESS: OLD_A + " x" } }).templates.ASSESS, OLD_A + " x");
+ok("ทดสอบนัดที่ยังไม่ผูก บอกชัดว่ายังไม่ผูก", L.testWrap("x", { customer_name: "คุณเอ", kind: "ASSESS" }, "").includes("ยังไม่ได้ผูกไลน์"));
+ok("ใช้จริง: นัดไม่มีไลน์ผูก ต้องข้าม", read("src/lib/line-server.ts").includes("if (!real.length && !isTest) continue;"));
 ok("ข้อความตั้งต้นไม่ใส่ชื่อลูกค้า (กันชื่อเล่นภายในหลุด)", !msg.includes("คุณเอ"));
 ok("ไม่เหลือ { }", !/[{}]/.test(msg));
 const noTime = L.renderMessage(L.DEFAULT_TEMPLATES.INSTALL, { date: "2026-12-16", time: "", customer_name: "" });

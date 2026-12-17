@@ -467,8 +467,8 @@ export async function autoLinkByPhone(sb: Sb, appts: Appt[], links: LineLink[], 
   }
 }
 
-type FullLog = LogRow & { error?: string | null; to_name?: string | null; sent_at?: string | null; test_mode?: boolean | null; customer_name?: string | null; message?: string | null };
-const LOG_COLS = "id, kind, ref_id, appt_date, line_user_id, status, http_status, retry_key, error, to_name, customer_name, message, test_mode, created_at, sent_at";
+type FullLog = LogRow & { error?: string | null; to_name?: string | null; sent_at?: string | null; test_mode?: boolean | null; customer_name?: string | null; message?: string | null; created_by_name?: string | null };
+const LOG_COLS = "id, kind, ref_id, appt_date, line_user_id, status, http_status, retry_key, error, to_name, customer_name, message, test_mode, created_at, sent_at, created_by_name";
 
 // ── ภาพรวมสำหรับหน้าเว็บ ───────────────────────────────────────
 export type Overview = {
@@ -482,7 +482,7 @@ export type Overview = {
   tester: { line_user_id: string; display_name: string; following: boolean } | null;
   appts: ApptView[];
   warnings: string[];
-  recent: { id: string; kind: string; appt_date: string; customer_name: string; to_name: string; status: string; error: string | null; at: string | null; test_mode: boolean }[];
+  recent: { id: string; kind: string; appt_date: string; customer_name: string; to_name: string; status: string; error: string | null; at: string | null; test_mode: boolean; by: string }[];
 };
 
 // ชื่อบัญชีไลน์ร้านไม่ค่อยเปลี่ยน — จำไว้ 10 นาที (ลดการเรียกไลน์ทุกครั้งที่โหลดหน้า)
@@ -568,7 +568,7 @@ export async function buildOverview(days = 7): Promise<Overview> {
 
   base.recent = ((recentR.data ?? []) as FullLog[]).map((l) => ({
     id: l.id, kind: l.kind, appt_date: l.appt_date, customer_name: l.customer_name ?? "", to_name: l.to_name ?? "",
-    status: l.status, error: l.error ?? null, at: l.sent_at ?? l.created_at ?? null, test_mode: !!l.test_mode,
+    status: l.status, error: l.error ?? null, at: l.sent_at ?? l.created_at ?? null, test_mode: !!l.test_mode, by: l.created_by_name ?? "",
   }));
   return base;
 }
@@ -627,7 +627,10 @@ export async function runReminders(opts: { date: string; by: string }): Promise<
     if (isSkipped(a, logs)) { res.skipped++; continue; }
     const real = [...new Set(linksFor(a, links).map((l) => l.line_user_id))]
       .map((id) => contacts.get(id)).filter((c): c is LineContact => !!c && c.following);
-    if (!real.length) { res.noLink++; continue; }
+    if (!real.length) res.noLink++;
+    // ยังไม่ผูกไลน์: ใช้จริง = ไม่มีที่ส่ง ข้าม · ทดสอบ = ส่งเข้าผู้ทดสอบอยู่ดี พร้อมบอกว่ายังไม่ผูก
+    //   (เจ้าของ 17 ธ.ค.69: "ไหนบอกจะทดสอบเข้า nowl ไม่มีมาสักข้อความ" — เดิมข้ามเงียบ นัดส่วนใหญ่ยังไม่ผูก จึงแทบไม่มีอะไรมา)
+    if (!real.length && !isTest) continue;
 
     // เช็คสด ๆ ก่อนส่งนัดนี้: โหมดยังเหมือนเดิม + ยังไม่ถูกตั้งไม่ต้องส่ง
     const [nowCfg, skipR] = await Promise.all([

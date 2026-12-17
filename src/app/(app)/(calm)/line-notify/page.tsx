@@ -36,7 +36,7 @@ type Data = {
   contactsCount: number;
   tester: { line_user_id: string; display_name: string; following: boolean } | null;
   appts: ApptView[]; warnings: string[];
-  recent: { id: string; kind: string; appt_date: string; customer_name: string; to_name: string; status: string; error: string | null; at: string | null; test_mode: boolean }[];
+  recent: { id: string; kind: string; appt_date: string; customer_name: string; to_name: string; status: string; error: string | null; at: string | null; test_mode: boolean; by?: string }[];
   webhookUrl: string; canAdmin: boolean; canLink: boolean;
 };
 type PickTarget = { mode: "link"; appt: ApptView } | { mode: "tester" };
@@ -115,7 +115,10 @@ export default function LineNotifyPage() {
   const { config: cfg, conn } = data;
   const connected = conn.hasSecret && conn.hasToken && !!conn.bot;
   const tomorrowAppts = data.appts.filter((a) => a.date === data.tomorrow && cfg.kinds[a.kind]);
-  const willSend = tomorrowAppts.filter((a) => !a.blocked && !a.skipped && a.recipients.some((r) => r.following));
+  const eligible = tomorrowAppts.filter((a) => !a.blocked && !a.skipped);
+  const willSend = eligible.filter((a) => a.recipients.some((r) => r.following));
+  // โหมดทดสอบส่งเข้าผู้ทดสอบทุกนัด แม้ยังไม่ผูกไลน์ · ใช้จริงส่งเฉพาะที่ผูกแล้ว
+  const runCount = cfg.mode === "TEST" ? eligible.length : willSend.length;
 
   const setMode = (mode: NotifyMode) => {
     if (mode === cfg.mode) return;
@@ -125,10 +128,10 @@ export default function LineNotifyPage() {
   };
   const runNow = () => {
     const who = cfg.mode === "TEST" ? "เข้าไลน์ผู้ทดสอบ (ยังไม่ถึงลูกค้า)" : "ถึงลูกค้าจริง";
-    if (!window.confirm(`ส่งแจ้งเตือนนัดของพรุ่งนี้ (${thaiDateShort(data.tomorrow)}) ตอนนี้เลย ${willSend.length} ราย — ${who}\n\nรายที่ส่งไปแล้วจะไม่ถูกส่งซ้ำ ยืนยัน?`)) return;
+    if (!window.confirm(`ส่งแจ้งเตือนนัดของพรุ่งนี้ (${thaiDateShort(data.tomorrow)}) ตอนนี้เลย ${runCount} ราย — ${who}\n\nรายที่ส่งไปแล้วจะไม่ถูกส่งซ้ำ ยืนยัน?`)) return;
     void act("run", async () => {
       const r = (await api.post<{ sent: number; failed: number; already: number; noLink: number; partial: boolean; warnings: string[] }>("/line/send", { action: "run" })).data;
-      return `ส่งแล้ว ${r.sent} ราย${r.failed ? ` · ไม่สำเร็จ ${r.failed}` : ""}${r.already ? ` · ส่งไปก่อนแล้ว ${r.already}` : ""}${r.noLink ? ` · ยังไม่ผูกไลน์ ${r.noLink}` : ""}${r.partial ? " · ยังส่งไม่ครบ กดส่งอีกครั้งเพื่อส่งรายที่เหลือ" : ""}${r.warnings?.length ? ` · ${r.warnings.join(" · ")}` : ""}`;
+      return `ส่งแล้ว ${r.sent} ราย${r.failed ? ` · ไม่สำเร็จ ${r.failed}` : ""}${r.already ? ` · ส่งไปก่อนแล้ว ${r.already}` : ""}${r.noLink ? ` · ${cfg.mode === "TEST" ? "ในนี้" : ""}ยังไม่ผูกไลน์ ${r.noLink}` : ""}${r.partial ? " · ยังส่งไม่ครบ กดส่งอีกครั้งเพื่อส่งรายที่เหลือ" : ""}${r.warnings?.length ? ` · ${r.warnings.join(" · ")}` : ""}`;
     });
   };
 
@@ -180,15 +183,15 @@ export default function LineNotifyPage() {
               </button>
             ))}
             {cfg.mode !== "OFF" && (
-              <button className={`${btnBase} ${btnPlain} ml-auto`} disabled={!!busy || !willSend.length} onClick={runNow}>
-                <Send className="w-4 h-4" /> ส่งของพรุ่งนี้ตอนนี้ ({willSend.length})
+              <button className={`${btnBase} ${btnPlain} ml-auto`} disabled={!!busy || !runCount} onClick={runNow}>
+                <Send className="w-4 h-4" /> ส่งของพรุ่งนี้ตอนนี้ ({runCount})
               </button>
             )}
           </div>
         )}
         <div className="text-sm text-slate-600 mt-2">
           {cfg.mode === "OFF" && "ตอนนี้ระบบไม่ส่งอะไรเลย"}
-          {cfg.mode === "TEST" && <>ทุกข้อความไปเข้าไลน์ผู้ทดสอบ{data.tester ? <> (<b>{data.tester.display_name || "ไม่มีชื่อ"}</b>)</> : ""} พร้อมบอกว่าของจริงจะถึงใคร — ลูกค้ายังไม่ได้รับ</>}
+          {cfg.mode === "TEST" && <>ทุกข้อความไปเข้าไลน์ผู้ทดสอบ{data.tester ? <> (<b>{data.tester.display_name || "ไม่มีชื่อ"}</b>)</> : ""} พร้อมบอกว่าของจริงจะถึงใคร (นัดที่ยังไม่ผูกไลน์ก็ส่งให้ดูด้วย) — ลูกค้ายังไม่ได้รับ · เปิดดูในแอปไลน์ของผู้ทดสอบ ห้องแชทของร้าน (ในหน้าแชทของร้านจะไม่เห็นข้อความที่ระบบส่ง)</>}
           {cfg.mode === "LIVE" && "ลูกค้าที่ผูกไลน์ไว้จะได้รับข้อความจริง"}
           {conn.botError && <span className="text-rose-700"> · {conn.botError}</span>}
         </div>
@@ -252,7 +255,7 @@ export default function LineNotifyPage() {
               <tbody>
                 {data.recent.map((r) => (
                   <tr key={r.id} className="border-b border-slate-100 align-top">
-                    <td className="py-1.5 pr-3 tabular-nums whitespace-nowrap">{clock(r.at)}</td>
+                    <td className="py-1.5 pr-3 tabular-nums whitespace-nowrap">{clock(r.at)}{r.by && <span className="block text-xs text-slate-600">{r.by}</span>}</td>
                     <td className="py-1.5 pr-3 whitespace-nowrap">{r.kind === "TEST" ? "ตัวอย่าง" : `${KIND_LABEL[r.kind as NotifyKind] ?? r.kind} ${thaiDateShort(r.appt_date)}`}</td>
                     <td className="py-1.5 pr-3">{r.customer_name || "—"}</td>
                     <td className="py-1.5 pr-3">{r.to_name || "—"}{r.test_mode && <span className="text-amber-800"> (ทดสอบ)</span>}</td>
@@ -483,7 +486,7 @@ function TemplateCard({ cfg, tomorrow, busy, act, hasTester }: { cfg: NotifyConf
   return (
     <section className={card}>
       <div className="font-semibold">ข้อความที่ลูกค้าจะได้รับ</div>
-      <div className="text-sm text-slate-600 mt-0.5">ใส่ <code>{"{วัน}"}</code> <code>{"{เวลา}"}</code> <code>{"{ชื่อ}"}</code> ตรงที่อยากให้ระบบเติมให้ · นัดที่ไม่มีเวลา ช่อง {"{เวลา}"} จะว่าง</div>
+      <div className="text-sm text-slate-600 mt-0.5">ใส่ <code>{"{วัน}"}</code> <code>{"{เวลา}"}</code> <code>{"{เวลาประมาณ}"}</code> <code>{"{ชื่อ}"}</code> ตรงที่อยากให้ระบบเติมให้ · นัดที่ไม่มีเวลา ช่อง {"{เวลา}"} จะว่าง</div>
       <div className="grid lg:grid-cols-3 gap-3 mt-3">
         {NOTIFY_KINDS.map((k) => (
           <div key={k} className="min-w-0">
@@ -491,7 +494,7 @@ function TemplateCard({ cfg, tomorrow, busy, act, hasTester }: { cfg: NotifyConf
               <input type="checkbox" className="w-4 h-4" checked={kinds[k]} onChange={(e) => setKinds({ ...kinds, [k]: e.target.checked })} />
               เตือนนัด{KIND_LABEL[k]}
             </label>
-            <textarea className={`${fieldCls} mt-1.5 h-36 leading-snug`} maxLength={TEMPLATE_MAX} value={tpl[k]} onChange={(e) => setTpl({ ...tpl, [k]: e.target.value })} />
+            <textarea className={`${fieldCls} mt-1.5 h-52 leading-snug`} maxLength={TEMPLATE_MAX} value={tpl[k]} onChange={(e) => setTpl({ ...tpl, [k]: e.target.value })} />
             <div className="text-xs text-slate-600 mt-1">ตัวอย่างที่ลูกค้าเห็น:</div>
             <div className="mt-1 text-sm whitespace-pre-wrap bg-[#E7F5E9] border border-emerald-200 rounded-lg px-2.5 py-2 text-slate-900">
               {renderMessage(tpl[k], { date: tomorrow, time: k === "INSTALL" ? "" : "10:00", customer_name: "คุณตัวอย่าง" }) || "—"}
