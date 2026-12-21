@@ -1267,11 +1267,11 @@ export default function QueuePage() {
         <LeaveModal
           salesList={sales}
           onClose={() => setLeaveOpen(false)}
-          onSaved={(savedDate?: string, savedRecord?: AvailRow) => {
+          onSaved={(savedDate?: string, savedRecords?: AvailRow[]) => {
             setLeaveOpen(false);
             // optimistic: เติม record ที่เพิ่งสร้างเข้า state ทันที (กัน race ตอน refetch หลัง POST)
-            if (savedRecord?.id) {
-              setAvail((prev) => (prev.some((a) => a.id === savedRecord.id) ? prev : [...prev, savedRecord]));
+            if (savedRecords?.length) {
+              setAvail((prev) => [...prev, ...savedRecords.filter((r) => r?.id && !prev.some((a) => a.id === r.id))]);
             }
             // ถ้าบันทึกวันลาคนละเดือนกับที่กำลังดูอยู่ → เปลี่ยน filterMonth ให้ตรง
             if (savedDate) {

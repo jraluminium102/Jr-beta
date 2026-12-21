@@ -3,6 +3,8 @@
 /**
  * ช่อง "ผูกไลน์ลูกค้า" ในฟอร์มคิว (เจ้าของ 17 ธ.ค.69: "จัดคิวแล้วต้องไปผูกไลน์ในหน้านั้นอีกรอบ" ยาก → ย้ายมาจบตอนลงคิว)
  *   พิมพ์ชื่อไลน์/เบอร์ → หาคนที่ทักไลน์ร้านให้เอง · มั่นใจคนเดียว = เลือกให้ก่อน (เห็นรูป กดเปลี่ยนได้) · ไม่แน่ใจ = ให้กดเลือก
+ *   ⚠ ช่องนี้ "ไม่แตะชื่อไลน์ที่เมม" (line_contact) เด็ดขาด — เจ้าของ 21 ธ.ค.69: ต้องได้ทั้งชื่อที่ร้านตั้ง (ใช้ในข้อความก๊อปคิว) และการผูกไลน์ แยกกัน
+ *     เดิมต้องพิมพ์ชื่อไลน์จริงทับช่องชื่อเพื่อหาคน ชื่อที่เมมเลยหาย → ช่องค้นของตัวเองอยู่ในกล่องนี้
  *   ตรงนี้ "ยังไม่ผูก" — ส่งแผนให้ฟอร์ม (onPlan) แล้วผูกจริงหลังบันทึกคิวสำเร็จ · ไม่เลือกก็บันทึกคิวได้ปกติ
  */
 
@@ -40,13 +42,11 @@ function Info({ c, tag }: { c: C; tag?: string }) {
 
 const BY_TAG: Record<string, string> = { phone: "เบอร์ตรงกัน", name: "ชื่อคล้ายกัน" };
 
-export default function LineLinkPicker({ hint, tel, customerId, editing, resetKey, onPlan, onPickName }: {
+export default function LineLinkPicker({ hint, tel, customerId, editing, resetKey, onPlan }: {
   hint: string; tel: string; customerId: number | null; editing: boolean;
   /** เปลี่ยน = ฟอร์มนี้กลายเป็นลูกค้าคนละคน (เลือกลูกค้าเดิมคนใหม่ / วางข้อความใหม่) → ล้างที่เลือกไว้ */
   resetKey: string;
   onPlan: (p: LinePlan | null) => void;
-  /** เลือกคนจากรายชื่อตอนช่องชื่อไลน์ยังว่าง → เติมชื่อให้ */
-  onPickName: (name: string) => void;
 }) {
   const key = JSON.stringify([hint.trim(), phoneKeys(tel), customerId]);
   const [res, setRes] = useState<{ key: string; data: LineMatch } | null>(null);
@@ -80,18 +80,18 @@ export default function LineLinkPicker({ hint, tel, customerId, editing, resetKe
   }, [key, retry]);
 
   // ค้นในรายชื่อทั้งหมด
+  const term = q.trim();
   useEffect(() => {
-    if (!open) return;
+    if (!term) return;   // ไม่ได้พิมพ์ค้น = ใช้รายชื่อที่ระบบหาให้
     let off = false;
-    const term = q.trim();
     const t = setTimeout(async () => {
       try {
         const r = await api.get<{ contacts: C[] }>(`/line/contacts${term ? `?q=${encodeURIComponent(term)}` : ""}`);
         if (!off) setFound({ q: term, list: r.data.contacts });
       } catch { if (!off) setFound({ q: term, list: [] }); }
-    }, term ? 350 : 0);
+    }, 350);
     return () => { off = true; clearTimeout(t); };
-  }, [open, q]);
+  }, [term]);
 
   const fresh = res?.key === key ? res.data : null;   // ผลของค่าที่อยู่ในช่องตอนนี้เท่านั้น — ผลเก่าห้ามให้ระบบเลือกเอง
   const view = res?.data ?? null;                     // ระหว่างรอผลใหม่ โชว์ของเดิมจาง ๆ ไว้ก่อน (ช่องไม่เด้งขึ้นลงตอนพิมพ์)
@@ -118,7 +118,6 @@ export default function LineLinkPicker({ hint, tel, customerId, editing, resetKe
   const pick = (c: C) => {
     setManual(c); setOpen(false); setQ("");
     setRemoved((r) => r.filter((id) => !linked.some((l) => l.link_id === id && l.line_user_id === c.line_user_id)));
-    if (!hint.trim() && c.display_name) onPickName(c.display_name);
   };
   const unpick = () => { if (picked) setDismissed((d) => [...d, picked.line_user_id]); setManual(null); };
 
@@ -129,8 +128,13 @@ export default function LineLinkPicker({ hint, tel, customerId, editing, resetKe
   const options = [...sugg, ...(view?.recent ?? []).filter((c) => !sugg.some((s) => s.line_user_id === c.line_user_id))].slice(0, 6);
   const row = "w-full flex items-center gap-2 px-2 py-1.5 border-b border-slate-100 last:border-0 hover:bg-slate-50 disabled:opacity-50";
 
+  const choosing = open || (!picked && !kept.length);   // ยังไม่มีใคร = โชว์ช่องค้น + รายชื่อเลย
+  const hits = term ? (found?.q === term ? found.list : null) : null;
+  const list = term ? hits ?? [] : options;
+
   return (
-    <div className={`mt-1.5 space-y-1.5 ${view && !fresh && !failed ? "opacity-60" : ""}`}>
+    <div role="group" aria-label="ผูกไลน์ลูกค้า" className={`mt-2 rounded-lg border border-slate-300 bg-white/80 p-2 space-y-1.5 ${view && !fresh && !failed ? "opacity-70" : ""}`}>
+      <div className="text-[12px] font-semibold text-slate-900">ผูกไลน์ลูกค้า <span className="font-normal text-slate-600">— ให้ระบบส่งแจ้งเตือนก่อนวันนัด · ไม่เปลี่ยนชื่อที่เมมด้านบน</span></div>
       {linked.map((l) => {
         const gone = removed.includes(l.link_id ?? "");
         return (
@@ -161,35 +165,21 @@ export default function LineLinkPicker({ hint, tel, customerId, editing, resetKe
         </div>
       )}
 
-      {!picked && !kept.length && view && !open && (
+      {choosing && (view || failed) && (
         <div className="rounded-lg border border-slate-200 bg-white">
-          <p className="px-2 pt-1.5 text-[11px] text-slate-700">
-            {sugg.length ? "ไลน์ของลูกค้าคนไหน กดเลือก" : hint.trim() ? "หาชื่อนี้ไม่เจอในคนที่คุยไม่เกิน 30 วัน — เลือกจากคนที่เพิ่งคุย" : "เลือกไลน์ลูกค้าจากคนที่เพิ่งคุย"} (ข้ามได้)
-          </p>
-          <div className="max-h-72 overflow-y-auto">
-          {options.map((c) => (
-            <button key={c.line_user_id} type="button" disabled={!c.following} onClick={() => pick(c)} className={row}>
-              <Face c={c} /><Info c={c} tag={prev.includes(c) ? "ผูกไว้กับเบอร์เดิมของคิวนี้" : BY_TAG[c.by ?? ""]} />
-            </button>
-          ))}
-          </div>
-          {!options.length && <p className="px-2 py-1.5 text-[11px] text-slate-600">ไม่มีใครคุยกับไลน์ร้านใน 30 วัน</p>}
-        </div>
-      )}
-
-      {open && (
-        <div className="rounded-lg border border-slate-300 bg-white">
-          <input value={q} onChange={(e) => setQ(e.target.value)} autoFocus aria-label="ค้นรายชื่อไลน์"
-            onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } }}
-            placeholder="ค้นชื่อไลน์ / เบอร์ / คำที่ลูกค้าพิมพ์มา" className="w-full px-2.5 py-2 text-[13px] text-slate-900 placeholder-slate-500 outline-none border-b border-slate-200 rounded-t-lg bg-white" />
-          <div className="max-h-56 overflow-y-auto">
-            {!found && <p className="px-2 py-2 text-[12px] text-slate-600">กำลังโหลด…</p>}
-            {found?.list.map((c) => (
+          <input value={q} onChange={(e) => setQ(e.target.value)} aria-label="ค้นรายชื่อไลน์"
+            onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); if (e.key === "Escape" && (q || open)) { e.stopPropagation(); setQ(""); setOpen(false); } }}
+            placeholder="ค้นจากชื่อไลน์จริงของลูกค้า / เบอร์ / คำที่ลูกค้าพิมพ์มา" className="w-full px-2.5 py-2 text-[13px] text-slate-900 placeholder-slate-500 outline-none border-b border-slate-200 rounded-t-lg bg-white" />
+          {!term && <p className="px-2 pt-1.5 text-[11px] text-slate-700">{sugg.length ? "น่าจะเป็นคนนี้ กดเลือก" : "คนที่เพิ่งคุยกับไลน์ร้าน กดเลือก"} (ข้ามได้)</p>}
+          <div className="max-h-64 overflow-y-auto">
+            {term && !hits && <p className="px-2 py-2 text-[12px] text-slate-600">กำลังค้น…</p>}
+            {list.map((c) => (
               <button key={c.line_user_id} type="button" disabled={!c.following || kept.some((l) => l.line_user_id === c.line_user_id)} onClick={() => pick(c)} className={row}>
-                <Face c={c} /><Info c={c} tag={!c.following ? "บล็อกไลน์ร้าน" : undefined} />
+                <Face c={c} /><Info c={c} tag={!c.following ? "บล็อกไลน์ร้าน" : prev.includes(c) ? "ผูกไว้กับเบอร์เดิมของคิวนี้" : BY_TAG[c.by ?? ""]} />
               </button>
             ))}
-            {found && !found.list.length && <p className="px-2 py-2 text-[12px] text-slate-600">ไม่เจอ — เป็นชื่อที่ลูกค้าตั้งเอง ไม่ใช่ชื่อที่ร้านตั้งให้ และลูกค้าต้องทักมาหลัง 14 ธ.ค.69</p>}
+            {term && hits && !hits.length && <p className="px-2 py-2 text-[12px] text-slate-600">ไม่เจอ — ค้นได้เฉพาะชื่อที่ลูกค้าตั้งเอง (ชื่อที่ร้านตั้งให้ ไลน์ไม่ส่งมาให้ระบบ) ลองค้นด้วยเบอร์ หรือคำที่ลูกค้าเพิ่งพิมพ์มา</p>}
+            {!term && !list.length && <p className="px-2 py-1.5 text-[11px] text-slate-600">ไม่มีใครคุยกับไลน์ร้านใน 30 วัน</p>}
           </div>
         </div>
       )}
@@ -197,7 +187,7 @@ export default function LineLinkPicker({ hint, tel, customerId, editing, resetKe
       <div className="flex flex-wrap items-center gap-x-3 text-[11px]">
         {!fresh && !failed && <span className="text-slate-600">กำลังหาไลน์ลูกค้า…</span>}
         {failed && <button type="button" onClick={() => { setFailed(false); setRetry((n) => n + 1); }} className="press text-rose-700 hover:underline">หาไลน์ไม่ได้ชั่วคราว (คิวบันทึกได้ปกติ) — ลองใหม่</button>}
-        {res && <button type="button" onClick={() => { setOpen((o) => !o); setQ(""); }} className="press text-brand hover:underline py-0.5">{open ? "ปิดรายชื่อ" : kept.length ? "ผูกไลน์เพิ่มอีกคน" : "ค้นหาไลน์คนอื่น"}</button>}
+        {res && (picked || kept.length > 0) && <button type="button" onClick={() => { setOpen((o) => !o); setQ(""); }} className="press text-brand hover:underline py-0.5">{open ? "ปิดรายชื่อ" : kept.length ? "ผูกไลน์เพิ่มอีกคน" : "เลือกคนอื่น"}</button>}
       </div>
     </div>
   );

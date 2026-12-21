@@ -2240,8 +2240,9 @@ export function QueueModal({
                 <option value="FB">FB</option>
               </select>
               <input value={f.line_contact} onChange={(e) => set("line_contact", e.target.value)}
-                placeholder={f.contact_channel === "FB" ? "ชื่อ/ลิงก์ FB" : "ชื่อไลน์เดิม (คุณ…)"} className={`${inp} flex-1 min-w-0`} />
+                placeholder={f.contact_channel === "FB" ? "ชื่อ/ลิงก์ FB" : "ชื่อไลน์ที่ร้านตั้ง (เมม)"} className={`${inp} flex-1 min-w-0`} />
             </div>
+            {f.contact_channel !== "FB" && <p className="mt-1 text-[11px] text-ink-3">พิมพ์ชื่อที่ร้านตั้งให้ลูกค้าในไลน์ — ชื่อนี้ขึ้นในข้อความก๊อปคิว</p>}
             {!readOnly && jobCat === "ประเมินหน้างาน" && f.contact_channel === "FB" && (
               <p className="mt-1 text-[11px] text-amber-800">ลูกค้า FB: ระบบไม่ผูกไลน์และไม่ส่งแจ้งเตือนให้ — ก่อนวันนัดกดปุ่ม "คอนเฟิร์ม" ที่คิวนี้ แล้วก๊อปไปส่งใน FB เอง</p>
             )}
@@ -2252,7 +2253,6 @@ export function QueueModal({
                 customerId={f.target_customer_id ?? (f.custMode === "old" ? selectedCust?.id ?? null : null)}
                 resetKey={`${f.custMode}|${f.target_customer_id ?? (f.custMode === "old" ? selectedCust?.id ?? "" : "")}|${pasteN}`}
                 onPlan={(p) => { linePlanRef.current = p; }}
-                onPickName={(name) => setF((s) => (s.line_contact.trim() ? s : { ...s, line_contact: name }))}
               />
             )}
           </Field>

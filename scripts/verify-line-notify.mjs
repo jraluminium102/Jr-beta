@@ -272,6 +272,7 @@ eq("ไม่ตรงเลย", L.suggestContacts("คุณหญิง", cs)
   ok("ใช้ไลน์ที่เลือกตอนกดบันทึก (จับก่อนส่งคิว)", qm.indexOf("const linePlan = linePlanRef.current;") > 0 && qm.indexOf("const linePlan = linePlanRef.current;") < qm.indexOf('api.post<{ id: string }>("/queue", payload)'));
   ok("คิวเดิม: ชื่อตรงอย่างเดียวไม่เลือกให้เอง", read("src/components/queue/LineLinkPicker.tsx").includes('(!editing || pre.by === "phone")'));
   ok("ผูกไลน์หลังบันทึกคิวสำเร็จเท่านั้น", qm.indexOf("await commitLine(linePlan,") > qm.indexOf('api.post<{ id: string }>("/queue", payload)'));
+  ok("เลือกไลน์แล้วไม่แตะชื่อไลน์ที่เมม (ก๊อปคิวใช้ชื่อที่เมม)", !/onPickName|line_contact/.test(read("src/components/queue/LineLinkPicker.tsx").replace(/\/\*[\s\S]*?\*\//, "")) && !qm.includes("onPickName") && read("src/app/(app)/queue/page.tsx").includes('${e.line_contact?.trim() || "-"} )'));
   const mt = read("src/app/api/line/match/route.ts");
   ok("หาไลน์ในฟอร์มคิว: ต้องมีสิทธิ์เขียนคิว + ไม่เขียนอะไร", mt.includes('requirePermission("queue", "write")') && !/insert|update|delete/.test(mt));
 }
