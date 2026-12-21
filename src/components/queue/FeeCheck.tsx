@@ -6,7 +6,7 @@ import Icon from "@/components/Icon";
 import { api } from "@/lib/api";
 import { dayLabel, thaiDate, type QueueEntry } from "@/lib/queue";
 import {
-  FEE_BUCKET_TH, FEE_CHECK_FROM, FEE_HIDDEN, FEE_VOID, FEE_WAITING, feeAddDays, feeAskGroups, feeBucket, feeDayNote, feeIsDue, feeIsOpen, feeSum, sortUnpaid, type FeeBucket,
+  FEE_BUCKET_TH, FEE_CHECK_FROM, FEE_HIDDEN, FEE_VOID, FEE_WAITING, feeAskGroups, feeBucket, feeDayNote, feeIsDue, feeIsOpen, feeSum, sortUnpaid, type FeeBucket,
 } from "@/lib/fee-check";
 
 /**
@@ -116,12 +116,11 @@ function FeeCheckModal({ rows, setRows, canWrite, today, err, loaded, refreshing
   const [copied, setCopied] = useState(false);
   // ถามเซลล์ทางไลน์ (เจ้าของ 24 พ.ย.69) — คิวตั้งแต่เมื่อวานเป็นต้นไป ที่ยังไม่ได้ติ๊ก/เลือกอะไรในช่องชำระ
   const [ask, setAsk] = useState(false);
-  //   เลือกได้: เฉพาะวันนี้ / ตั้งแต่เมื่อวาน / ย้อนเองถึงวันไหน · ไม่รวมคิวล่วงหน้าเสมอ (เอาไว้ทวง)
-  const yesterday = feeAddDays(today, -1);
-  const [askMode, setAskMode] = useState<"TODAY" | "YESTERDAY" | "CUSTOM">("YESTERDAY");
-  const [askFrom, setAskFrom] = useState(yesterday);
+  //   ค่าตั้งต้น = ทุกคิวที่เข้าประเมินไปแล้ว (ถึงวันนี้) — เจ้าของ 21 ธ.ค.69: "ต้องก๊อปถามลูกค้าที่เข้าประเมินไปแล้ว"
+  //     (เดิมตั้งต้นแค่ เมื่อวาน–วันนี้ → คิวที่เข้าไป 4 วันก่อนไม่ขึ้นสักคน ทั้งที่ยังค้างถาม) · ไม่รวมคิวล่วงหน้าเสมอ
+  const [askMode, setAskMode] = useState<"ALL" | "TODAY">("ALL");
   const [askCopied, setAskCopied] = useState<string | null>(null);   // key ของก้อนที่เพิ่งก๊อป · "*" = ทั้งหมด
-  const askStart = askMode === "TODAY" ? today : askMode === "YESTERDAY" ? yesterday : (askFrom || yesterday);
+  const askStart = askMode === "TODAY" ? today : FEE_CHECK_FROM;
   const askGroups = useMemo(() => feeAskGroups(rows, askStart, today), [rows, askStart, today]);
   const askTotal = askGroups.reduce((s, g) => s + g.rows.length, 0);
   function copyAsk(key: string, text: string) {
@@ -292,20 +291,11 @@ function FeeCheckModal({ rows, setRows, canWrite, today, err, loaded, refreshing
             <div className="flex items-end justify-between gap-3 flex-wrap mb-3">
               <div>
                 <h3 className="text-sm font-bold text-ink">ข้อความถามเซลล์: ลูกค้าจ่ายค่าประเมินยัง</h3>
-                <p className="text-xs text-ink-3 mt-0.5">คิวที่มีค่าประเมิน แต่ยังไม่ได้ติ๊กชำระ และยังไม่ได้เลือกอะไรในช่องชำระเลย · ไม่รวมคิวล่วงหน้า</p>
+                <p className="text-xs text-ink-3 mt-0.5">ลูกค้าที่เข้าประเมินไปแล้ว แต่ยังไม่ได้ติ๊กชำระ และยังไม่ได้เลือกอะไรในช่องชำระเลย · ไม่รวมคิวล่วงหน้า</p>
                 <div className="mt-2 flex items-center gap-1.5 flex-wrap text-xs text-ink-2 font-semibold">
                   <span>เอาคิว</span>
-                  <button onClick={() => setAskMode("TODAY")} aria-pressed={askMode === "TODAY"} className={chip(askMode === "TODAY")}>เฉพาะวันนี้</button>
-                  <button onClick={() => setAskMode("YESTERDAY")} aria-pressed={askMode === "YESTERDAY"} className={chip(askMode === "YESTERDAY")}>ตั้งแต่เมื่อวาน ถึงวันนี้</button>
-                  <button onClick={() => setAskMode("CUSTOM")} aria-pressed={askMode === "CUSTOM"} className={chip(askMode === "CUSTOM")}>ย้อนไปไกลกว่านั้น</button>
-                  {askMode === "CUSTOM" && (
-                    <label className="flex items-center gap-1.5">
-                      ตั้งแต่วันที่
-                      <input type="date" value={askFrom} max={today} onChange={(ev) => setAskFrom(ev.target.value)}
-                        className="rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-xs text-ink font-normal" />
-                      ถึงวันนี้
-                    </label>
-                  )}
+                  <button onClick={() => setAskMode("ALL")} aria-pressed={askMode === "ALL"} className={chip(askMode === "ALL")}>ทุกคิวที่เข้าประเมินไปแล้ว</button>
+                  <button onClick={() => setAskMode("TODAY")} aria-pressed={askMode === "TODAY"} className={chip(askMode === "TODAY")}>เฉพาะคิววันนี้</button>
                 </div>
               </div>
               <button onClick={() => copyAsk("*", askGroups.map((g) => g.text).join("\n\n\n"))} disabled={askTotal === 0}
@@ -315,7 +305,7 @@ function FeeCheckModal({ rows, setRows, canWrite, today, err, loaded, refreshing
             </div>
             {!loaded && <p className="text-center text-ink-3 py-10 text-sm">กำลังโหลด…</p>}
             {loaded && err && <p className="text-center text-red-700 py-10 text-sm">โหลดรายการไม่สำเร็จ: {err}</p>}
-            {loaded && !err && askTotal === 0 && <p className="text-center text-ink-3 py-10 text-sm">ไม่มีคิวที่ต้องถาม — ทุกคิวในช่วงวันที่เลือก ติ๊กหรือเลือกช่องชำระแล้ว</p>}
+            {loaded && !err && askTotal === 0 && <p className="text-center text-ink-3 py-10 text-sm">ไม่มีคิวที่ต้องถาม — ลูกค้าที่เข้าประเมินไปแล้ว ติ๊กหรือเลือกช่องชำระครบทุกคน</p>}
             {loaded && !err && askGroups.map((g) => (
               <section key={g.key || "-"} className="mb-3 rounded-xl border border-gray-200/80 bg-white">
                 <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-gray-100">
