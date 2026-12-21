@@ -111,6 +111,12 @@ r = C.applyAction(base({ status: "review" }), { action: "approve", by: "เจ�
 eq("ผ่าน", r.patch.status, "approved");
 r = C.applyAction(base({ status: "editing" }), { action: "approve", by: "เจ้าของ" }, NOW, TODAY);
 ok("ยังไม่ส่ง กดผ่านไม่ได้", r.error);
+eq("ติ๊กลงเวลาได้โดยไม่มีวันโพสต์ (จิ้มสถานะตรง)", C.setStatus(base({ status: "approved", post_date: null }), "scheduled", { by: "ก" }, NOW, TODAY).patch?.status, "scheduled");
+eq("ติ๊กลงเวลาได้โดยไม่มีวันโพสต์ (คำสั่ง)", C.applyAction(base({ status: "approved", post_date: null }), { action: "schedule", by: "ก" }, NOW, TODAY).patch?.status, "scheduled");
+{
+  const pg = (await import("node:fs")).readFileSync("src/app/(app)/(calm)/clips/page.tsx", "utf8");
+  ok("หน้าเว็บ: ช่องติ๊กลงเวลาไม่ล็อกเพราะไม่มีวันโพสต์", !/disabled=\{busy \|\| (noDate|!c\.post_date)\}/.test(pg) && !pg.includes("ใส่วันก่อนติ๊ก") && !pg.includes("ใส่วันโพสต์ก่อน"));
+}
 eq("ตั้งเวลา", C.applyAction(base({ status: "approved" }), { action: "schedule", by: "ก" }, NOW, TODAY).patch.status, "scheduled");
 r = C.applyAction(base({ status: "scheduled" }), { action: "post", by: "ก" }, NOW, TODAY);
 eq("โพสต์แล้ว + เวลาโพสต์", [r.patch.status, r.patch.posted_at], ["posted", NOW]);

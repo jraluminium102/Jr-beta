@@ -410,10 +410,10 @@ function ClipCard({ c, today, onOpen, onSet, onRevise }: {
           {PICK_ORDER.map((s) => <option key={s} value={s}>{s === c.status ? `สถานะ: ${CLIP_STATUS_LABEL[s]}` : `→ ${CLIP_STATUS_LABEL[s]}`}</option>)}
         </select>
         {(c.status === "approved" || c.status === "scheduled") && (
-          <label className={`w-full flex items-center gap-2 text-xs font-semibold rounded-lg border px-2 py-1.5 ${c.status === "scheduled" ? "bg-teal-50 border-teal-300 text-teal-800" : "bg-white border-slate-300 text-slate-700"} ${c.post_date ? "cursor-pointer" : "cursor-not-allowed opacity-80"}`}>
-            <input type="checkbox" className="w-4 h-4 accent-teal-700" checked={c.status === "scheduled"} disabled={busy || !c.post_date}
+          <label className={`w-full flex items-center gap-2 text-xs font-semibold rounded-lg border px-2 py-1.5 ${c.status === "scheduled" ? "bg-teal-50 border-teal-300 text-teal-800" : "bg-white border-slate-300 text-slate-700"} cursor-pointer`}>
+            <input type="checkbox" className="w-4 h-4 accent-teal-700" checked={c.status === "scheduled"} disabled={busy}
               onChange={() => pick(c.status === "scheduled" ? "approved" : "scheduled")} />
-            {c.post_date ? `ลงเวลาโพสต์แล้ว (${thaiDay(c.post_date)})` : "ลงเวลาโพสต์ — ใส่วันโพสต์ก่อน"}
+            {c.post_date ? `ลงเวลาโพสต์แล้ว (${thaiDay(c.post_date)})` : "ลงเวลาโพสต์แล้ว"}
           </label>
         )}
         {c.status === "review" && safeHref(c.draft_link) && <a href={safeHref(c.draft_link)} target="_blank" rel="noopener noreferrer" className={`${btnBase} ${btnPlain} !px-2 !py-1 text-xs`}><ExternalLink size={14} />ดูคลิป</a>}
@@ -440,6 +440,7 @@ function Collapsible({ title, count, open, setOpen, children }: { title: string;
 // ── แผนโพสต์ 14 วัน ─────────────────────────────────────────────────────────
 // ── เช็คลิสต์โพสต์ (เจ้าของ 4 ธ.ค.69 "หน้าผ่านแล้ว ออกแบบให้ชั้นเข้าไปเช็คลิสได้ง่ายๆ ว่าลงเวลาโพสหรือยัง แบบติ๊กวันโพส") ──
 //   คลิปที่ผ่านแล้ว เรียงตามวันโพสต์ · ติ๊ก = ลงเวลาโพสต์แล้ว (ผ่าน ↔ ตั้งเวลาแล้ว) · แก้วันโพสต์ในแถวได้เลย
+//   ติ๊กได้เลยไม่ต้องใส่วันโพสต์ (เจ้าของ 21 ธ.ค.69 "ไม่อยากนั่งใส่วันที่ อยากแค่ติ๊ก ๆ ว่าตั้งเวลาลงไปแล้วพอ") — วันโพสต์ = ช่องเสริม ห้ามเอาเงื่อนไข "ใส่วันก่อน" กลับมา
 function PostChecklist({ clips, today, onSet, onSaveDate, onOpen }: {
   clips: Clip[]; today: string;
   onSet: (c: Clip, to: ClipStatus) => Promise<boolean>;
@@ -511,7 +512,7 @@ function PostRow({ c, today, onSet, onSaveDate, onOpen }: {
   const duePost = checked && (tone === "past" || tone === "today");   // ลงเวลาไว้ ถึงวันแล้ว → รอกด "โพสต์แล้ว"
   const rowCls = !checked && (tone === "past" || tone === "today") ? "bg-rose-50/60" : duePost ? "bg-amber-50/70" : "";
   async function tick() {
-    if (busy || noDate) return;
+    if (busy) return;
     setBusy(true);
     await onSet(c, checked ? "approved" : "scheduled");
     setBusy(false);
@@ -533,8 +534,8 @@ function PostRow({ c, today, onSet, onSaveDate, onOpen }: {
   }
   return (
     <li className={`flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 ${rowCls}`}>
-      <label className={`flex items-center gap-2 shrink-0 ${noDate ? "cursor-not-allowed" : "cursor-pointer"}`} title={noDate ? "ใส่วันโพสต์ก่อน" : checked ? "ติ๊กออก = ยังไม่ได้ลงเวลา" : "ติ๊ก = ลงเวลาโพสต์แล้ว"}>
-        <input type="checkbox" checked={checked} disabled={busy || noDate} onChange={tick}
+      <label className="flex items-center gap-2 shrink-0 cursor-pointer" title={checked ? "ติ๊กออก = ยังไม่ได้ลงเวลา" : "ติ๊ก = ลงเวลาโพสต์แล้ว"}>
+        <input type="checkbox" checked={checked} disabled={busy} onChange={tick}
           className="w-6 h-6 accent-teal-700 cursor-pointer disabled:cursor-not-allowed" aria-label={`ลงเวลาโพสต์แล้ว ${clipCode(c.clip_no)}`} />
         <span className={`text-sm font-semibold ${checked ? "text-teal-800" : "text-slate-700"}`}>{checked ? "ลงเวลาแล้ว" : "ยังไม่ลง"}</span>
       </label>
@@ -544,10 +545,10 @@ function PostRow({ c, today, onSet, onSaveDate, onOpen }: {
         {c.editor && <span className="text-xs text-slate-600 ml-2">· {c.editor}</span>}
       </button>
       <div className="flex items-center gap-2">
-        <span className="text-xs text-slate-600 whitespace-nowrap shrink-0">วันโพสต์</span>
-        <DateField value={date} onChange={changeDate} className={`${fieldCls} !w-40 !min-h-[36px] !py-1 ${noDate ? "!border-amber-400" : ""}`} aria-label={`วันโพสต์ ${clipCode(c.clip_no)}`} />
+        <span className="text-xs text-slate-600 whitespace-nowrap shrink-0">วันโพสต์{noDate ? " (ไม่ใส่ก็ได้)" : ""}</span>
+        <DateField value={date} onChange={changeDate} className={`${fieldCls} !w-40 !min-h-[36px] !py-1`} aria-label={`วันโพสต์ ${clipCode(c.clip_no)}`} />
         <span className={`text-xs whitespace-nowrap min-w-[5rem] ${tone === "past" && !checked ? "text-rose-700 font-semibold" : tone === "today" ? "text-orange-700 font-semibold" : "text-slate-600"}`}>
-          {noDate ? "ใส่วันก่อนติ๊ก" : tone === "today" ? "วันนี้" : tone === "past" ? (checked ? thaiDay(c.post_date) : "เลยวันแล้ว") : thaiDay(c.post_date)}
+          {noDate ? "" : tone === "today" ? "วันนี้" : tone === "past" ? (checked ? thaiDay(c.post_date) : "เลยวันแล้ว") : thaiDay(c.post_date)}
         </span>
       </div>
       <div className="flex items-center gap-1.5">
@@ -598,10 +599,10 @@ function ReviewerDeskView({ desk, today, onSet, onSaveDate, onOpen, onRevise, on
           </PostGroup>
         </div>
         <div className="space-y-4">
-          <PostGroup title="ลงเวลาโพสต์" hint="ใส่วันโพสต์ → ตั้งเวลาในเพจ → ติ๊ก" empty="ลงเวลาครบทุกคลิปแล้ว">
+          <PostGroup title="ลงเวลาโพสต์" hint="ตั้งเวลาในเพจแล้ว ติ๊กได้เลย" empty="ลงเวลาครบทุกคลิปแล้ว">
             {desk.toSchedule.map((c) => <PostRow key={c.id} c={c} today={today} onSet={onSet} onSaveDate={onSaveDate} onOpen={onOpen} />)}
           </PostGroup>
-          <PostGroup title="ลงเวลาแล้ว รอขึ้นโพสต์" hint="ถึงวันแล้วเช็คว่าขึ้นจริง แล้วกด “โพสต์แล้ว”" empty="—">
+          <PostGroup title="ลงเวลาแล้ว รอขึ้นโพสต์" hint="ขึ้นจริงแล้วกด “โพสต์แล้ว”" empty="—">
             {desk.scheduled.map((c) => <PostRow key={c.id} c={c} today={today} onSet={onSet} onSaveDate={onSaveDate} onOpen={onOpen} />)}
           </PostGroup>
         </div>
