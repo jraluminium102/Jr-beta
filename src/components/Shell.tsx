@@ -9,6 +9,7 @@ import { ROLE_LABEL, type Profile } from "@/lib/types";
 import { menusFor, can } from "@/lib/rbac";
 import type { Role } from "@/lib/database.types";
 import { OverdueBadge, OverdueWidget } from "./OverdueWidget";
+import BackupReminder from "./BackupReminder";
 
 type NavItem = { href: string; icon: string; label: string };
 
@@ -32,6 +33,7 @@ const DOC_NAV: NavItem[] = [
   { href: "/cutlist", icon: "box", label: "ใบตัด / BOQ" },
   { href: "/stats", icon: "chart", label: "สถิติ/รายงาน" },
   { href: "/clips", icon: "clipboard", label: "ระบบตัดคลิป" },
+  { href: "/backup", icon: "shield", label: "สำรองข้อมูล" },
 ];
 
 // กลุ่มปฏิบัติงาน (ฝั่ง OMS) — กรองตาม role ผ่าน menusFor()
@@ -107,6 +109,7 @@ export default function Shell({ profile, children }: { profile: Profile; childre
     if (n.href === "/stats")                  return can(role, "finance",    "read");
     if (n.href === "/warranties")             return can(role, "warranties", "read");
     if (n.href === "/clips")                  return can(role, "clips",      "read");
+    if (n.href === "/backup")                 return role === "ADMIN";   // ไฟล์สำรองมีข้อมูลลูกค้าทั้งระบบ
     return true;
   });
 
@@ -178,6 +181,7 @@ export default function Shell({ profile, children }: { profile: Profile; childre
             <span className="ml-auto text-[11px] text-ink-3">{ROLE_LABEL[profile.role] ?? profile.role}</span>
           </div>
           {/* P0-2A: OverdueBanner — แสดงเหนือ content (ช่างผลิตไม่ต้องเห็น) */}
+          <BackupReminder role={role} />
           {!isChang && <OverdueWidget role={role} />}
           {children}
         </main>
