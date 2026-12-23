@@ -23,10 +23,10 @@ export const GET = withRoute(async (req: Request) => {
 const tpl = z.string().trim().min(1, "ข้อความว่างไม่ได้").max(TEMPLATE_MAX, `ข้อความยาวเกิน ${TEMPLATE_MAX} ตัวอักษร`);
 const schema = z.object({
   mode: z.enum(["OFF", "TEST", "LIVE"]).optional(),
-  kinds: z.object({ ASSESS: z.boolean(), CLEAR: z.boolean(), MEASURE: z.boolean(), INSTALL: z.boolean() }).partial().optional(),
+  kinds: z.object({ ASSESS: z.boolean(), CLEAR: z.boolean(), SHOWROOM: z.boolean(), MEASURE: z.boolean(), INSTALL: z.boolean() }).partial().optional(),
   include_pending: z.boolean().optional(),
   auto_link_phone: z.boolean().optional(),
-  templates: z.object({ ASSESS: tpl, CLEAR: tpl, MEASURE: tpl, INSTALL: tpl }).partial().optional(),
+  templates: z.object({ ASSESS: tpl, CLEAR: tpl, SHOWROOM: tpl, MEASURE: tpl, INSTALL: tpl }).partial().optional(),
   test_user_id: z.string().trim().max(64).optional(),
 });
 

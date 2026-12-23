@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-const kind = z.enum(["ASSESS", "CLEAR", "MEASURE", "INSTALL"]);
+const kind = z.enum(["ASSESS", "CLEAR", "SHOWROOM", "MEASURE", "INSTALL"]);
 const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("sample"), kind }),
   z.object({ action: z.literal("run") }),

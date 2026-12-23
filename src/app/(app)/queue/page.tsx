@@ -12,7 +12,7 @@ import { FeeCheckButton } from "@/components/queue/FeeCheck";
 import QueueHistoryModal from "@/components/queue/QueueHistoryModal";
 import PhotoQueueModal from "@/components/queue/PhotoQueueModal";
 import { phoneLines } from "@/lib/phone";
-import { assessConfirmText, otherConfirmText } from "@/lib/queue-confirm";
+import { assessConfirmText, otherConfirmText, showroomConfirmText } from "@/lib/queue-confirm";
 import { isPhotoQueue, photoCrew, buildPhotoCopy, photoConfirmOf, PHOTO_CONFIRMS, PHOTO_CONFIRM_LABEL, PHOTO_CONFIRM_STATUS, type PhotoConfirm, photoSalesOf, photoCopyBlock, queueHalf } from "@/lib/photo-queue";
 import { LeaveSummaryModal } from "@/components/queue/LeaveSummaryModal";
 import {
@@ -1376,6 +1376,7 @@ export function buildConfirmCopy(e: Pick<QueueEntry, "queue_date" | "queue_time"
   if (isAssessJobType(e.job_type)) {
     return assessConfirmText(day, `เวลาประมาณ ${time} น.`);   // ข้อความเดียวกับแจ้งเตือนไลน์อัตโนมัติ
   }
+  if (String(e.job_type ?? "").trim() === "โชว์รูม") return showroomConfirmText(day, `เวลาประมาณ ${time} น.`);   // ข้อความเดียวกับแจ้งเตือนไลน์คิวโชว์รูม
   // เคลียร์แบบ และอื่น ๆ
   return otherConfirmText(day, `เวลาประมาณ ${time} น.`);   // ข้อความเดียวกับแจ้งเตือนไลน์คิวเคลียร์แบบ
 }

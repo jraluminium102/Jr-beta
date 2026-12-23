@@ -26,3 +26,16 @@ const OTHER_CONFIRM = "สวัสดีค่ะ ทางลูกค้า�
 export function otherConfirmText(day: string, timePhrase: string): string {
   return OTHER_CONFIRM.replace("{day}", () => day).replace("{time}", () => timePhrase);
 }
+
+/**
+ * ข้อความคอนเฟิร์มนัดเข้าโชว์รูม (เจ้าของ 23 ธ.ค.69: "โชว์รูมเอาประโยคคุณแต่งเลย ขอแนว ๆ เดียวกัน") — โทนเดียวกับนัดประเมิน
+ *   ใช้ 2 ที่: ปุ่ม "คอนเฟิร์ม" ของคิวโชว์รูมในหน้าคิวงาน + ข้อความตั้งต้นของแจ้งเตือนไลน์คิวโชว์รูม
+ */
+const SHOWROOM_CONFIRM =
+  "สวัสดีค่ะ ทางลูกค้ามีนัดเข้าชมโชว์รูม{day} {time} ไม่ทราบว่าทางลูกค้าสนใจดูสินค้าแบบไหน หรือ\n" +
+  "ต้องการดูตัวอย่างวัสดุไหนเป็นพิเศษหรือป่าวคะ😊\n" +
+  "\n" +
+  "ทางร้านจะได้เตรียมไว้ให้ค่ะ แล้วเจอกันที่โชว์รูมนะคะ";
+export function showroomConfirmText(day: string, timePhrase: string): string {
+  return SHOWROOM_CONFIRM.replace("{day}", () => day).replace("{time}", () => timePhrase);
+}

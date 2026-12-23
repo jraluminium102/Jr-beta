@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { createServiceClient } from "@/lib/supabase/admin";
 import {
-  normConfig, defaultConfig, addDays, thaiToday, apptFromQueue, queueKind, sameApptKinds, apptFromMeasure, installAppts, sortAppts,
+  normConfig, defaultConfig, addDays, thaiToday, apptFromQueue, queueKind, sameApptKinds, isQueueKind, apptFromMeasure, installAppts, sortAppts,
   linksFor, suggestContacts, suggestByPhone, preselectLine, chattedRecently, pairDenied, custPhones, phoneKey, phoneKeys, mergePhones, autoLinkPlan, linkPairKey, AUTO_LINK_BY, renderMessage, testWrap, isSkipped, sendDecision, logKey,
   INSTALL_PROD_STATUSES, RECENT_CHAT_DAYS, SKIP_USER, TEST_USER_PREFIX,
   type NotifyConfig, type Appt, type ApptView, type LineLink, type LineContact, type LineMatch, type LineMatchContact, type LogRow,
@@ -396,7 +396,7 @@ export async function loadAppointments(sb: Sb, from: string, to: string, cfg: No
   }
   appts.push(...installAppts(prods, assigns, from, to, custById, prodStatusByJob));
   // อ่านทะเบียนไม่ได้ = ไม่รู้ว่าเป็นลูกค้า FB ไหม → วัดจริง/ติดตั้งไม่ส่งรอบนี้ (รอบเก็บตกลองใหม่)
-  if (custFail) for (const a of appts) if (a.kind !== "ASSESS" && a.kind !== "CLEAR" && a.customer_id != null && !a.blocked) a.blocked = "อ่านทะเบียนลูกค้าไม่ได้ชั่วคราว";
+  if (custFail) for (const a of appts) if (!isQueueKind(a.kind) && a.customer_id != null && !a.blocked) a.blocked = "อ่านทะเบียนลูกค้าไม่ได้ชั่วคราว";
   return { appts: sortAppts(appts), warnings };
 }
 

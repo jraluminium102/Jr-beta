@@ -25,6 +25,7 @@ const card = "bg-white border border-slate-200 rounded-xl p-4";
 const KIND_CLS: Record<NotifyKind, string> = {
   ASSESS: "bg-sky-100 text-sky-900 border-sky-200",
   CLEAR: "bg-amber-100 text-amber-900 border-amber-200",
+  SHOWROOM: "bg-rose-100 text-rose-900 border-rose-200",
   MEASURE: "bg-violet-100 text-violet-900 border-violet-200",
   INSTALL: "bg-emerald-100 text-emerald-900 border-emerald-200",
 };
@@ -143,7 +144,7 @@ export default function LineNotifyPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold flex items-center gap-2"><Bell className="w-5 h-5" /> แจ้งเตือนลูกค้าทางไลน์</h1>
-          <p className="text-sm text-slate-600 mt-0.5">ระบบส่งข้อความจากไลน์ร้านเตือนลูกค้า 1 วันก่อนวันนัด (ประเมินหน้างาน / เคลียร์แบบ / วัดจริง) — ทุกวันราว {SEND_TIME_TEXT} และเก็บตกนัดที่เพิ่งยืนยันหรือเพิ่งผูกไลน์อีกรอบราว {SWEEP_TIME_TEXT}</p>
+          <p className="text-sm text-slate-600 mt-0.5">ระบบส่งข้อความจากไลน์ร้านเตือนลูกค้า 1 วันก่อนวันนัด (ประเมินหน้างาน / เคลียร์แบบ / โชว์รูม / วัดจริง) — ทุกวันราว {SEND_TIME_TEXT} และเก็บตกนัดที่เพิ่งยืนยันหรือเพิ่งผูกไลน์อีกรอบราว {SWEEP_TIME_TEXT}</p>
         </div>
         <button className={`${btnBase} ${btnPlain}`} onClick={() => refetch()} disabled={isFetching}>
           <RefreshCw className={`w-4 h-4 ${isFetching ? "animate-spin" : ""}`} /> โหลดใหม่
@@ -500,7 +501,7 @@ function TemplateCard({ cfg, tomorrow, busy, act, hasTester }: { cfg: NotifyConf
     <section className={card}>
       <div className="font-semibold">ข้อความที่ลูกค้าจะได้รับ</div>
       <div className="text-sm text-slate-600 mt-0.5">ใส่ <code>{"{วัน}"}</code> <code>{"{เวลา}"}</code> <code>{"{เวลาประมาณ}"}</code> <code>{"{ชื่อ}"}</code> ตรงที่อยากให้ระบบเติมให้ · นัดที่ไม่มีเวลา ช่อง {"{เวลา}"} จะว่าง</div>
-      <div className="grid md:grid-cols-2 xl:grid-cols-4 gap-3 mt-3">
+      <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-3 mt-3">
         {NOTIFY_KINDS.map((k) => (
           <div key={k} className="min-w-0">
             <label className="flex items-center gap-2 text-sm font-medium">
@@ -522,7 +523,7 @@ function TemplateCard({ cfg, tomorrow, busy, act, hasTester }: { cfg: NotifyConf
       </div>
       <label className="flex items-start gap-2 text-sm mt-4">
         <input type="checkbox" className="w-4 h-4 mt-0.5" checked={pending} onChange={(e) => setPending(e.target.checked)} />
-        <span>เตือนคิวประเมินที่สถานะยังเป็น “รอ” ด้วย <span className="text-slate-600">(ปกติส่งเฉพาะคิวที่ “ยืนยัน” แล้ว · คิวสถานะ “เสนอ” ไม่ส่งเสมอ)</span></span>
+        <span>เตือนคิวงาน (ประเมิน / เคลียร์แบบ / โชว์รูม) ที่สถานะยังเป็น “รอ” ด้วย <span className="text-slate-600">(ปกติส่งเฉพาะคิวที่ “ยืนยัน” แล้ว · คิวสถานะ “เสนอ” ไม่ส่งเสมอ)</span></span>
       </label>
       <label className="flex items-start gap-2 text-sm mt-2">
         <input type="checkbox" className="w-4 h-4 mt-0.5" checked={autoLink} onChange={(e) => setAutoLink(e.target.checked)} />

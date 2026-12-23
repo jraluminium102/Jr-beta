@@ -67,7 +67,7 @@ const aC = L.apptFromQueue(Q({ job_type: "เคลียร์แบบ" }), cf
 eq("เคลียร์แบบ = เป็นนัดแบบของตัวเอง", [aC.kind, aC.ref_id, aC.blocked], ["CLEAR", "q1", ""]);
 eq("เคลียร์แบบ: กติกาเดียวกับประเมิน (รอคอนเฟิม/รอ = ไม่ส่ง · FB = ส่งเอง)", [!!L.apptFromQueue(Q({ job_type: "เคลียร์แบบ", status: "PROPOSED" }), cfg).blocked, !!L.apptFromQueue(Q({ job_type: "เคลียร์แบบ", status: "PENDING" }), cfg).blocked, L.apptFromQueue(Q({ job_type: "เคลียร์แบบ", contact_channel: "FB" }), cfg).manual, L.apptFromQueue(Q({ job_type: "เคลียร์แบบ", status: "DONE" }), cfg)], [true, true, true, null]);
 eq("เคลียร์แบบ: ลูกค้ามาจากงานเดิมที่ผูกไว้ (ไลน์ที่ผูกตอนประเมินใช้ต่อได้)", L.apptFromQueue(Q({ job_type: "เคลียร์แบบ", target_customer_id: null, job: { customer_id: 77, job_code: "J-9" } }), cfg, { id: 77, phone: "0899999999" }).customer_id, 77);
-eq("แยกประเภทคิว: ประเมิน (รวมคิวเก่าที่ไม่ได้ระบุประเภท) / เคลียร์แบบ / อื่น ๆ ไม่ส่ง", ["", null, "ประเมินหน้างาน", "ประเมิน", " เคลียร์แบบ ", "โชว์รูม", "ถ่ายผลงาน", "อะไรก็ได้"].map(L.queueKind), ["ASSESS", "ASSESS", "ASSESS", "ASSESS", "CLEAR", null, null, null]);
+eq("แยกประเภทคิว: ประเมิน (รวมคิวเก่าที่ไม่ได้ระบุประเภท) / เคลียร์แบบ / อื่น ๆ ไม่ส่ง", ["", null, "ประเมินหน้างาน", "ประเมิน", " เคลียร์แบบ ", " โชว์รูม ", "ถ่ายผลงาน", "อะไรก็ได้", "โชว์รูม2"].map(L.queueKind), ["ASSESS", "ASSESS", "ASSESS", "ASSESS", "CLEAR", "SHOWROOM", null, null, null]);
 const msgC = L.renderMessage(L.DEFAULT_TEMPLATES.CLEAR, { date: "2026-12-16", time: "10:00", customer_name: "คุณเอ" });
 eq("เคลียร์แบบ: ข้อความสั้นแบบปุ่มคอนเฟิร์มของคิวเคลียร์แบบ", msgC, "สวัสดีค่ะ ทางลูกค้ามีนัดวันพรุ่งนี้ เวลาประมาณ 10.00 น. นะคะ");
 ok("เคลียร์แบบ: ไม่ใช้ข้อความของคิวประเมิน", !msgC.includes("ประเมินหน้างาน") && !msgC.includes("ตัวอย่างวัสดุ"));
@@ -85,7 +85,7 @@ eq("เรียงนัด: ประเมิน → เคลียร์แ
 {
   const sv = read("src/lib/line-server.ts"), nr = read("src/app/api/line/notify/route.ts"), sr = read("src/app/api/line/send/route.ts"), pg = read("src/app/(app)/(calm)/line-notify/page.tsx");
   ok("เซิร์ฟเวอร์: อ่านงานเดิมของคิวเคลียร์แบบ + อ่านไม่ได้ก็ไม่หยุดส่ง", sv.includes("target_job_id, sales:sales_id(name)") && sv.includes("อ่านงานของคิวเคลียร์แบบไม่ได้") && sv.includes("custById.get(queueCustId(q))"));
-  ok("ตั้งค่า/ส่งตัวอย่าง/ไม่ต้องส่ง รับประเภทเคลียร์แบบ", nr.includes("CLEAR: z.boolean()") && nr.includes("CLEAR: tpl") && sr.includes('z.enum(["ASSESS", "CLEAR", "MEASURE", "INSTALL"])'));
+  ok("ตั้งค่า/ส่งตัวอย่าง/ไม่ต้องส่ง รับประเภทเคลียร์แบบ", nr.includes("CLEAR: z.boolean()") && nr.includes("CLEAR: tpl") && nr.includes("SHOWROOM: z.boolean()") && nr.includes("SHOWROOM: tpl") && sr.includes('z.enum(["ASSESS", "CLEAR", "SHOWROOM", "MEASURE", "INSTALL"])'));
   ok("หน้าเว็บ: มีสีป้ายของเคลียร์แบบ", /CLEAR: "bg-/.test(pg));
 }
 
@@ -102,7 +102,8 @@ eq("เรียงนัด: ประเมิน → เคลียร์แ
   eq("ส่งเองแล้ว → รอบอัตโนมัติ: คนเดิมนัดเดิม = ข้าม", L.sendDecision(logs.get(L.logKey("ASSESS", "q1", "2026-12-16", "Ua")), later), "skip");
   eq("ส่งเองแล้ว → ลูกค้าคนอื่น / นัดอื่น / นัดที่เลื่อนไปวันใหม่ ยังส่งตามปกติ", [L.sendDecision(logs.get(L.logKey("ASSESS", "q1", "2026-12-16", "Ub")), later), L.sendDecision(logs.get(L.logKey("ASSESS", "q2", "2026-12-16", "Ua")), later), L.sendDecision(logs.get(L.logKey("ASSESS", "q1", "2026-12-17", "Ua")), later)], ["send-new", "send-new", "send-new"]);
   // คิวใบเดิมถูกแก้ประเภท ประเมิน ↔ เคลียร์แบบ หลังส่ง / หลังตั้งไม่ต้องส่ง = นัดเดิม ห้ามส่งรอบสอง
-  eq("ประเมิน กับ เคลียร์แบบ นับเป็นนัดเดียวกันในประวัติ · วัดจริง/ติดตั้ง แยกของตัวเอง", [L.sameApptKinds("ASSESS"), L.sameApptKinds("CLEAR"), L.sameApptKinds("MEASURE"), L.sameApptKinds("INSTALL")], [["ASSESS", "CLEAR"], ["CLEAR", "ASSESS"], ["MEASURE"], ["INSTALL"]]);
+  eq("ประเมิน / เคลียร์แบบ / โชว์รูม นับเป็นนัดเดียวกันในประวัติ (แบบปัจจุบันมาก่อน) · วัดจริง/ติดตั้ง แยกของตัวเอง", [L.sameApptKinds("ASSESS"), L.sameApptKinds("CLEAR"), L.sameApptKinds("SHOWROOM"), L.sameApptKinds("MEASURE"), L.sameApptKinds("INSTALL")], [["ASSESS", "CLEAR", "SHOWROOM"], ["CLEAR", "ASSESS", "SHOWROOM"], ["SHOWROOM", "ASSESS", "CLEAR"], ["MEASURE"], ["INSTALL"]]);
+  eq("ส่งแบบประเมินไปแล้ว → แก้คิวเป็นโชว์รูม → ไม่ส่งซ้ำ", L.sendDecision(L.sameApptKinds("SHOWROOM").map((k) => logs.get(L.logKey(k, "q1", "2026-12-16", "Ua"))).find(Boolean), later), "skip");
   const find = (kind) => L.sameApptKinds(kind).map((k) => logs.get(L.logKey(k, "q1", "2026-12-16", "Ua"))).find(Boolean);
   eq("ส่งแบบประเมินไปแล้ว → แก้คิวเป็นเคลียร์แบบ → ไม่ส่งซ้ำ", L.sendDecision(find("CLEAR"), later), "skip");
   eq("ตั้งไม่ต้องส่งไว้ตอนเป็นประเมิน → แก้เป็นเคลียร์แบบ → ยังไม่ส่ง (และกลับกัน)", [L.isSkipped({ kind: "CLEAR", ref_id: "q1", date: "2026-12-16" }, [{ kind: "ASSESS", ref_id: "q1", appt_date: "2026-12-16", line_user_id: L.SKIP_USER, status: "SKIPPED" }]), L.isSkipped({ kind: "ASSESS", ref_id: "q1", date: "2026-12-16" }, [{ kind: "CLEAR", ref_id: "q1", appt_date: "2026-12-16", line_user_id: L.SKIP_USER, status: "SKIPPED" }]), L.isSkipped({ kind: "MEASURE", ref_id: "q1", date: "2026-12-16" }, [{ kind: "ASSESS", ref_id: "q1", appt_date: "2026-12-16", line_user_id: L.SKIP_USER, status: "SKIPPED" }])], [true, true, false]);
@@ -121,7 +122,26 @@ eq("เรียงนัด: ประเมิน → เคลียร์แ
   }
   eq("กดส่งตอนโหมดทดสอบ (เข้าไลน์ผู้ทดสอบ) ไม่นับว่าส่งถึงลูกค้าแล้ว", L.sendDecision(new Map([[L.logKey("ASSESS", "q1", "2026-12-16", L.TEST_USER_PREFIX + "Ut"), sent]]).get(L.logKey("ASSESS", "q1", "2026-12-16", "Ua")), later), "send-new");
 }
-eq("โชว์รูม = ไม่เป็นนัด", L.apptFromQueue(Q({ job_type: "โชว์รูม" }), cfg), null);
+// ── คิวโชว์รูม (เจ้าของ 23 ธ.ค.69: "อยากให้ส่งให้หมด โชว์รูมเอาประโยคคุณแต่งเลย ขอแนว ๆ เดียวกัน ส่วนอื่น ๆ ไม่ต้อง") ──
+const aS = L.apptFromQueue(Q({ job_type: "โชว์รูม" }), cfg);
+eq("โชว์รูม = เป็นนัดแบบของตัวเอง", [aS.kind, aS.ref_id, aS.blocked, aS.phone_only_link], ["SHOWROOM", "q1", "", undefined]);
+eq("โชว์รูม: กติกาเดียวกับประเมิน (รอคอนเฟิม/รอ = ไม่ส่ง · FB = ส่งเอง · เสร็จ/ยกเลิก = ไม่เป็นนัด)", [!!L.apptFromQueue(Q({ job_type: "โชว์รูม", status: "PROPOSED" }), cfg).blocked, !!L.apptFromQueue(Q({ job_type: "โชว์รูม", status: "PENDING" }), cfg).blocked, L.apptFromQueue(Q({ job_type: "โชว์รูม", contact_channel: "FB" }), cfg).manual, L.apptFromQueue(Q({ job_type: "โชว์รูม", status: "DONE" }), cfg), L.apptFromQueue(Q({ job_type: "โชว์รูม", status: "CANCELLED" }), cfg)], [true, true, true, null, null]);
+eq("คิวประเภทอื่น ๆ = ไม่เป็นนัด (เจ้าของ: ส่วนอื่น ๆ ไม่ต้อง)", [L.apptFromQueue(Q({ job_type: "ถ่ายผลงาน" }), cfg), L.apptFromQueue(Q({ job_type: "ส่งของ" }), cfg), L.apptFromQueue(Q({ job_type: "ประชุม" }), cfg)], [null, null, null]);
+const msgS = L.renderMessage(L.DEFAULT_TEMPLATES.SHOWROOM, { date: "2026-12-16", time: "13:30", customer_name: "คุณเอ" });
+eq("โชว์รูม: ข้อความโทนเดียวกับนัดประเมิน", msgS, "สวัสดีค่ะ ทางลูกค้ามีนัดเข้าชมโชว์รูมวันพรุ่งนี้ เวลาประมาณ 13.30 น. ไม่ทราบว่าทางลูกค้าสนใจดูสินค้าแบบไหน หรือ\nต้องการดูตัวอย่างวัสดุไหนเป็นพิเศษหรือป่าวคะ😊\n\nทางร้านจะได้เตรียมไว้ให้ค่ะ แล้วเจอกันที่โชว์รูมนะคะ");
+ok("โชว์รูม: ไม่มีประโยคของนัดประเมิน (อยู่หน้างาน/เซลล์) + อีโมจิเป็นอีโมจิจริง + ไม่เกินความยาว", !/หน้างาน|เซลล์/.test(msgS) && msgS.includes("😊") && !/\\u[0-9a-fA-F]{4}/.test(msgS) && L.DEFAULT_TEMPLATES.SHOWROOM.length < L.TEMPLATE_MAX);
+ok("โชว์รูมไม่มีเวลา = ไม่เหลือคำว่าเวลาประมาณ/ช่องว่างซ้อน", (() => { const t = L.renderMessage(L.DEFAULT_TEMPLATES.SHOWROOM, { date: "2026-12-16", time: "", customer_name: "" }); return !t.includes("เวลาประมาณ") && !/ {2}/.test(t) && t.includes("โชว์รูมวันพรุ่งนี้ ไม่ทราบ"); })());
+{
+  const QC = await import(pathToFileURL(path.join(tmp, "queue-confirm.mjs")).href);
+  eq("โชว์รูม: ปุ่มคอนเฟิร์มในหน้าคิว กับ ไลน์ ใช้ข้อความจากที่เดียวกัน", L.DEFAULT_TEMPLATES.SHOWROOM, QC.showroomConfirmText("วันพรุ่งนี้", "{เวลาประมาณ}"));
+  const qp = read("src/app/(app)/queue/page.tsx"), qm = read("src/components/queue/QueueModal.tsx"), pg = read("src/app/(app)/(calm)/line-notify/page.tsx");
+  ok("หน้าคิวงาน: ปุ่มคอนเฟิร์มของคิวโชว์รูมใช้ข้อความโชว์รูม · เคลียร์แบบ/อื่น ๆ ใช้ข้อความสั้นเดิม", qp.indexOf('=== "โชว์รูม") return showroomConfirmText(day,') > 0 && qp.indexOf('=== "โชว์รูม") return showroomConfirmText(day,') < qp.indexOf("return otherConfirmText(day,"));
+  ok("ฟอร์มคิว: ผูกไลน์ได้ทุกประเภทที่ระบบส่ง (ประเมิน เคลียร์แบบ โชว์รูม) · อื่น ๆ ไม่ขึ้น", (qm.match(/!readOnly && jobCat !== "อื่นๆ" && f\.contact_channel/g) ?? []).length === 2);
+  ok("หน้าเว็บ: มีสีป้ายของโชว์รูม", /SHOWROOM: "bg-/.test(pg));
+}
+eq("ตั้งค่าเดิมที่บันทึกไว้ (ยังไม่มีโชว์รูม) → โชว์รูมเปิด + ข้อความตั้งต้น · ติดตั้งยังปิดตามเดิม", (() => { const c = L.normConfig({ mode: "TEST", kinds: { ASSESS: true, CLEAR: true, MEASURE: true, INSTALL: false }, templates: { CLEAR: "ก" } }); return [c.kinds.SHOWROOM, c.templates.SHOWROOM, c.templates.CLEAR, c.kinds.INSTALL]; })(), [true, L.DEFAULT_TEMPLATES.SHOWROOM, "ก", false]);
+eq("เรียงนัด 5 แบบ", L.sortAppts(["INSTALL", "MEASURE", "SHOWROOM", "CLEAR", "ASSESS"].map((kind) => ({ kind, date: "2026-12-16", time: "10:00", customer_name: "ก" }))).map((a) => a.kind), ["ASSESS", "CLEAR", "SHOWROOM", "MEASURE", "INSTALL"]);
+eq("ทุกแบบมีป้ายชื่อ ข้อความตั้งต้น และค่าเปิด/ปิด ครบ", L.NOTIFY_KINDS.map((k) => [typeof L.KIND_LABEL[k], typeof L.DEFAULT_TEMPLATES[k], typeof L.defaultConfig().kinds[k]].join()), L.NOTIFY_KINDS.map(() => "string,string,boolean"));
 eq("ถ่ายผลงาน = ไม่เป็นนัด", L.apptFromQueue(Q({ job_type: "ถ่ายผลงาน" }), cfg), null);
 ok("ประเภทว่าง = ประเมิน", L.apptFromQueue(Q({ job_type: null }), cfg));
 eq("ไม่มีวัน = ไม่เป็นนัด", L.apptFromQueue(Q({ queue_date: null }), cfg), null);
@@ -367,7 +387,7 @@ ok("หัวข้อความทดสอบบอกผู้รับจ�
 eq("ค่าตั้งเริ่มต้น = ปิด", L.defaultConfig().mode, "OFF");
 eq("ค่าตั้งเสีย = ปิด", L.normConfig("{not json").mode, "OFF");
 eq("โหมดแปลก = ปิด", L.normConfig({ mode: "ON" }).mode, "OFF");
-eq("อ่าน JSON ได้", L.normConfig(JSON.stringify({ mode: "LIVE", kinds: { INSTALL: false }, include_pending: true })), { ...L.defaultConfig(), mode: "LIVE", kinds: { ASSESS: true, CLEAR: true, MEASURE: true, INSTALL: false }, include_pending: true });
+eq("อ่าน JSON ได้", L.normConfig(JSON.stringify({ mode: "LIVE", kinds: { INSTALL: false }, include_pending: true })), { ...L.defaultConfig(), mode: "LIVE", kinds: { ASSESS: true, CLEAR: true, SHOWROOM: true, MEASURE: true, INSTALL: false }, include_pending: true });
 eq("ข้อความว่าง = ใช้ตั้งต้น", L.normConfig({ templates: { ASSESS: "   " } }).templates.ASSESS, L.DEFAULT_TEMPLATES.ASSESS);
 eq("ข้อความยาวเกินถูกตัด", L.normConfig({ templates: { ASSESS: "ก".repeat(5000) } }).templates.ASSESS.length, L.TEMPLATE_MAX);
 eq("include_pending ต้องเป็น true จริง", L.normConfig({ include_pending: "yes" }).include_pending, false);
@@ -395,7 +415,7 @@ ok("17:59 ไทย อยู่ในช่วง", L.inCronWindow(new Date("20
 ok("09:30 ไทย อยู่ในช่วง", L.inCronWindow(new Date("2026-12-14T02:30:00Z")));
 ok("08:59 ไทย นอกช่วง", !L.inCronWindow(new Date("2026-12-14T01:59:00Z")));
 ok("19:00 ไทย นอกช่วง", !L.inCronWindow(new Date("2026-12-14T12:00:00Z")));
-eq("ค่าเริ่มต้น: ติดตั้งยังไม่ส่ง", L.defaultConfig().kinds, { ASSESS: true, CLEAR: true, MEASURE: true, INSTALL: false });
+eq("ค่าเริ่มต้น: ติดตั้งยังไม่ส่ง", L.defaultConfig().kinds, { ASSESS: true, CLEAR: true, SHOWROOM: true, MEASURE: true, INSTALL: false });
 eq("ค่าที่บันทึกไม่มีช่องประเภท = ติดตั้งยังไม่ส่ง", L.normConfig({ mode: "LIVE" }).kinds.INSTALL, false);
 ok("03:00 ไทย นอกช่วง", !L.inCronWindow(new Date("2026-12-14T20:00:00Z")));
 ok("21:00 ไทย นอกช่วง", !L.inCronWindow(new Date("2026-12-14T14:00:00Z")));

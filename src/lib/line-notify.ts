@@ -2,21 +2,22 @@
  * แจ้งเตือนลูกค้าทางไลน์ก่อนวันนัด (0180) — ตรรกะล้วน ไม่แตะฐานข้อมูล/เครือข่าย (ทดสอบด้วย scripts/verify-line-notify.mjs)
  *   เจ้าของสั่ง 14 ธ.ค.69: เตือนก่อนถึงวัน ประเมิน / วัดจริง / ติดตั้ง
  *
- *   นัด 4 แบบ:
+ *   นัด 5 แบบ:
  *     ASSESS  = คิวงาน ประเภท "ประเมินหน้างาน" ที่สถานะ "ยืนยัน" (รอ/เสนอ = ลูกค้ายังไม่ตกลงวัน → ไม่ส่ง)
  *     CLEAR   = คิวงาน ประเภท "เคลียร์แบบ" (เจ้าของ 23 ธ.ค.69) — เงื่อนไขเดียวกับ ASSESS แต่ข้อความคนละแบบ (แบบเดียวกับปุ่มคอนเฟิร์มของคิวเคลียร์แบบ)
- *               คิวประเภทอื่น (โชว์รูม / อื่น ๆ) ยังไม่ส่ง
+ *     SHOWROOM = คิวงาน ประเภท "โชว์รูม" (เจ้าของ 23 ธ.ค.69 "อยากให้ส่งให้หมด โชว์รูมเอาประโยคคุณแต่งเลย … ส่วนอื่น ๆ ไม่ต้อง") — เงื่อนไขเดียวกับ ASSESS
+ *               คิวประเภทอื่น ๆ (พิมพ์เอง / ถ่ายผลงาน) ไม่ส่ง — เจ้าของบอกไม่ต้อง
  *     MEASURE = นัดวัดจริง (งานผลิตสถานะรอวัด ที่ตั้งวันนัดวัดแล้ว)
  *     INSTALL = วันติดตั้งที่ตั้งไว้ในหน้าผลิต + คิวช่างในปฏิทินติดตั้ง (วันแรกของแต่ละช่วง)
  *   ผู้รับ = ไลน์ที่พนักงานกดผูกไว้กับลูกค้า (เบอร์โทรเบอร์แรก หรือรหัสลูกค้าตรงกัน)
  *   ⚠ แก้ไฟล์นี้ต้องรัน node scripts/verify-line-notify.mjs
  */
 import { primaryPhoneDigits, parsePhones } from "./phone";
-import { assessConfirmText, otherConfirmText } from "./queue-confirm";
+import { assessConfirmText, otherConfirmText, showroomConfirmText } from "./queue-confirm";
 
-export type NotifyKind = "ASSESS" | "CLEAR" | "MEASURE" | "INSTALL";
-export const NOTIFY_KINDS: NotifyKind[] = ["ASSESS", "CLEAR", "MEASURE", "INSTALL"];
-export const KIND_LABEL: Record<NotifyKind, string> = { ASSESS: "ประเมินหน้างาน", CLEAR: "เคลียร์แบบ", MEASURE: "วัดจริง", INSTALL: "ติดตั้ง" };
+export type NotifyKind = "ASSESS" | "CLEAR" | "SHOWROOM" | "MEASURE" | "INSTALL";
+export const NOTIFY_KINDS: NotifyKind[] = ["ASSESS", "CLEAR", "SHOWROOM", "MEASURE", "INSTALL"];
+export const KIND_LABEL: Record<NotifyKind, string> = { ASSESS: "ประเมินหน้างาน", CLEAR: "เคลียร์แบบ", SHOWROOM: "โชว์รูม", MEASURE: "วัดจริง", INSTALL: "ติดตั้ง" };
 
 /** OFF = ไม่ส่งอะไร · TEST = ส่งเข้าไลน์ผู้ทดสอบแทนลูกค้า · LIVE = ส่งถึงลูกค้าจริง */
 export type NotifyMode = "OFF" | "TEST" | "LIVE";
@@ -39,6 +40,8 @@ export const DEFAULT_TEMPLATES: Record<NotifyKind, string> = {
   ASSESS: assessConfirmText("วันพรุ่งนี้", "{เวลาประมาณ}"),
   // เหมือนปุ่ม "คอนเฟิร์ม" ของคิวเคลียร์แบบในหน้าคิวงานทุกตัวอักษร (เจ้าของสั่ง 23 ธ.ค.69)
   CLEAR: otherConfirmText("วันพรุ่งนี้", "{เวลาประมาณ}"),
+  // เหมือนปุ่ม "คอนเฟิร์ม" ของคิวโชว์รูมในหน้าคิวงานทุกตัวอักษร (เจ้าของให้แต่ง 23 ธ.ค.69)
+  SHOWROOM: showroomConfirmText("วันพรุ่งนี้", "{เวลาประมาณ}"),
   // เจ้าของสั่ง 17 ธ.ค.69: เปลี่ยนเป็น "ค่ะ" สั้นกระชับ โทนผู้หญิงพูด ตัดบรรทัดเลื่อนนัดออก
   MEASURE:
     "สวัสดีค่ะ แจ้งเตือนนัดวัดขนาดหน้างานจริงนะคะ 📏\n" +
@@ -73,7 +76,7 @@ export function defaultConfig(): NotifyConfig {
   return {
     mode: "OFF",
     // ติดตั้ง = ปิดไว้ก่อน (เจ้าของ 14 ธ.ค.69: "ติดตั้งยังไม่ต้องแจ้งเอง ขอคิดก่อน") — เปิดได้ที่หน้าเว็บ
-    kinds: { ASSESS: true, CLEAR: true, MEASURE: true, INSTALL: false },
+    kinds: { ASSESS: true, CLEAR: true, SHOWROOM: true, MEASURE: true, INSTALL: false },
     include_pending: false,
     templates: { ...DEFAULT_TEMPLATES },
     test_user_id: "",
@@ -200,18 +203,22 @@ export function phoneKeys(...raws: (string | null | undefined)[]): string[] {
 
 const ASSESS_TYPES = new Set(["", "ประเมินหน้างาน", "ประเมิน"]);
 const CLEAR_TYPE = "เคลียร์แบบ";
+const SHOWROOM_TYPE = "โชว์รูม";
 /**
- * แบบของนัดที่ถือว่าเป็น "นัดเดียวกัน" ในประวัติการส่ง — ประเมิน กับ เคลียร์แบบ มาจากคิวใบเดียวกัน (ref_id = รหัสคิว)
+ * แบบของนัดที่ถือว่าเป็น "นัดเดียวกัน" ในประวัติการส่ง — ประเมิน / เคลียร์แบบ / โชว์รูม มาจากคิวใบเดียวกัน (ref_id = รหัสคิว)
  *   แก้ประเภทคิวหลังส่งไปแล้ว/หลังตั้ง "ไม่ต้องส่ง" ต้องไม่ทำให้ลูกค้าได้ข้อความรอบสอง (ข้อความ 2 แบบไม่เหมือนกัน กันด้วยข้อความซ้ำไม่ได้)
  */
+const QUEUE_KINDS = ["ASSESS", "CLEAR", "SHOWROOM"];
+/** นัดที่มาจากคิวงาน (รหัสอ้างอิง = รหัสคิว · ช่องทาง/เบอร์อยู่บนคิวเอง) */
+export const isQueueKind = (kind: string): boolean => QUEUE_KINDS.includes(kind);
 export function sameApptKinds(kind: string): string[] {
-  return kind === "ASSESS" ? ["ASSESS", "CLEAR"] : kind === "CLEAR" ? ["CLEAR", "ASSESS"] : [kind];
+  return isQueueKind(kind) ? [kind, ...QUEUE_KINDS.filter((k) => k !== kind)] : [kind];
 }
 
-/** ประเภทคิว → แบบของการแจ้งเตือน · ประเภทที่ระบบไม่ส่ง (โชว์รูม / อื่น ๆ) = null */
-export function queueKind(jobType: string | null | undefined): "ASSESS" | "CLEAR" | null {
+/** ประเภทคิว → แบบของการแจ้งเตือน · ประเภทที่ระบบไม่ส่ง (อื่น ๆ ที่พิมพ์เอง / ถ่ายผลงาน) = null */
+export function queueKind(jobType: string | null | undefined): "ASSESS" | "CLEAR" | "SHOWROOM" | null {
   const jt = String(jobType ?? "").trim();
-  return ASSESS_TYPES.has(jt) ? "ASSESS" : jt === CLEAR_TYPE ? "CLEAR" : null;
+  return ASSESS_TYPES.has(jt) ? "ASSESS" : jt === CLEAR_TYPE ? "CLEAR" : jt === SHOWROOM_TYPE ? "SHOWROOM" : null;
 }
 
 export type QueueRow = {
@@ -222,7 +229,7 @@ export type QueueRow = {
   job?: { customer_id?: number | null; job_code?: string | null } | null;
 };
 
-/** คิวงาน → นัดประเมิน หรือ นัดเคลียร์แบบ (ประเภทอื่น / ยกเลิก / เสร็จแล้ว / ไม่มีวัน = null) */
+/** คิวงาน → นัดประเมิน / เคลียร์แบบ / โชว์รูม (ประเภทอื่น / ยกเลิก / เสร็จแล้ว / ไม่มีวัน = null) */
 export function apptFromQueue(q: QueueRow, cfg: Pick<NotifyConfig, "include_pending">, cust?: CustomerLite | null): Appt | null {
   if (!q || !isIso(q.queue_date)) return null;
   const kind = queueKind(q.job_type);
@@ -363,7 +370,7 @@ export function installAppts(
 
 /** เรียงนัด: วัน → เวลา (ไม่มีเวลาไว้ท้าย) → ประเภท → ชื่อ */
 export function sortAppts(list: Appt[]): Appt[] {
-  const kindOrder: Record<NotifyKind, number> = { ASSESS: 0, CLEAR: 1, MEASURE: 2, INSTALL: 3 };
+  const kindOrder: Record<NotifyKind, number> = { ASSESS: 0, CLEAR: 1, SHOWROOM: 2, MEASURE: 3, INSTALL: 4 };
   return [...list].sort((a, b) =>
     a.date.localeCompare(b.date) ||
     (a.time || "99").localeCompare(b.time || "99") ||
