@@ -11,7 +11,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, Link2, X, RefreshCw, Copy, CheckCircle2, AlertTriangle, Search, Send, Ban, Undo2, UserCheck } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import {
-  KIND_LABEL, NOTIFY_KINDS, DEFAULT_TEMPLATES, TEMPLATE_MAX, SEND_TIME_TEXT, SWEEP_TIME_TEXT, renderMessage, thaiDateShort,
+  KIND_LABEL, NOTIFY_KINDS, DEFAULT_TEMPLATES, TEMPLATE_MAX, SEND_TIME_TEXT, SWEEP_TIME_TEXT, renderMessage, autoMessage, AUTO_TAG, thaiDateShort,
   type NotifyKind, type NotifyMode, type NotifyConfig, type ApptView,
 } from "@/lib/line-notify";
 
@@ -501,6 +501,7 @@ function TemplateCard({ cfg, tomorrow, busy, act, hasTester }: { cfg: NotifyConf
     <section className={card}>
       <div className="font-semibold">ข้อความที่ลูกค้าจะได้รับ</div>
       <div className="text-sm text-slate-600 mt-0.5">ใส่ <code>{"{วัน}"}</code> <code>{"{เวลา}"}</code> <code>{"{เวลาประมาณ}"}</code> <code>{"{ชื่อ}"}</code> ตรงที่อยากให้ระบบเติมให้ · นัดที่ไม่มีเวลา ช่อง {"{เวลา}"} จะว่าง</div>
+      <div className="text-sm text-slate-600 mt-0.5">ระบบเติมคำว่า <b>{AUTO_TAG}</b> ต่อท้ายทุกข้อความที่ส่งเองให้ ไม่ต้องพิมพ์ในช่อง</div>
       <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-3 mt-3">
         {NOTIFY_KINDS.map((k) => (
           <div key={k} className="min-w-0">
@@ -511,7 +512,7 @@ function TemplateCard({ cfg, tomorrow, busy, act, hasTester }: { cfg: NotifyConf
             <textarea className={`${fieldCls} mt-1.5 h-52 leading-snug`} maxLength={TEMPLATE_MAX} value={tpl[k]} onChange={(e) => setTpl({ ...tpl, [k]: e.target.value })} />
             <div className="text-xs text-slate-600 mt-1">ตัวอย่างที่ลูกค้าเห็น:</div>
             <div className="mt-1 text-sm whitespace-pre-wrap bg-[#E7F5E9] border border-emerald-200 rounded-lg px-2.5 py-2 text-slate-900">
-              {renderMessage(tpl[k], { date: tomorrow, time: k === "INSTALL" ? "" : "10:00", customer_name: "คุณตัวอย่าง" }) || "—"}
+              {autoMessage(tpl[k], { date: tomorrow, time: k === "INSTALL" ? "" : "10:00", customer_name: "คุณตัวอย่าง" }) || "—"}
             </div>
             <div className="flex gap-3 mt-1.5 text-sm">
               <button className="text-slate-600 hover:underline" onClick={() => setTpl({ ...tpl, [k]: DEFAULT_TEMPLATES[k] })}>คืนข้อความตั้งต้น</button>

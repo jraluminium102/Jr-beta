@@ -140,6 +140,19 @@ ok("โชว์รูมไม่มีเวลา = ไม่เหลือ�
   ok("หน้าเว็บ: มีสีป้ายของโชว์รูม", /SHOWROOM: "bg-/.test(pg));
 }
 eq("ตั้งค่าเดิมที่บันทึกไว้ (ยังไม่มีโชว์รูม) → โชว์รูมเปิด + ข้อความตั้งต้น · ติดตั้งยังปิดตามเดิม", (() => { const c = L.normConfig({ mode: "TEST", kinds: { ASSESS: true, CLEAR: true, MEASURE: true, INSTALL: false }, templates: { CLEAR: "ก" } }); return [c.kinds.SHOWROOM, c.templates.SHOWROOM, c.templates.CLEAR, c.kinds.INSTALL]; })(), [true, L.DEFAULT_TEMPLATES.SHOWROOM, "ก", false]);
+// ── ป้าย (ข้อความอัตโนมัติ) ท้ายทุกข้อความที่ระบบส่งเอง (เจ้าของ 23 ธ.ค.69: "ขอเพิ่มทุกอันว่า (ข้อความอัตโนมัติ)") ──
+{
+  const A = { date: "2026-12-16", time: "10:00", customer_name: "คุณเอ" };
+  eq("ทุกแบบ: ข้อความที่ส่งเอง = ข้อความเดิม + เว้นบรรทัด + (ข้อความอัตโนมัติ)", L.NOTIFY_KINDS.map((k) => L.autoMessage(L.DEFAULT_TEMPLATES[k], A)), L.NOTIFY_KINDS.map((k) => L.renderMessage(L.DEFAULT_TEMPLATES[k], A) + "\n\n(ข้อความอัตโนมัติ)"));
+  eq("ข้อความที่เจ้าของแก้เองก็ได้ป้าย", L.autoMessage("นัดพรุ่งนี้ {เวลา} ค่ะ", A), "นัดพรุ่งนี้ เวลา 10:00 น. ค่ะ\n\n(ข้อความอัตโนมัติ)");
+  eq("พิมพ์ป้ายไว้ในข้อความเองแล้ว = ไม่เติมซ้ำ", L.autoMessage("(ข้อความอัตโนมัติ) นัดพรุ่งนี้ค่ะ", A), "(ข้อความอัตโนมัติ) นัดพรุ่งนี้ค่ะ");
+  eq("ข้อความว่าง = ยังว่าง (ตัวส่งนับเป็นส่งไม่ได้ ไม่ส่งป้ายเปล่า ๆ)", L.autoMessage("   ", A), "");
+  const pg = read("src/app/(app)/(calm)/line-notify/page.tsx");
+  const svA = read("src/lib/line-server.ts");
+  ok("ตัวส่งจริง + ส่งตัวอย่าง + ตัวอย่างบนหน้าเว็บ ใช้ข้อความแบบมีป้าย", svA.includes("const text = autoMessage(cfg.templates[a.kind], a);") && svA.includes('──────────\\n" + autoMessage(cfg.templates[kind],') && pg.includes("{autoMessage(tpl[k], {"));
+  ok("ปุ่มก๊อปไปส่งเอง (คนส่ง) ไม่มีป้าย", pg.includes("const text = renderMessage(data.config.templates[a.kind], a);"));
+  ok("ข้อความตั้งต้น/ปุ่มคอนเฟิร์มในหน้าคิวงาน ไม่มีป้ายฝังอยู่", L.NOTIFY_KINDS.every((k) => !L.DEFAULT_TEMPLATES[k].includes("ข้อความอัตโนมัติ")));
+}
 eq("เรียงนัด 5 แบบ", L.sortAppts(["INSTALL", "MEASURE", "SHOWROOM", "CLEAR", "ASSESS"].map((kind) => ({ kind, date: "2026-12-16", time: "10:00", customer_name: "ก" }))).map((a) => a.kind), ["ASSESS", "CLEAR", "SHOWROOM", "MEASURE", "INSTALL"]);
 eq("ทุกแบบมีป้ายชื่อ ข้อความตั้งต้น และค่าเปิด/ปิด ครบ", L.NOTIFY_KINDS.map((k) => [typeof L.KIND_LABEL[k], typeof L.DEFAULT_TEMPLATES[k], typeof L.defaultConfig().kinds[k]].join()), L.NOTIFY_KINDS.map(() => "string,string,boolean"));
 eq("ถ่ายผลงาน = ไม่เป็นนัด", L.apptFromQueue(Q({ job_type: "ถ่ายผลงาน" }), cfg), null);

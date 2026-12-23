@@ -601,6 +601,17 @@ export function renderMessage(tpl: string, a: Pick<Appt, "date" | "time" | "cust
     .trim();
 }
 
+/**
+ * ป้ายท้ายข้อความที่ "ระบบส่งเอง" ทุกแบบ (เจ้าของ 23 ธ.ค.69: "ขอเพิ่มทุกอันว่า (ข้อความอัตโนมัติ)")
+ *   เติมตอนส่ง ไม่ได้อยู่ในข้อความที่แก้ได้ — แก้ข้อความ/คืนข้อความตั้งต้นแล้วป้ายไม่หาย · พิมพ์ป้ายไว้ในข้อความเองแล้ว = ไม่เติมซ้ำ
+ *   ปุ่มคอนเฟิร์มในหน้าคิวงาน และปุ่มก๊อปไปส่งเอง (ลูกค้า FB) คนเป็นคนส่ง = ไม่มีป้าย → ใช้ renderMessage ตามเดิม
+ */
+export const AUTO_TAG = "(ข้อความอัตโนมัติ)";
+export function autoMessage(tpl: string, a: Pick<Appt, "date" | "time" | "customer_name">): string {
+  const t = renderMessage(tpl, a);
+  return !t || t.includes(AUTO_TAG) ? t : t + "\n\n" + AUTO_TAG;
+}
+
 /** ข้อความโหมดทดสอบ: ขึ้นหัวบอกว่าของจริงจะถึงใคร */
 export function testWrap(text: string, a: Pick<Appt, "customer_name" | "kind">, toName: string): string {
   return `[ทดสอบ] นัด${KIND_LABEL[a.kind]} · ${a.customer_name || "ไม่มีชื่อ"}\n${toName ? `ของจริงจะส่งถึงไลน์: ${toName}` : "ยังไม่ได้ผูกไลน์ลูกค้า — ถ้าเปิดใช้จริง ลูกค้าคนนี้จะยังไม่ได้รับ"}\n──────────\n${text}`;

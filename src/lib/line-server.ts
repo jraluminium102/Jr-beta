@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { createServiceClient } from "@/lib/supabase/admin";
 import {
   normConfig, defaultConfig, addDays, thaiToday, apptFromQueue, queueKind, sameApptKinds, isQueueKind, apptFromMeasure, installAppts, sortAppts,
-  linksFor, suggestContacts, suggestByPhone, preselectLine, chattedRecently, pairDenied, custPhones, phoneKey, phoneKeys, mergePhones, autoLinkPlan, linkPairKey, AUTO_LINK_BY, renderMessage, testWrap, isSkipped, sendDecision, logKey,
+  linksFor, suggestContacts, suggestByPhone, preselectLine, chattedRecently, pairDenied, custPhones, phoneKey, phoneKeys, mergePhones, autoLinkPlan, linkPairKey, AUTO_LINK_BY, autoMessage, renderMessage, testWrap, isSkipped, sendDecision, logKey,
   INSTALL_PROD_STATUSES, RECENT_CHAT_DAYS, SKIP_USER, TEST_USER_PREFIX,
   type NotifyConfig, type Appt, type ApptView, type LineLink, type LineContact, type LineMatch, type LineMatchContact, type LogRow,
   type QueueRow, type MeasureRow, type InstallProdRow, type InstallAssignRow, type CustomerLite, type JobLite,
@@ -743,7 +743,7 @@ export async function runReminders(opts: { date: string; by: string }): Promise<
     if (skipR.error) { stop = true; res.warnings.push(`เช็ครายการไม่ต้องส่งไม่ได้ — หยุด: ${skipR.error.message}`); break; }
     if (skipR.data?.length) { res.skipped++; continue; }
 
-    const text = renderMessage(cfg.templates[a.kind], a);
+    const text = autoMessage(cfg.templates[a.kind], a);   // ข้อความที่ระบบส่งเอง มีป้าย (ข้อความอัตโนมัติ) ท้ายเสมอ
     if (!text) { res.failed++; continue; }
     // โหมดทดสอบ: ผู้รับ = ผู้ทดสอบ · จดด้วยรหัส "TEST:..." แยกจากการส่งจริง
     const targets = isTest
@@ -809,7 +809,7 @@ export async function sendSample(kind: Appt["kind"], by: string): Promise<PushRe
   const at = await getAccessToken(creds);
   if (!at.token) return { ok: false, status: 0, error: at.error || "ต่อไลน์ไม่ได้", to: "" };
   const date = addDays(thaiToday(), 1);
-  const text = "[ตัวอย่าง] ข้อความที่ลูกค้าจะได้รับ\n──────────\n" + renderMessage(cfg.templates[kind], { date, time: kind === "INSTALL" ? "" : "10:00", customer_name: "คุณตัวอย่าง" });
+  const text = "[ตัวอย่าง] ข้อความที่ลูกค้าจะได้รับ\n──────────\n" + autoMessage(cfg.templates[kind], { date, time: kind === "INSTALL" ? "" : "10:00", customer_name: "คุณตัวอย่าง" });
   const id = crypto.randomUUID();
   const p = await pushText(at.token, cfg.test_user_id, text, id);
   if (p.status === 401) dropAccessToken();
