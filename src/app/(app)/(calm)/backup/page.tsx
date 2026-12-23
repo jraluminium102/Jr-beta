@@ -158,8 +158,11 @@ export default function BackupPage() {
       const a = document.createElement("a");
       a.href = url; a.download = file; document.body.appendChild(a); a.click(); a.remove();
 
-      // ยังไม่จดว่า "สำรองแล้ว" ตรงนี้ — จดตอนคนกดยืนยันว่าเก็บไฟล์แล้ว (confirmSaved) · ดาวน์โหลดโดนบล็อก/กดยกเลิก แถบเตือนต้องไม่หาย
-      setDone({ file, url, bytes: blob.size, tables: summary.length, rows: manifest.total_rows, changed, recorded: false, recording: false, recordErr: "" });
+      // ไฟล์ถึงเครื่องแล้ว = จดว่าสำรองรอบนี้แล้วทันที ไม่ต้องกดยืนยันอีกรอบ
+      //   (เจ้าของ 24 ธ.ค.69: "เมื่อวานโหลดไปแล้ว ทำไมวันนี้ยังขึ้นอีก" — เดิมต้องกด "เก็บไฟล์เรียบร้อยแล้ว" อีกปุ่ม เจ้าของไม่ได้กด แถบเตือนเลยไม่หาย)
+      const d: Done = { file, url, bytes: blob.size, tables: summary.length, rows: manifest.total_rows, changed, recorded: false, recording: true, recordErr: "" };
+      setDone(d);
+      void record(d);
     } catch (e) {
       setErr(errMsg(e));
     } finally {
@@ -167,15 +170,15 @@ export default function BackupPage() {
     }
   }
 
-  async function confirmSaved() {
-    if (!done || done.recorded || done.recording) return;
-    setDone({ ...done, recording: true, recordErr: "" });
+  /** จดว่าสำรองรอบนี้แล้ว (รีเซ็ตรอบเตือน) — เรียกเองทันทีที่ได้ไฟล์ · จดไม่สำเร็จ = มีปุ่มให้กดจดอีกครั้ง */
+  async function record(d: Done) {
+    setDone((x) => (x ? { ...x, recording: true, recordErr: "" } : x));
     try {
-      const r = await api.post<Partial<Info>>("/backup", { tables: done.tables, rows: done.rows, bytes: done.bytes, file: done.file });
+      const r = await api.post<Partial<Info>>("/backup", { tables: d.tables, rows: d.rows, bytes: d.bytes, file: d.file });
       setInfo((s) => (s ? { ...s, ...r.data } : s));
-      setDone((d) => (d ? { ...d, recorded: true, recording: false } : d));
+      setDone((x) => (x ? { ...x, recorded: true, recording: false } : x));
       window.dispatchEvent(new Event("jr-backup-done"));
-    } catch (e) { setDone((d) => (d ? { ...d, recording: false, recordErr: errMsg(e) } : d)); }
+    } catch (e) { setDone((x) => (x ? { ...x, recording: false, recordErr: errMsg(e) } : x)); }
   }
 
   if (loadErr) return (
@@ -246,12 +249,14 @@ export default function BackupPage() {
             {done.changed.length > 0 && <p className="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900">ระหว่างที่สำรอง มีคนบันทึกงานอยู่ ({done.changed.length} ตาราง) ไฟล์ใช้ได้ แต่งานที่บันทึกในช่วงนั้นอาจมาไม่ครบชุด ถ้าอยากให้ครบเป๊ะ กดสำรองอีกครั้งตอนไม่มีคนใช้เว็บ</p>}
             <div className="mt-3 flex flex-wrap items-center gap-2">
               {done.recorded
-                ? <span className="inline-flex items-center gap-1.5 font-semibold"><CheckCircle2 className="w-4 h-4" /> จดแล้วว่าสำรองรอบนี้เรียบร้อย</span>
-                : <button className={`${btnBase} ${btnPrimary} !py-2`} onClick={confirmSaved} disabled={done.recording}><CheckCircle2 className="w-4 h-4" /> {done.recording ? "กำลังจด…" : "เก็บไฟล์เรียบร้อยแล้ว"}</button>}
+                ? <span className="inline-flex items-center gap-1.5 font-semibold"><CheckCircle2 className="w-4 h-4" /> จดแล้วว่าสำรองรอบนี้เรียบร้อย แถบเตือนจะหายไป</span>
+                : done.recording
+                  ? <span className="inline-flex items-center gap-1.5 font-semibold">กำลังจดว่าสำรองแล้ว…</span>
+                  : <button className={`${btnBase} ${btnPrimary} !py-2`} onClick={() => record(done)}><CheckCircle2 className="w-4 h-4" /> จดว่าสำรองแล้ว (กดอีกครั้ง)</button>}
               <a href={done.url} download={done.file} className={`${btnBase} ${btnPlain} !py-2`}><Download className="w-4 h-4" /> ดาวน์โหลดอีกครั้ง</a>
             </div>
-            {!done.recorded && <p className="mt-2 text-emerald-950">เก็บไฟล์เข้าที่แล้วกดปุ่ม "เก็บไฟล์เรียบร้อยแล้ว" ระบบถึงจะนับว่าสำรองรอบนี้แล้ว และเริ่มนับรอบถัดไป</p>}
-            {done.recordErr && <p className="mt-2 text-rose-800">จดไม่สำเร็จ ลองกดอีกครั้ง ({done.recordErr})</p>}
+            <p className="mt-2 text-emerald-950">ไม่เห็นไฟล์ในโฟลเดอร์ดาวน์โหลด กด "ดาวน์โหลดอีกครั้ง" ได้เลย ไม่ต้องสำรองใหม่</p>
+            {done.recordErr && <p className="mt-2 text-rose-800">ได้ไฟล์แล้ว แต่ระบบจดว่าสำรองแล้วไม่สำเร็จ แถบเตือนจะยังอยู่ — กดปุ่ม "จดว่าสำรองแล้ว" อีกครั้ง ({done.recordErr})</p>}
           </div>
         )}
       </div>
