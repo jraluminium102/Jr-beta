@@ -93,7 +93,7 @@ export default async function CoverSheetPrintPage({ params }: { params: { jobId:
           const rows = Math.max(lf.length, PREP_ROWS + mf.length, rf.length, MIN_ROWS);
           const done = new Set(content.prepDone ?? []);
           const midCell = (i: number) => {
-            if (i === 0) return <span style={{ fontWeight: 700, color: "#000" }}>เช็คของเตรียม (ติ๊ก ✓ เมื่อเตรียมแล้ว)</span>;
+            if (i === 0) return <span style={{ fontWeight: 700, color: "#000", whiteSpace: "nowrap", fontSize: 13 }}>เช็คของเตรียม (✓ = เตรียมแล้ว)</span>;
             if (i < PREP_ROWS) return <span style={{ color: "#000", whiteSpace: "nowrap" }}><span style={tickBox}>{done.has(PREP[i - 1]) ? "✓" : ""}</span>{PREP[i - 1]}</span>;
             return <LineCell line={mf[i - PREP_ROWS]} defaultColor={RED} />;
           };
