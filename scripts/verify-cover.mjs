@@ -1,6 +1,6 @@
 // verify-cover.mjs — ล็อกพฤติกรรม auto-fill คอลัมน์ 2 (แจ้งช่าง) / 3 (แจ้งลูกค้า) ของใบปะหน้า
 //   รัน: node scripts/verify-cover.mjs  (import generator จริง ไม่ลอก logic)
-import { buildSideColumns, installerScopeFromNote, customerPrepFromNote, noteBulletsFromDetail, roofPrepLines, lampPrepText } from "../src/lib/cover-sheet/generate.mjs";
+import { buildSideColumns, installerScopeFromNote, customerPrepFromNote, noteBulletsFromDetail, roofPrepLines, lampPrepText, INSTALL_REMINDERS } from "../src/lib/cover-sheet/generate.mjs";
 
 let pass = 0, fail = 0;
 const eq = (name, got, want) => {
@@ -60,6 +60,7 @@ eq("ช่องกลาง = ขอบเขตงาน + ของเตร�
   ["รื้อหลังคาเดิม", ...SHINKO]);
 eq("โคมไฟ: จำนวน + สี", lampPrepText(4, "วอร์มไวท์"), "เตรียม โคมไฟ 4 อัน ไฟสีวอร์มไวท์");
 eq("โคมไฟ: ไม่ใส่สี", lampPrepText("2", ""), "เตรียม โคมไฟ 2 อัน");
+eq("ข้อความเตือนช่าง: 8 ข้อ ไม่ซ้ำ ไม่มีช่องว่างหัวท้าย", [INSTALL_REMINDERS.length, new Set(INSTALL_REMINDERS).size, INSTALL_REMINDERS.every((t) => t && t === t.trim())], [8, 8, true]);
 
 console.log(`\n${fail === 0 ? "✓ PASS" : "✗ FAIL"}  ${pass}/${pass + fail}`);
 process.exit(fail === 0 ? 0 : 1);

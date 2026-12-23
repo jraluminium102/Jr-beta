@@ -14,7 +14,7 @@ import type {
 import { EMPTY_CONTENT, WARN_PRESETS, effectiveHl } from "@/lib/cover-sheet/types";
 import { HIGHLIGHT_HEX, nextHighlight } from "@/lib/highlight-colors";
 // ของที่ช่างต้องเตรียม — รายการ/ข้อความมาจากที่เดียวกับตัวสร้างอัตโนมัติ
-import { ROOF_PREP, PREP_EXTRAS, LAMP_COLORS, prepText, lampPrepText, roofPrepKeys } from "@/lib/cover-sheet/generate.mjs";
+import { ROOF_PREP, PREP_EXTRAS, LAMP_COLORS, INSTALL_REMINDERS, prepText, lampPrepText, roofPrepKeys } from "@/lib/cover-sheet/generate.mjs";
 
 const COLOR_HEX: Record<CoverColor, string> = { "": "#111827", red: "#c00000", blue: "#1a56db", green: "#15803d" };
 const COLOR_LABEL: Record<CoverColor, string> = { "": "ดำ", red: "แดง", blue: "น้ำเงิน", green: "เขียว" };
@@ -196,6 +196,12 @@ export default function CoverSheetEditorPage({ params }: { params: { jobId: stri
   const toggleExtra = (name: string) => {
     if (!extraOn(name)) { addMid([prepText(name)]); return; }
     setContent((c) => ({ ...c, mid: c.mid.filter((l) => !(l.text ?? "").trim().startsWith(prepText(name))) }));
+  };
+  // ข้อความเตือนช่าง (เจ้าของ 23 ธ.ค.69) — เลือกได้หลายข้อ · จิ้มซ้ำ = เอาบรรทัดนั้นออก
+  const reminderOn = (t: string) => midTexts.includes(t);
+  const toggleReminder = (t: string) => {
+    if (!reminderOn(t)) { addMid([t]); return; }
+    setContent((c) => ({ ...c, mid: c.mid.filter((l) => (l.text ?? "").trim() !== t) }));
   };
   const lampN = Math.max(0, Math.round(Number(lampCount) || 0));
   const addLamp = () => {
@@ -540,6 +546,21 @@ export default function CoverSheetEditorPage({ params }: { params: { jobId: stri
                         );
                       })}
                     </div>
+                  </div>
+                </div>
+                {/* ตัวช่วย "ข้อความเตือนช่าง" — เลือกได้หลายข้อ ลงเป็นบรรทัดในช่องล่าง */}
+                <div className="mb-2 rounded-lg bg-sky-50 border border-sky-200 p-2.5">
+                  <div className="text-[12px] font-semibold text-sky-800 mb-1.5">📌 ข้อความเตือนช่าง (จิ้มเลือกได้หลายข้อ · จิ้มซ้ำ = เอาออก)</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(INSTALL_REMINDERS as string[]).map((t) => {
+                      const on = reminderOn(t);
+                      return (
+                        <button key={t} type="button" onClick={() => toggleReminder(t)} aria-pressed={on}
+                          className={`text-left rounded-lg px-3 py-1.5 min-h-[36px] border text-[13px] ${on ? "bg-sky-600 text-white border-sky-600" : "bg-white text-gray-800 border-gray-300 hover:border-sky-400"}`}>
+                          {on ? "✓ " : ""}{t}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
                 <div className="space-y-1.5">
