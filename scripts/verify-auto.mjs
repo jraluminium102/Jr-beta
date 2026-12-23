@@ -1593,6 +1593,27 @@ console.log(NL + "═══ 🦟 มุ้งเฟรมเล็ก/ใหญ�
   for (const f2 of ["src/components/Calculator40Client.tsx", "src/lib/calculator40/pane-calc.ts"]) ok(`${f2}: ส่งสีบานให้มุ้ง (colorOpt)`, /computeMosquitoR4\([\s\S]{0,400}colorOpt/.test(fs.readFileSync(f2, "utf8")));
 }
 
+// ── 🦟 มุ้งนิรภัย การ์ดของตัวเองในหมวดมุ้ง (เจ้าของสั่ง 23 ธ.ค.69) — สูตรชีตราคามุ้ง แถว 15/21 + คิดทุนแถว 47–52 ──
+console.log(NL + "═══ 🦟 มุ้งนิรภัย (23 ธ.ค.69) ═══");
+{
+  const p = PRODUCTS.screen_safety;
+  ok("มุ้งนิรภัย: อยู่หมวดมุ้ง โชว์ในตัวเลือก ชื่อ 'มุ้งนิรภัย'", !!p && p.group === 5 && !p.pickerHide && p.name === "มุ้งนิรภัย");
+  ok("มุ้งนิรภัย: ค่าแรงใช้แถว 'มุ้งนิรภัย' ของไฟล์ (ผลิต 176 · ติดตั้ง 110 ต่อใบ)", p.laborKey === "มุ้งนิรภัย" && PB.LABOR["มุ้งนิรภัย"].pBase === 176 && PB.LABOR["มุ้งนิรภัย"].iBase === 110);
+  for (const [w, h, n] of [[200, 200, 2], [600, 300, 3], [100, 200, 1]]) {
+    const r = C("screen_safety", { w, h, p: n, color: "white", colorKey: "white" });
+    const L = (re) => r.lines.filter((l) => re.test(l.name || ""));
+    const sw = w / n / 100, H = h / 100;
+    const post = L(/^เสา/)[0], cross = L(/^ขวาง/)[0], rub = L(/ยางอัด/)[0], fab = L(/นิรภัย 304/)[0];
+    ok(`มุ้งนิรภัย ${w}×${h}×${n}: เสา N×2×สูง÷6 · ขวาง N×2×กว้างบาน÷6 (ไม่ปัด)`, Math.abs(post.qty - n * 2 * H / 6) < 0.01 && Math.abs(cross.qty - n * 2 * sw / 6) < 0.01, post.qty + " / " + cross.qty);
+    ok(`มุ้งนิรภัย ${w}×${h}×${n}: ยางอัด N×2×(กว้างบาน+สูง) × 5 · ผ้านิรภัย พื้นที่ × 650`, Math.abs(rub.qty - n * 2 * (sw + H)) < 0.01 && rub.unitPrice === 5 && Math.abs(fab.qty - w * h / 1e4) < 0.01 && fab.unitPrice === 650, rub.qty + "×" + rub.unitPrice + " / " + fab.qty + "×" + fab.unitPrice);
+    const big = C("screen_big", { w, h, p: n, material: "ไฟเบอร์", color: "white", colorKey: "white" }).sell.withInstall;
+    ok(`มุ้งนิรภัย ${w}×${h}×${n}: มีราคา และแพงกว่ามุ้งเฟรมใหญ่ผ้าไฟเบอร์ (${r.sell.withInstall} > ${big})`, r.sell.withInstall > big && big > 0);
+  }
+  const sw2 = (ck) => C("screen_safety", { w: 200, h: 200, p: 2, color: ck, colorKey: ck }).sell.withInstall;
+  ok(`มุ้งนิรภัย: ราคาตามสีกรอบ ขาว < เทา < ลายไม้ (${sw2("white")} / ${sw2("sahara")} / ${sw2("wood_teak")})`, sw2("white") < sw2("sahara") && sw2("sahara") < sw2("wood_teak"));
+  ok("มุ้งเฟรมใหญ่ยังเลือกผ้านิรภัยได้ (ใบเก่าเปิดได้ ราคาเดิม)", PRODUCTS.screen_big.materials.includes("นิรภัยสแตน 304"));
+}
+
 // ── ⚡ งานไฟส่องสว่าง กันสาด/ราวกันตก/กลาสเฮ้าส์ (เจ้าของสั่ง 6 พ.ย.69) ──
 console.log(NL + "═══ ⚡ งานไฟ: ไฟเส้น LED / ดาวน์ไลท์ / ปลั๊ก / สวิตซ์ / โคม (6 พ.ย.69) ═══");
 {
