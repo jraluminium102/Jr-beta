@@ -61,20 +61,28 @@ export function feeBucket(e: FeeRow): FeeBucket | null {
 //     ยกเลิกค่าประเมิน   = คิวที่มีค่าประเมินถูกกดยกเลิกทั้งหมด (ไม่เก็บแล้ว) · คิวที่ซ่อนไว้ ยังนับเป็น รอค่าประเมิน
 //     null (ไม่โชว์ป้าย) = คิวที่ยังไม่ติ๊กเป็นคิวก่อน พ.ย.69 ทั้งหมด — ตอนนั้นยังไม่ได้ใช้ช่องติ๊กชำระ
 //                        (ก.ย.–ต.ค.69 ไม่มีคิวไหนติ๊กเลย) แยกไม่ได้ว่ายังไม่จ่ายจริงหรือแค่ไม่ได้ติ๊ก → ไม่เดา
-export type FeeStatus = "NONE" | "WAITING" | "PAID" | "VOID";
+//     ยังไม่ส่งเลขบัญชีให้ลูกค้า = เข้าประเมินไปแล้ว (ถึงวันคิวแล้ว) แต่หน้าคิวยังไม่ได้กดอะไรเลย — ช่องชำระว่าง ยังไม่ติ๊กจ่าย
+//                        (เจ้าของ 23 ธ.ค.69: "ถ้าหน้าคิวประเมินยังไม่กดอะไรเลยหลังเข้าประเมิน ให้ขึ้นว่า ยังไม่ส่งเลขบัญชีให้ลูกค้าเลย จะได้ช่วยกันตาม")
+//                        มาก่อน "รอค่าประเมิน" — งานที่มีหลายคิว ถ้ามีคิวไหนยังไม่ส่งเลข ขึ้นป้ายนี้ · คิวล่วงหน้าที่ยังไม่กดอะไร = รอค่าประเมิน ตามเดิม
+export type FeeStatus = "NONE" | "NOT_SENT" | "WAITING" | "PAID" | "VOID";
 export const FEE_STATUS_TH: Record<FeeStatus, string> = {
   NONE: "ไม่มีค่าประเมิน",
+  NOT_SENT: "ยังไม่ส่งเลขบัญชีให้ลูกค้า",
   WAITING: "รอค่าประเมิน",
   PAID: "จ่ายค่าประเมินแล้ว",
   VOID: "ยกเลิกค่าประเมิน",
 };
-export function feeStatusOf(rows: (FeeRow & { created_at?: string | null })[], trackedFrom: string = FEE_CHECK_FROM): FeeStatus | null {
+/** วันนี้ตามเวลาไทย (YYYY-MM-DD) */
+export const feeThaiToday = (now: number = Date.now()): string => new Date(now + 7 * 3600_000).toISOString().slice(0, 10);
+export function feeStatusOf(rows: (FeeRow & { created_at?: string | null })[], trackedFrom: string = FEE_CHECK_FROM, today: string = feeThaiToday()): FeeStatus | null {
   const all = rows.filter((e) => feeBucket(e) !== null);
   const withFee = all.filter((e) => feeBucket(e) !== "VOID");
   if (withFee.length === 0) return all.length > 0 ? "VOID" : "NONE";
   const unpaid = withFee.filter((e) => feeBucket(e) !== "PAID");
   if (unpaid.length === 0) return "PAID";
-  return unpaid.some((e) => String(e.queue_date ?? e.created_at ?? "").slice(0, 10) >= trackedFrom) ? "WAITING" : null;
+  const tracked = unpaid.filter((e) => String(e.queue_date ?? e.created_at ?? "").slice(0, 10) >= trackedFrom);
+  if (tracked.length === 0) return null;
+  return tracked.some((e) => feeBucket(e) === "TODO" && feeIsDue(e, today)) ? "NOT_SENT" : "WAITING";
 }
 
 const dayNum = (iso: string) => Math.round(Date.parse(iso.slice(0, 10) + "T00:00:00Z") / 86400000);

@@ -46,5 +46,23 @@ const ui = fs.readFileSync(path.join(root, "src/components/queue/FeeCheck.tsx"),
 ok("หน้าจอ: ตั้งต้น = ทุกคิวที่เข้าประเมินไปแล้ว (ไม่ใช่ เมื่อวาน–วันนี้)", /useState<"ALL" \| "TODAY">\("ALL"\)/.test(ui) && /askMode === "TODAY" \? today : FEE_CHECK_FROM/.test(ui) && !/yesterday|YESTERDAY/.test(ui));
 ok("หน้าจอ: ส่งถึงวันนี้เท่านั้น (ไม่รวมคิวล่วงหน้า)", ui.includes("feeAskGroups(rows, askStart, today)"));
 
+// ── ป้ายในหน้าใบเสนอราคา · เช็คลิสต์: "ยังไม่ส่งเลขบัญชีให้ลูกค้า" (เจ้าของ 23 ธ.ค.69) ──
+{
+  const st = (...r) => F.feeStatusOf(r, F.FEE_CHECK_FROM, TODAY);
+  eq("เข้าประเมินไปแล้ว + ยังไม่กดอะไรเลย = ยังไม่ส่งเลขบัญชี", st(q("ก", "2026-12-17")), "NOT_SENT");
+  eq("คิววันนี้ + ยังไม่กดอะไร = ยังไม่ส่งเลขบัญชี", st(q("ก", TODAY)), "NOT_SENT");
+  eq("คิวล่วงหน้า + ยังไม่กดอะไร = รอค่าประเมิน (ยังไม่ถึงเวลาตาม)", st(q("ก", "2026-12-22", { status: "CONFIRMED" })), "WAITING");
+  eq("กดส่งเลขแล้ว รอโอน = รอค่าประเมิน", st(q("ก", "2026-12-17", { payment: F.FEE_WAITING })), "WAITING");
+  eq("เลือกวิธีชำระแล้วแต่ยังไม่ติ๊ก = รอค่าประเมิน", st(q("ก", "2026-12-17", { payment: "มัดจำหน้างาน" })), "WAITING");
+  eq("ซ่อนไว้ = รอค่าประเมิน (ไม่ใช่ยังไม่ส่งเลข)", st(q("ก", "2026-12-01", { payment: F.FEE_HIDDEN })), "WAITING");
+  eq("ติ๊กจ่ายแล้ว / ยกเลิกค่าประเมิน / ไม่มีค่าประเมิน / คิวยกเลิก = ไม่เปลี่ยน", [st(q("ก", "2026-12-17", { fee_paid: true })), st(q("ก", "2026-12-17", { payment: F.FEE_VOID })), st(q("ก", "2026-12-17", { assess_fee: 0 })), st(q("ก", "2026-12-17", { status: "CANCELLED" }))], ["PAID", "VOID", "NONE", "NONE"]);
+  eq("งานมีหลายคิว: คิวหนึ่งส่งเลขแล้ว อีกคิวเข้าไปแล้วยังไม่กด = ยังไม่ส่งเลขบัญชี", st(q("ก", "2026-12-10", { payment: F.FEE_WAITING }), q("ก", "2026-12-17")), "NOT_SENT");
+  eq("งานมีหลายคิว: คิวที่จ่ายแล้ว + คิวที่เข้าไปแล้วยังไม่กด = ยังไม่ส่งเลขบัญชี", st(q("ก", "2026-12-10", { fee_paid: true }), q("ก", "2026-12-17")), "NOT_SENT");
+  eq("คิวก่อน พ.ย.69 ที่ยังไม่ติ๊ก = ไม่โชว์ป้าย ตามเดิม (ไม่เดา)", st(q("ก", "2026-10-10")), null);
+  eq("ไม่ส่งวันนี้เข้ามา = ใช้วันนี้ตามเวลาไทย", [F.feeThaiToday(Date.parse("2026-12-23T18:30:00Z")), F.feeThaiToday(Date.parse("2026-12-23T16:59:00Z"))], ["2026-12-24", "2026-12-23"]);
+  eq("ข้อความป้าย", F.FEE_STATUS_TH.NOT_SENT, "ยังไม่ส่งเลขบัญชีให้ลูกค้า");
+  const tag = fs.readFileSync(path.join(root, "src/components/FeeStatusTag.tsx"), "utf8");
+  ok("ป้ายสีแดง แยกจากป้ายรอค่าประเมิน (ส้ม)", /NOT_SENT: "bg-rose-100/.test(tag) && /WAITING: "bg-orange-100/.test(tag));
+}
 console.log(`verify-fee-ask: ผ่าน ${pass} · ไม่ผ่าน ${fail}`);
 process.exit(fail ? 1 : 0);
