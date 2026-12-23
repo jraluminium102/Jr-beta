@@ -14,7 +14,7 @@ import type {
 import { EMPTY_CONTENT, WARN_PRESETS, effectiveHl } from "@/lib/cover-sheet/types";
 import { HIGHLIGHT_HEX, nextHighlight } from "@/lib/highlight-colors";
 // ของที่ช่างต้องเตรียม — รายการ/ข้อความมาจากที่เดียวกับตัวสร้างอัตโนมัติ
-import { ROOF_PREP, PREP_EXTRAS, LAMP_COLORS, INSTALL_REMINDERS, prepText, lampPrepText, roofPrepKeys } from "@/lib/cover-sheet/generate.mjs";
+import { ROOF_PREP, PREP_EXTRAS, LAMP_COLORS, INSTALL_REMINDERS, PREP_CHECKLIST, prepText, lampPrepText, roofPrepKeys } from "@/lib/cover-sheet/generate.mjs";
 
 const COLOR_HEX: Record<CoverColor, string> = { "": "#111827", red: "#c00000", blue: "#1a56db", green: "#15803d" };
 const COLOR_LABEL: Record<CoverColor, string> = { "": "ดำ", red: "แดง", blue: "น้ำเงิน", green: "เขียว" };
@@ -107,6 +107,7 @@ export default function CoverSheetEditorPage({ params }: { params: { jobId: stri
       left: c?.left ?? [],
       mid: (c?.mid ?? []).filter((l) => (l.text ?? "").trim()), // ของเก่าจาก textarea มีบรรทัดว่างแทรก — ตัดทิ้ง (พิมพ์ก็ไม่โชว์อยู่แล้ว)
       right: c?.right ?? [],
+      prepDone: c?.prepDone ?? [],
     };
     setMode(loadedMode);
     setContent(loadedContent);
@@ -197,6 +198,12 @@ export default function CoverSheetEditorPage({ params }: { params: { jobId: stri
     if (!extraOn(name)) { addMid([prepText(name)]); return; }
     setContent((c) => ({ ...c, mid: c.mid.filter((l) => !(l.text ?? "").trim().startsWith(prepText(name))) }));
   };
+  // เช็คของเตรียม — รายการตายตัวขึ้นทุกใบ · ติ๊ก = เตรียมแล้ว (พิมพ์ออกมาเป็นช่องติ๊ก)
+  const prepDone = content.prepDone ?? [];
+  const togglePrep = (t: string) => setContent((c) => {
+    const cur = c.prepDone ?? [];
+    return { ...c, prepDone: cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t] };
+  });
   // ข้อความเตือนช่าง (เจ้าของ 23 ธ.ค.69) — เลือกได้หลายข้อ · จิ้มซ้ำ = เอาบรรทัดนั้นออก
   const reminderOn = (t: string) => midTexts.includes(t);
   const toggleReminder = (t: string) => {
@@ -476,6 +483,19 @@ export default function CoverSheetEditorPage({ params }: { params: { jobId: stri
               <div className="rounded-2xl bg-white border border-black/10 shadow-sm p-4">
                 <div className="font-bold text-[#c00000] text-[13.5px] mb-1 underline underline-offset-2">รายละเอียด แจ้งช่างตอนติดตั้ง</div>
                 <div className="text-[11px] text-gray-400 mb-2">กรอกเอง หรือจิ้มตัวช่วยด้านล่าง — 1 บรรทัด/โน้ต (เช่น พี่เนียน วัดงาน) · เลือกสีตัวอักษร/ไฮไลต์ได้ทีละบรรทัด · Enter = บรรทัดใหม่</div>
+                {/* เช็คของเตรียม — ขึ้นทุกใบ บนสุดของช่องกลางในใบพิมพ์ */}
+                <div className="mb-2 rounded-lg bg-gray-50 border border-gray-300 p-2.5">
+                  <div className="text-[12px] font-semibold text-gray-800">☑ เช็คของเตรียม — ขึ้นบนสุดของช่องนี้ทุกใบ</div>
+                  <div className="text-[11.5px] text-gray-500 mb-1.5">ติ๊กข้อที่เตรียมแล้ว · ข้อที่ยังไม่ติ๊กพิมพ์ออกเป็นช่องว่างไว้ติ๊กด้วยปากกา</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3">
+                    {(PREP_CHECKLIST as string[]).map((t) => (
+                      <label key={t} className="flex items-center gap-2 min-h-[36px] text-[13.5px] text-gray-900 cursor-pointer">
+                        <input type="checkbox" checked={prepDone.includes(t)} onChange={() => togglePrep(t)} className="w-[18px] h-[18px] shrink-0 accent-emerald-600" />
+                        <span>{t}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
                 {/* ตัวช่วย "วัดงาน" — กรอกคนวัด+วันที่(จิ้มปฏิทิน) กด+เพิ่ม → แทรก "พี่..วัดงาน วว/ดด/ปปปป" บนสุด */}
                 <div className="mb-2 rounded-lg bg-rose-50 border border-rose-200 p-2.5">
                   <div className="text-[12px] font-semibold text-rose-700 mb-1.5">📏 ใส่วันวัดงาน (เขียนให้อัตโนมัติ)</div>

@@ -29,6 +29,7 @@ const contentSchema = z.object({
   warnings: z.array(z.string().max(200)).max(20).optional().default([]),
   left: z.array(lineSchema).default([]),
   mid: z.array(lineSchema).default([]),
+  prepDone: z.array(z.string().max(200)).max(50).optional().default([]),   // เช็คของเตรียม — ข้อที่ติ๊กแล้ว
   right: z.array(lineSchema).default([]),
 });
 
