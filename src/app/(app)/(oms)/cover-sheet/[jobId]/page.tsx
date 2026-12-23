@@ -490,7 +490,7 @@ export default function CoverSheetEditorPage({ params }: { params: { jobId: stri
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3">
                     {(PREP_CHECKLIST as string[]).map((t) => (
                       <label key={t} className="flex items-center gap-2 min-h-[36px] text-[13.5px] text-gray-900 cursor-pointer">
-                        <input type="checkbox" checked={prepDone.includes(t)} onChange={() => togglePrep(t)} className="w-[18px] h-[18px] shrink-0 accent-emerald-600" />
+                        <input type="checkbox" checked={prepDone.includes(t)} onChange={() => togglePrep(t)} style={{ colorScheme: "light" }} className="w-[18px] h-[18px] shrink-0 accent-emerald-600" />
                         <span>{t}</span>
                       </label>
                     ))}
