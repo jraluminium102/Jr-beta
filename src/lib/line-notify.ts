@@ -2,19 +2,21 @@
  * แจ้งเตือนลูกค้าทางไลน์ก่อนวันนัด (0180) — ตรรกะล้วน ไม่แตะฐานข้อมูล/เครือข่าย (ทดสอบด้วย scripts/verify-line-notify.mjs)
  *   เจ้าของสั่ง 14 ธ.ค.69: เตือนก่อนถึงวัน ประเมิน / วัดจริง / ติดตั้ง
  *
- *   นัด 3 แหล่ง:
+ *   นัด 4 แบบ:
  *     ASSESS  = คิวงาน ประเภท "ประเมินหน้างาน" ที่สถานะ "ยืนยัน" (รอ/เสนอ = ลูกค้ายังไม่ตกลงวัน → ไม่ส่ง)
+ *     CLEAR   = คิวงาน ประเภท "เคลียร์แบบ" (เจ้าของ 23 ธ.ค.69) — เงื่อนไขเดียวกับ ASSESS แต่ข้อความคนละแบบ (แบบเดียวกับปุ่มคอนเฟิร์มของคิวเคลียร์แบบ)
+ *               คิวประเภทอื่น (โชว์รูม / อื่น ๆ) ยังไม่ส่ง
  *     MEASURE = นัดวัดจริง (งานผลิตสถานะรอวัด ที่ตั้งวันนัดวัดแล้ว)
  *     INSTALL = วันติดตั้งที่ตั้งไว้ในหน้าผลิต + คิวช่างในปฏิทินติดตั้ง (วันแรกของแต่ละช่วง)
  *   ผู้รับ = ไลน์ที่พนักงานกดผูกไว้กับลูกค้า (เบอร์โทรเบอร์แรก หรือรหัสลูกค้าตรงกัน)
  *   ⚠ แก้ไฟล์นี้ต้องรัน node scripts/verify-line-notify.mjs
  */
 import { primaryPhoneDigits, parsePhones } from "./phone";
-import { assessConfirmText } from "./queue-confirm";
+import { assessConfirmText, otherConfirmText } from "./queue-confirm";
 
-export type NotifyKind = "ASSESS" | "MEASURE" | "INSTALL";
-export const NOTIFY_KINDS: NotifyKind[] = ["ASSESS", "MEASURE", "INSTALL"];
-export const KIND_LABEL: Record<NotifyKind, string> = { ASSESS: "ประเมินหน้างาน", MEASURE: "วัดจริง", INSTALL: "ติดตั้ง" };
+export type NotifyKind = "ASSESS" | "CLEAR" | "MEASURE" | "INSTALL";
+export const NOTIFY_KINDS: NotifyKind[] = ["ASSESS", "CLEAR", "MEASURE", "INSTALL"];
+export const KIND_LABEL: Record<NotifyKind, string> = { ASSESS: "ประเมินหน้างาน", CLEAR: "เคลียร์แบบ", MEASURE: "วัดจริง", INSTALL: "ติดตั้ง" };
 
 /** OFF = ไม่ส่งอะไร · TEST = ส่งเข้าไลน์ผู้ทดสอบแทนลูกค้า · LIVE = ส่งถึงลูกค้าจริง */
 export type NotifyMode = "OFF" | "TEST" | "LIVE";
@@ -35,6 +37,8 @@ export const TEMPLATE_MAX = 1000;
 export const DEFAULT_TEMPLATES: Record<NotifyKind, string> = {
   // เหมือนปุ่ม "คอนเฟิร์ม" ในหน้าคิวงานทุกตัวอักษร (เจ้าของสั่ง 17 ธ.ค.69) · ระบบส่งก่อนนัด 1 วันเสมอ จึงเป็น "วันพรุ่งนี้"
   ASSESS: assessConfirmText("วันพรุ่งนี้", "{เวลาประมาณ}"),
+  // เหมือนปุ่ม "คอนเฟิร์ม" ของคิวเคลียร์แบบในหน้าคิวงานทุกตัวอักษร (เจ้าของสั่ง 23 ธ.ค.69)
+  CLEAR: otherConfirmText("วันพรุ่งนี้", "{เวลาประมาณ}"),
   // เจ้าของสั่ง 17 ธ.ค.69: เปลี่ยนเป็น "ค่ะ" สั้นกระชับ โทนผู้หญิงพูด ตัดบรรทัดเลื่อนนัดออก
   MEASURE:
     "สวัสดีค่ะ แจ้งเตือนนัดวัดขนาดหน้างานจริงนะคะ 📏\n" +
@@ -69,7 +73,7 @@ export function defaultConfig(): NotifyConfig {
   return {
     mode: "OFF",
     // ติดตั้ง = ปิดไว้ก่อน (เจ้าของ 14 ธ.ค.69: "ติดตั้งยังไม่ต้องแจ้งเอง ขอคิดก่อน") — เปิดได้ที่หน้าเว็บ
-    kinds: { ASSESS: true, MEASURE: true, INSTALL: false },
+    kinds: { ASSESS: true, CLEAR: true, MEASURE: true, INSTALL: false },
     include_pending: false,
     templates: { ...DEFAULT_TEMPLATES },
     test_user_id: "",
@@ -161,6 +165,11 @@ export type Appt = {
   blocked: string;
   /** ลูกค้าติดต่อทาง FB/IG = ระบบไม่ผูกไลน์ ไม่ส่ง · พนักงานส่งข้อความบอกเอง (เจ้าของ 17 ธ.ค.69) */
   manual?: boolean;
+  /**
+   * ผูกไลน์ "ใหม่" ให้นัดนี้ด้วยเบอร์อย่างเดียว ไม่ติดรหัสลูกค้า — คิวเคลียร์แบบที่เบอร์บนคิวไม่ใช่เบอร์ที่รู้จักของลูกค้าเจ้าของงาน
+   *   (เช่น เบอร์ผู้รับเหมา/ดีไซเนอร์) ถ้าติดรหัสลูกค้าไปด้วย คนนั้นจะได้ข้อความนัดวัดจริง/ติดตั้งของลูกค้าทุกงานไปด้วย
+   */
+  phone_only_link?: boolean;
   /** เบอร์แรกของคิวก่อน ๆ / ทะเบียน ของลูกค้ารายเดียวกัน — ผูกไลน์ตอนประเมินครั้งเดียว ใช้ต่อถึงวัดจริง/ติดตั้ง แม้เบอร์บนงานถูกแก้ */
   link_phones?: string[];
 };
@@ -190,19 +199,34 @@ export function phoneKeys(...raws: (string | null | undefined)[]): string[] {
 }
 
 const ASSESS_TYPES = new Set(["", "ประเมินหน้างาน", "ประเมิน"]);
+const CLEAR_TYPE = "เคลียร์แบบ";
+/**
+ * แบบของนัดที่ถือว่าเป็น "นัดเดียวกัน" ในประวัติการส่ง — ประเมิน กับ เคลียร์แบบ มาจากคิวใบเดียวกัน (ref_id = รหัสคิว)
+ *   แก้ประเภทคิวหลังส่งไปแล้ว/หลังตั้ง "ไม่ต้องส่ง" ต้องไม่ทำให้ลูกค้าได้ข้อความรอบสอง (ข้อความ 2 แบบไม่เหมือนกัน กันด้วยข้อความซ้ำไม่ได้)
+ */
+export function sameApptKinds(kind: string): string[] {
+  return kind === "ASSESS" ? ["ASSESS", "CLEAR"] : kind === "CLEAR" ? ["CLEAR", "ASSESS"] : [kind];
+}
+
+/** ประเภทคิว → แบบของการแจ้งเตือน · ประเภทที่ระบบไม่ส่ง (โชว์รูม / อื่น ๆ) = null */
+export function queueKind(jobType: string | null | undefined): "ASSESS" | "CLEAR" | null {
+  const jt = String(jobType ?? "").trim();
+  return ASSESS_TYPES.has(jt) ? "ASSESS" : jt === CLEAR_TYPE ? "CLEAR" : null;
+}
 
 export type QueueRow = {
   id: string; status: string | null; queue_date: string | null; queue_time: string | null;
   job_type: string | null; customer_name: string | null; tel: string | null;
-  line_contact?: string | null; contact_channel?: string | null; target_customer_id?: number | null;
+  line_contact?: string | null; contact_channel?: string | null; target_customer_id?: number | null; target_job_id?: string | null;
   sales?: { name?: string | null } | null;
   job?: { customer_id?: number | null; job_code?: string | null } | null;
 };
 
-/** คิวงาน → นัดประเมิน (ไม่ใช่คิวประเมิน / ยกเลิก / เสร็จแล้ว / ไม่มีวัน = null) */
+/** คิวงาน → นัดประเมิน หรือ นัดเคลียร์แบบ (ประเภทอื่น / ยกเลิก / เสร็จแล้ว / ไม่มีวัน = null) */
 export function apptFromQueue(q: QueueRow, cfg: Pick<NotifyConfig, "include_pending">, cust?: CustomerLite | null): Appt | null {
   if (!q || !isIso(q.queue_date)) return null;
-  if (!ASSESS_TYPES.has(String(q.job_type ?? "").trim())) return null;
+  const kind = queueKind(q.job_type);
+  if (!kind) return null;
   const st = String(q.status ?? "");
   if (st === "CANCELLED" || st === "DONE") return null;
   let blocked = "";
@@ -210,8 +234,10 @@ export function apptFromQueue(q: QueueRow, cfg: Pick<NotifyConfig, "include_pend
   else if (st === "PENDING" && !cfg.include_pending) blocked = "สถานะยังเป็น \"รอ\" (ส่งเฉพาะคิวที่ยืนยันแล้ว)";
   else if (st !== "CONFIRMED" && st !== "PENDING") blocked = "สถานะคิวไม่รู้จัก";
   const ch = manualChannel(q.contact_channel);
+  const pk = phoneKey(q.tel);
+  const strangerPhone = kind === "CLEAR" && !!pk && !(cust ? custPhones(cust) : []).includes(pk);
   return {
-    kind: "ASSESS", ref_id: String(q.id), date: q.queue_date, time: fmtTime(q.queue_time),
+    kind, ref_id: String(q.id), date: q.queue_date, time: fmtTime(q.queue_time),
     customer_name: String(q.customer_name ?? "").trim(), code: String(q.job?.job_code ?? ""),
     who: String(q.sales?.name ?? "").trim(),
     phone_key: phoneKey(q.tel),
@@ -220,6 +246,7 @@ export function apptFromQueue(q: QueueRow, cfg: Pick<NotifyConfig, "include_pend
     line_hint: String(q.line_contact ?? "").trim(),
     blocked: blocked || (ch ? manualMsg(ch) : ""),
     ...(ch ? { manual: true } : {}),
+    ...(strangerPhone ? { phone_only_link: true } : {}),
     ...(cust ? { link_phones: custPhones(cust) } : {}),
   };
 }
@@ -336,7 +363,7 @@ export function installAppts(
 
 /** เรียงนัด: วัน → เวลา (ไม่มีเวลาไว้ท้าย) → ประเภท → ชื่อ */
 export function sortAppts(list: Appt[]): Appt[] {
-  const kindOrder: Record<NotifyKind, number> = { ASSESS: 0, MEASURE: 1, INSTALL: 2 };
+  const kindOrder: Record<NotifyKind, number> = { ASSESS: 0, CLEAR: 1, MEASURE: 2, INSTALL: 3 };
   return [...list].sort((a, b) =>
     a.date.localeCompare(b.date) ||
     (a.time || "99").localeCompare(b.time || "99") ||
@@ -501,7 +528,7 @@ export type AutoLink = { line_user_id: string; phone_key: string | null; custome
  *   ชื่อไลน์ไม่ถูกใช้ตัดสิน
  */
 export function autoLinkPlan<C extends { line_user_id: string; phones?: string | null; following?: boolean }>(
-  appts: Pick<Appt, "phone_key" | "phone_all" | "customer_id" | "customer_name" | "manual" | "link_phones">[], contacts: C[], links: LineLink[], deny: string[] = [],
+  appts: Pick<Appt, "phone_key" | "phone_all" | "customer_id" | "customer_name" | "manual" | "link_phones" | "phone_only_link">[], contacts: C[], links: LineLink[], deny: string[] = [],
 ): AutoLink[] {
   const out = new Map<string, AutoLink>();
   for (const a of appts ?? []) {
@@ -513,10 +540,11 @@ export function autoLinkPlan<C extends { line_user_id: string; phones?: string |
     if (ids.length !== 1) continue;
     if (pairDenied(ids[0], a, deny)) continue;
     const typedFirst = !!a.phone_key && hit.some((c) => String(c.phones ?? "").split(/\s+/).includes(a.phone_key));
-    if (!typedFirst && a.customer_id == null) continue;
+    const cid = a.phone_only_link ? null : a.customer_id;
+    if (!typedFirst && cid == null) continue;
     const phone = typedFirst ? a.phone_key : null;
-    const key = linkPairKey(ids[0], phone, a.customer_id);
-    if (!out.has(key)) out.set(key, { line_user_id: ids[0], phone_key: phone, customer_id: a.customer_id, label: a.customer_name });
+    const key = linkPairKey(ids[0], phone, cid);
+    if (!out.has(key)) out.set(key, { line_user_id: ids[0], phone_key: phone, customer_id: cid, label: a.customer_name });
   }
   return [...out.values()];
 }
@@ -579,7 +607,8 @@ export const SKIP_USER = "*";
 export const logKey = (kind: string, ref: string, date: string, user: string) => `${kind}|${ref}|${date}|${user}`;
 
 export function isSkipped(a: Pick<Appt, "kind" | "ref_id" | "date">, logs: LogRow[]): boolean {
-  return (logs ?? []).some((l) => l.kind === a.kind && l.ref_id === a.ref_id && l.appt_date === a.date && l.line_user_id === SKIP_USER && l.status === "SKIPPED");
+  const kinds = sameApptKinds(a.kind);
+  return (logs ?? []).some((l) => kinds.includes(l.kind) && l.ref_id === a.ref_id && l.appt_date === a.date && l.line_user_id === SKIP_USER && l.status === "SKIPPED");
 }
 
 /** แถวที่ค้าง "กำลังส่ง" นานเกินนี้ = ถือว่าไม่รู้ผล ลองใหม่ได้ (ใช้กุญแจกันซ้ำเดิม ไลน์ไม่ส่งซ้ำให้) */

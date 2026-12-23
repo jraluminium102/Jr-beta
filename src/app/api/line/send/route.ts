@@ -3,13 +3,13 @@ import { requirePermission } from "@/lib/bff/context";
 import { withRoute, audit } from "@/lib/bff/handler";
 import { ok, err } from "@/lib/bff/response";
 import { runReminders, sendSample, checkWebhook, setWebhookEndpoint, PUBLIC_WEBHOOK_URL, svc, isMissingTable, NEED_MIGRATION_MSG } from "@/lib/line-server";
-import { addDays, thaiToday, SKIP_USER } from "@/lib/line-notify";
+import { addDays, thaiToday, SKIP_USER, sameApptKinds } from "@/lib/line-notify";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-const kind = z.enum(["ASSESS", "MEASURE", "INSTALL"]);
+const kind = z.enum(["ASSESS", "CLEAR", "MEASURE", "INSTALL"]);
 const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("sample"), kind }),
   z.object({ action: z.literal("run") }),
@@ -72,7 +72,7 @@ export const POST = withRoute(async (req: Request) => {
     return ok({ skipped: true });
   }
   const { error } = await sb.from("line_notify_log").delete()
-    .eq("kind", b.kind).eq("ref_id", b.ref_id).eq("appt_date", b.date).eq("line_user_id", SKIP_USER).eq("status", "SKIPPED");
+    .in("kind", sameApptKinds(b.kind)).eq("ref_id", b.ref_id).eq("appt_date", b.date).eq("line_user_id", SKIP_USER).eq("status", "SKIPPED");
   if (error) return err(error.message, 400);
   return ok({ skipped: false });
 });

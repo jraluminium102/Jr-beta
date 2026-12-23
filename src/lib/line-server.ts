@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { createServiceClient } from "@/lib/supabase/admin";
 import {
-  normConfig, defaultConfig, addDays, thaiToday, apptFromQueue, apptFromMeasure, installAppts, sortAppts,
+  normConfig, defaultConfig, addDays, thaiToday, apptFromQueue, queueKind, sameApptKinds, apptFromMeasure, installAppts, sortAppts,
   linksFor, suggestContacts, suggestByPhone, preselectLine, chattedRecently, pairDenied, custPhones, phoneKey, phoneKeys, mergePhones, autoLinkPlan, linkPairKey, AUTO_LINK_BY, renderMessage, testWrap, isSkipped, sendDecision, logKey,
   INSTALL_PROD_STATUSES, RECENT_CHAT_DAYS, SKIP_USER, TEST_USER_PREFIX,
   type NotifyConfig, type Appt, type ApptView, type LineLink, type LineContact, type LineMatch, type LineMatchContact, type LogRow,
@@ -318,7 +318,7 @@ export async function loadAppointments(sb: Sb, from: string, to: string, cfg: No
 
   const [qR, mR, pR, aR] = await Promise.all([
     sb.from("queue_entries")
-      .select("id, status, queue_date, queue_time, job_type, customer_name, tel, line_contact, contact_channel, target_customer_id, sales:sales_id(name)")
+      .select("id, status, queue_date, queue_time, job_type, customer_name, tel, line_contact, contact_channel, target_customer_id, target_job_id, sales:sales_id(name)")
       .gte("queue_date", from).lte("queue_date", to).in("status", ["PENDING", "PROPOSED", "CONFIRMED"]).limit(1000),
     measureQ(),
     prodInstall(),
@@ -361,10 +361,21 @@ export async function loadAppointments(sb: Sb, from: string, to: string, cfg: No
     if (prodStatusByJob.get(r.job_id) !== "ISSUE") prodStatusByJob.set(r.job_id, r.status);
   }
 
+  // คิวเคลียร์แบบ ผูกกับ "งานเดิม" (target_job_id) ไม่ได้ผูกลูกค้าตรง ๆ → หาลูกค้าจากงาน ไลน์ที่ผูกไว้ตั้งแต่ตอนประเมินจึงใช้ต่อได้
+  //   อ่านงานไม่ได้ = ยังส่งได้ด้วยเบอร์บนคิว (แค่ไม่ได้ไลน์ที่ผูกไว้กับลูกค้า)
+  const clearJobIds = [...new Set(queues.filter((q) => queueKind(q.job_type) === "CLEAR" && q.target_job_id).map((q) => String(q.target_job_id)))];
+  if (clearJobIds.length) {
+    const { data, error } = await sb.from("jobs").select("id, customer_id, job_code").in("id", clearJobIds.slice(0, 500));
+    if (error) warnings.push(`อ่านงานของคิวเคลียร์แบบไม่ได้: ${error.message}`);
+    const byId = new Map(((data ?? []) as { id: string; customer_id: number | null; job_code: string | null }[]).map((j) => [String(j.id), j] as const));
+    for (const q of queues) { const j = q.target_job_id ? byId.get(String(q.target_job_id)) : null; if (j && queueKind(q.job_type) === "CLEAR") q.job = { customer_id: j.customer_id, job_code: j.job_code }; }
+  }
+  const queueCustId = (q: QueueRow) => Number(q.target_customer_id ?? q.job?.customer_id);
+
   // ทะเบียนลูกค้า (เบอร์สำรอง + ชื่อไลน์ที่พิมพ์ไว้) ของงานวัดจริง/ติดตั้ง
   const custIds = new Set<number>();
   const addCust = (j: JobLite | null | undefined) => { const id = Number(j?.customer_id); if (Number.isFinite(id) && id > 0) custIds.add(id); };
-  queues.forEach((q) => addCust({ customer_id: q.target_customer_id }));   // ลูกค้าเดิมลงคิวใหม่: ไลน์ที่ผูกไว้ตั้งแต่คิวก่อนใช้ต่อได้
+  queues.forEach((q) => addCust({ customer_id: queueCustId(q) }));   // ลูกค้าเดิมลงคิวใหม่: ไลน์ที่ผูกไว้ตั้งแต่คิวก่อนใช้ต่อได้
   measures.forEach((m) => addCust(m.job)); prods.forEach((p) => addCust(p.job)); assigns.forEach((a) => addCust(a.job));
   const custById = new Map<number, CustomerLite>();
   let custFail = false;
@@ -378,14 +389,14 @@ export async function loadAppointments(sb: Sb, from: string, to: string, cfg: No
   }
 
   const appts: Appt[] = [];
-  for (const q of queues) { const a = apptFromQueue(q, cfg, custById.get(Number(q.target_customer_id)) ?? null); if (a) appts.push(a); }
+  for (const q of queues) { const a = apptFromQueue(q, cfg, custById.get(queueCustId(q)) ?? null); if (a) appts.push(a); }
   for (const m of measures) {
     const a = apptFromMeasure(m, custById.get(Number(m.job?.customer_id)) ?? null);
     if (a) appts.push(a);
   }
   appts.push(...installAppts(prods, assigns, from, to, custById, prodStatusByJob));
   // อ่านทะเบียนไม่ได้ = ไม่รู้ว่าเป็นลูกค้า FB ไหม → วัดจริง/ติดตั้งไม่ส่งรอบนี้ (รอบเก็บตกลองใหม่)
-  if (custFail) for (const a of appts) if (a.kind !== "ASSESS" && a.customer_id != null && !a.blocked) a.blocked = "อ่านทะเบียนลูกค้าไม่ได้ชั่วคราว";
+  if (custFail) for (const a of appts) if (a.kind !== "ASSESS" && a.kind !== "CLEAR" && a.customer_id != null && !a.blocked) a.blocked = "อ่านทะเบียนลูกค้าไม่ได้ชั่วคราว";
   return { appts: sortAppts(appts), warnings };
 }
 
@@ -500,6 +511,13 @@ export async function autoLinkByPhone(sb: Sb, appts: Appt[], links: LineLink[], 
 }
 
 // ── หาไลน์ให้ฟอร์มคิว (อ่านอย่างเดียว) ──────────────────────────
+/** งาน → รหัสลูกค้า (ฟอร์มคิวเคลียร์แบบรู้แค่งานเดิม) · หาไม่ได้ = null */
+export async function customerOfJob(sb: Sb, jobId: string): Promise<number | null> {
+  const { data, error } = await sb.from("jobs").select("customer_id").eq("id", jobId).maybeSingle();
+  const id = Number(data?.customer_id);
+  return !error && Number.isFinite(id) && id > 0 ? id : null;
+}
+
 export async function matchLine(sb: Sb, i: { hint: string; tel: string; customer_id: number | null }): Promise<LineMatch> {
   const none: LineMatch = { ready: false, linked: [], suggestions: [], preselect: null, recent: [] };
   const phones = phoneKeys(i.tel);
@@ -645,7 +663,7 @@ export async function buildOverview(days = 7): Promise<Overview> {
       line_user_id: c.line_user_id, display_name: c.display_name, picture_url: c.picture_url ?? null, last_seen_at: c.last_seen_at ?? null, by,
     }));
     const sent = logs
-      .filter((l) => l.kind === a.kind && l.ref_id === a.ref_id && l.appt_date === a.date && l.line_user_id !== SKIP_USER)
+      .filter((l) => sameApptKinds(a.kind).includes(l.kind) && l.ref_id === a.ref_id && l.appt_date === a.date && l.line_user_id !== SKIP_USER)
       .map((l) => ({ to_name: l.to_name ?? "", status: l.status, at: l.sent_at ?? l.created_at ?? null, error: l.error ?? null, test_mode: !!l.test_mode }));
     return { ...a, recipients, suggestions, skipped: isSkipped(a, logs), sent };
   });
@@ -719,7 +737,7 @@ export async function runReminders(opts: { date: string; by: string }): Promise<
     // เช็คสด ๆ ก่อนส่งนัดนี้: โหมดยังเหมือนเดิม + ยังไม่ถูกตั้งไม่ต้องส่ง
     const [nowCfg, skipR] = await Promise.all([
       getNotifyConfig(sb),
-      sb.from("line_notify_log").select("id").eq("kind", a.kind).eq("ref_id", a.ref_id).eq("appt_date", a.date).eq("line_user_id", SKIP_USER).eq("status", "SKIPPED").limit(1),
+      sb.from("line_notify_log").select("id").in("kind", sameApptKinds(a.kind)).eq("ref_id", a.ref_id).eq("appt_date", a.date).eq("line_user_id", SKIP_USER).eq("status", "SKIPPED").limit(1),
     ]);
     if (nowCfg.mode !== cfg.mode || nowCfg.test_user_id !== cfg.test_user_id) { stop = true; res.warnings.push("มีการเปลี่ยนโหมดระหว่างส่ง — หยุดส่งรายที่เหลือ"); break; }
     if (skipR.error) { stop = true; res.warnings.push(`เช็ครายการไม่ต้องส่งไม่ได้ — หยุด: ${skipR.error.message}`); break; }
@@ -733,7 +751,8 @@ export async function runReminders(opts: { date: string; by: string }): Promise<
       : real.map((c) => ({ to: c.line_user_id, logUser: c.line_user_id, name: c.display_name, text }));
 
     for (const t of targets) {
-      const existing = logByKey.get(logKey(a.kind, a.ref_id, a.date, t.logUser));
+      // หาประวัติของนัดนี้ทั้งแบบปัจจุบันและแบบคู่ (คิวที่ถูกแก้ประเภท ประเมิน↔เคลียร์แบบ หลังส่งไปแล้ว = ไม่ส่งซ้ำ)
+      const existing = sameApptKinds(a.kind).map((k) => logByKey.get(logKey(k, a.ref_id, a.date, t.logUser))).find(Boolean);
       const decision = sendDecision(existing, Date.now());
       if (decision === "skip") { res.already++; continue; }
       const dupText = sentText.has(`${t.logUser}|${t.text}`);

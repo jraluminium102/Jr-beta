@@ -16,3 +16,13 @@ const ASSESS_CONFIRM =
 export function assessConfirmText(day: string, timePhrase: string): string {
   return ASSESS_CONFIRM.replace("{day}", () => day).replace("{time}", () => timePhrase);
 }
+
+/**
+ * ข้อความคอนเฟิร์มนัดของคิว "เคลียร์แบบ และอื่น ๆ" (ไม่ใช่ประเมินหน้างาน) — แหล่งเดียว ใช้ 2 ที่เหมือนกัน:
+ *   ปุ่ม "คอนเฟิร์ม" ในหน้าคิวงาน + ข้อความตั้งต้นของแจ้งเตือนไลน์คิวเคลียร์แบบ
+ *   (เจ้าของ 23 ธ.ค.69: "บางอันเป็นลักษณะเคลียร์แบบ แพทเทิร์นการพิมพ์ต้องอีกแบบ เหมือนที่เมม copy ไว้")
+ */
+const OTHER_CONFIRM = "สวัสดีค่ะ ทางลูกค้ามีนัด{day} {time} นะคะ";
+export function otherConfirmText(day: string, timePhrase: string): string {
+  return OTHER_CONFIRM.replace("{day}", () => day).replace("{time}", () => timePhrase);
+}

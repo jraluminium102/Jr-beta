@@ -24,6 +24,7 @@ const btnPlain = "bg-white hover:bg-slate-50 border border-slate-300 text-slate-
 const card = "bg-white border border-slate-200 rounded-xl p-4";
 const KIND_CLS: Record<NotifyKind, string> = {
   ASSESS: "bg-sky-100 text-sky-900 border-sky-200",
+  CLEAR: "bg-amber-100 text-amber-900 border-amber-200",
   MEASURE: "bg-violet-100 text-violet-900 border-violet-200",
   INSTALL: "bg-emerald-100 text-emerald-900 border-emerald-200",
 };
@@ -142,7 +143,7 @@ export default function LineNotifyPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold flex items-center gap-2"><Bell className="w-5 h-5" /> แจ้งเตือนลูกค้าทางไลน์</h1>
-          <p className="text-sm text-slate-600 mt-0.5">ระบบส่งข้อความจากไลน์ร้านเตือนลูกค้า 1 วันก่อนวันนัด (ประเมินหน้างาน / วัดจริง) — ทุกวันราว {SEND_TIME_TEXT} และเก็บตกนัดที่เพิ่งยืนยันหรือเพิ่งผูกไลน์อีกรอบราว {SWEEP_TIME_TEXT}</p>
+          <p className="text-sm text-slate-600 mt-0.5">ระบบส่งข้อความจากไลน์ร้านเตือนลูกค้า 1 วันก่อนวันนัด (ประเมินหน้างาน / เคลียร์แบบ / วัดจริง) — ทุกวันราว {SEND_TIME_TEXT} และเก็บตกนัดที่เพิ่งยืนยันหรือเพิ่งผูกไลน์อีกรอบราว {SWEEP_TIME_TEXT}</p>
         </div>
         <button className={`${btnBase} ${btnPlain}`} onClick={() => refetch()} disabled={isFetching}>
           <RefreshCw className={`w-4 h-4 ${isFetching ? "animate-spin" : ""}`} /> โหลดใหม่
@@ -278,7 +279,7 @@ export default function LineNotifyPage() {
         const t = pick; setPick(null);
         if (t.mode === "tester") void act("tester", async () => { await api.post("/line/notify", { test_user_id: c.line_user_id }); return `ตั้ง "${c.display_name || "ไม่มีชื่อ"}" เป็นผู้ทดสอบแล้ว`; });
         else void act("link", async () => {
-          await api.post("/line/links", { line_user_id: c.line_user_id, phone_key: t.appt.phone_key || null, customer_id: t.appt.customer_id, label: t.appt.customer_name });
+          await api.post("/line/links", { line_user_id: c.line_user_id, phone_key: t.appt.phone_key || null, customer_id: t.appt.phone_only_link ? null : t.appt.customer_id, label: t.appt.customer_name });
           return `ผูกไลน์ "${c.display_name || "ไม่มีชื่อ"}" กับ ${t.appt.customer_name || "ลูกค้า"} แล้ว`;
         }, addOnScreen(t.appt, c));
       }} />}
@@ -309,7 +310,7 @@ function ApptRow({ a, data, busy, act, onLink }: { a: ApptView; data: Data; busy
   const off = !data.config.kinds[a.kind];
   const past = a.date <= data.today;
   const link = (who: Who) => act("link", async () => {
-    await api.post("/line/links", { line_user_id: who.line_user_id, phone_key: a.phone_key || null, customer_id: a.customer_id, label: a.customer_name });
+    await api.post("/line/links", { line_user_id: who.line_user_id, phone_key: a.phone_key || null, customer_id: a.phone_only_link ? null : a.customer_id, label: a.customer_name });
     return `ผูกไลน์ "${who.display_name || "ไม่มีชื่อ"}" กับ ${a.customer_name || "ลูกค้า"} แล้ว`;
   }, addOnScreen(a, who));
   const unlink = (id: string, name: string) => {
@@ -499,7 +500,7 @@ function TemplateCard({ cfg, tomorrow, busy, act, hasTester }: { cfg: NotifyConf
     <section className={card}>
       <div className="font-semibold">ข้อความที่ลูกค้าจะได้รับ</div>
       <div className="text-sm text-slate-600 mt-0.5">ใส่ <code>{"{วัน}"}</code> <code>{"{เวลา}"}</code> <code>{"{เวลาประมาณ}"}</code> <code>{"{ชื่อ}"}</code> ตรงที่อยากให้ระบบเติมให้ · นัดที่ไม่มีเวลา ช่อง {"{เวลา}"} จะว่าง</div>
-      <div className="grid lg:grid-cols-3 gap-3 mt-3">
+      <div className="grid md:grid-cols-2 xl:grid-cols-4 gap-3 mt-3">
         {NOTIFY_KINDS.map((k) => (
           <div key={k} className="min-w-0">
             <label className="flex items-center gap-2 text-sm font-medium">

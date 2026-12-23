@@ -42,13 +42,15 @@ function Info({ c, tag }: { c: C; tag?: string }) {
 
 const BY_TAG: Record<string, string> = { phone: "เบอร์ตรงกัน", name: "ชื่อคล้ายกัน" };
 
-export default function LineLinkPicker({ hint, tel, customerId, editing, resetKey, onPlan }: {
+export default function LineLinkPicker({ hint, tel, customerId, jobId, editing, resetKey, onPlan }: {
   hint: string; tel: string; customerId: number | null; editing: boolean;
+  /** คิวเคลียร์แบบ: งานเดิมที่เลือก — ให้ระบบหาไลน์ที่ผูกไว้กับลูกค้าของงานนั้นมาโชว์ (การผูกใหม่ยังใช้เบอร์) */
+  jobId?: string | null;
   /** เปลี่ยน = ฟอร์มนี้กลายเป็นลูกค้าคนละคน (เลือกลูกค้าเดิมคนใหม่ / วางข้อความใหม่) → ล้างที่เลือกไว้ */
   resetKey: string;
   onPlan: (p: LinePlan | null) => void;
 }) {
-  const key = JSON.stringify([hint.trim(), phoneKeys(tel), customerId]);
+  const key = JSON.stringify([hint.trim(), phoneKeys(tel), customerId, jobId ?? null]);
   const [res, setRes] = useState<{ key: string; data: LineMatch } | null>(null);
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -68,7 +70,7 @@ export default function LineLinkPicker({ hint, tel, customerId, editing, resetKe
     let off = false;
     const t = setTimeout(async () => {
       try {
-        const r = await api.post<LineMatch>("/line/match", { hint: hint.trim().slice(0, 200), tel: tel.trim().slice(0, 300), customer_id: customerId });
+        const r = await api.post<LineMatch>("/line/match", { hint: hint.trim().slice(0, 200), tel: tel.trim().slice(0, 300), customer_id: customerId, ...(customerId == null && jobId ? { job_id: jobId } : {}) });
         if (off) return;
         if (!opened.current) opened.current = { resetKey, linked: editing ? r.data.linked : [] };
         setRes({ key, data: r.data }); setFailed(false);
