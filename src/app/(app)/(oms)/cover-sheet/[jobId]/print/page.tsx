@@ -8,6 +8,15 @@ import PrintButton from "./PrintButton";
 import { EMPTY_CONTENT, effectiveHl, type CoverColor, type CoverContent, type CoverLine } from "@/lib/cover-sheet/types";
 import { HIGHLIGHT_HEX } from "@/lib/highlight-colors";
 import { buildSalesResolver } from "@/lib/sales-resolve";
+import { PREP_CHECKLIST } from "@/lib/cover-sheet/generate.mjs";
+
+// เช็คของเตรียม — หัว 1 บรรทัด + ข้อละบรรทัด อยู่บนสุดของช่องกลางทุกใบ (โน้ตแจ้งช่างต่อท้าย)
+const PREP: string[] = PREP_CHECKLIST as string[];
+const PREP_ROWS = PREP.length + 1;
+const tickBox: React.CSSProperties = {
+  display: "inline-grid", placeItems: "center", width: "4mm", height: "4mm", border: "1.3px solid #000",
+  marginRight: 6, verticalAlign: "-0.8mm", fontSize: 13, fontWeight: 700, lineHeight: 1, color: "#000",
+};
 
 export const dynamic = "force-dynamic";
 
@@ -81,7 +90,13 @@ export default async function CoverSheetPrintPage({ params }: { params: { jobId:
         (() => {
           const flat = (arr?: CoverLine[]) => (arr ?? []).filter((l) => (l.text ?? "").trim() || l.kind === "group");
           const lf = flat(content.left), mf = flat(content.mid), rf = flat(content.right);
-          const rows = Math.max(lf.length, mf.length, rf.length, MIN_ROWS);
+          const rows = Math.max(lf.length, PREP_ROWS + mf.length, rf.length, MIN_ROWS);
+          const done = new Set(content.prepDone ?? []);
+          const midCell = (i: number) => {
+            if (i === 0) return <span style={{ fontWeight: 700, color: "#000" }}>เช็คของเตรียม (ติ๊ก ✓ เมื่อเตรียมแล้ว)</span>;
+            if (i < PREP_ROWS) return <span style={{ color: "#000", whiteSpace: "nowrap" }}><span style={tickBox}>{done.has(PREP[i - 1]) ? "✓" : ""}</span>{PREP[i - 1]}</span>;
+            return <LineCell line={mf[i - PREP_ROWS]} defaultColor={RED} />;
+          };
           const warns = (content.warnings ?? []).filter((w) => w.trim());
           const firstCell = { ...cellBase, borderLeft: RULE };
           return (
@@ -126,7 +141,7 @@ export default async function CoverSheetPrintPage({ params }: { params: { jobId:
               {Array.from({ length: rows }).map((_, i) => (
                 <tr key={i}>
                   <td style={firstCell}><LineCell line={lf[i]} /></td>
-                  <td style={cellBase}><LineCell line={mf[i]} defaultColor={RED} /></td>
+                  <td style={cellBase}>{midCell(i)}</td>
                   <td style={cellBase}><LineCell line={rf[i]} /></td>
                 </tr>
               ))}
