@@ -159,7 +159,7 @@ export default function BackupPage() {
       a.href = url; a.download = file; document.body.appendChild(a); a.click(); a.remove();
 
       // ไฟล์ถึงเครื่องแล้ว = จดว่าสำรองรอบนี้แล้วทันที ไม่ต้องกดยืนยันอีกรอบ
-      //   (เจ้าของ 24 ธ.ค.69: "เมื่อวานโหลดไปแล้ว ทำไมวันนี้ยังขึ้นอีก" — เดิมต้องกด "เก็บไฟล์เรียบร้อยแล้ว" อีกปุ่ม เจ้าของไม่ได้กด แถบเตือนเลยไม่หาย)
+      //   (เจ้าของ 23 ธ.ค.69: "เมื่อวานโหลดไปแล้ว ทำไมวันนี้ยังขึ้นอีก" — เดิมต้องกด "เก็บไฟล์เรียบร้อยแล้ว" อีกปุ่ม เจ้าของไม่ได้กด แถบเตือนเลยไม่หาย)
       const d: Done = { file, url, bytes: blob.size, tables: summary.length, rows: manifest.total_rows, changed, recorded: false, recording: true, recordErr: "" };
       setDone(d);
       void record(d);
