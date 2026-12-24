@@ -1,0 +1,108 @@
+<!doctype html><html lang="th"><head><meta charset="utf-8"><title>วิธีทำรายงานภาษีซื้อ-ขาย ในระบบ ERP</title>
+<style>
+@page { size:A4; margin:0; }
+* { box-sizing:border-box; }
+body { margin:0; font-family:'Leelawadee UI','Tahoma',sans-serif; font-size:10.3pt; line-height:1.46; color:#1f2937; }
+.page { width:210mm; height:297mm; padding:11mm 12mm 9mm; display:flex; flex-direction:column; gap:4mm; }
+h1 { margin:0; font-size:18pt; line-height:1.2; color:#0f3d5c; }
+.sub { color:#4b5563; font-size:10.2pt; margin-top:1mm; }
+.lead { background:#eef6fb; border-left:4px solid #1d6fa5; border-radius:4px; padding:2.6mm 3.5mm; font-size:10.7pt; }
+.cols { display:grid; grid-template-columns:1fr 1.18fr; gap:4mm; }
+.card { border:1px solid #d5dde5; border-radius:6px; padding:3mm 3.5mm 2.6mm; }
+.card h2 { margin:0 0 1.6mm; font-size:12pt; color:#0f3d5c; display:flex; align-items:center; gap:2mm; }
+.num { display:inline-flex; width:6.2mm; height:6.2mm; border-radius:50%; background:#1d6fa5; color:#fff; font-size:10pt; align-items:center; justify-content:center; font-weight:700; flex:none; }
+.what { color:#4b5563; font-size:9.6pt; margin:0 0 1.6mm; }
+ol { margin:0; padding-left:5mm; }
+ol li { margin-bottom:1.1mm; }
+b.k { background:#fff4d6; border-radius:3px; padding:0 1.2mm; font-weight:700; white-space:nowrap; }
+h3 { margin:0 0 1.4mm; font-size:11pt; color:#0f3d5c; }
+table { width:100%; border-collapse:collapse; font-size:9.9pt; }
+th { background:#0f3d5c; color:#fff; text-align:left; padding:1.3mm 2.2mm; font-weight:600; }
+td { border-bottom:1px solid #e2e8ee; padding:1.5mm 2.2mm; vertical-align:top; }
+td:first-child { font-weight:700; width:27%; }
+td:nth-child(2) { width:35%; }
+.green { background:#eaf7ef; border:1px solid #9bd3ae; border-radius:6px; padding:2.6mm 3.5mm; }
+.green h3 { color:#17633a; }
+.two { display:grid; grid-template-columns:1fr 1fr; gap:4mm; }
+ul { margin:0; padding-left:4.5mm; }
+ul li { margin-bottom:0.9mm; }
+.warn { background:#fff7ed; border:1px solid #f3c58d; border-radius:6px; padding:2.6mm 3.5mm; }
+.warn h3 { color:#9a4a06; }
+.foot { margin-top:auto; color:#6b7280; font-size:8.2pt; border-top:1px solid #e2e8ee; padding-top:1.6mm; display:flex; justify-content:space-between; }
+.nb { white-space:nowrap; }
+</style></head><body>
+<div class="page">
+  <div>
+    <h1>วิธีทำรายงานภาษีซื้อ-ขาย ในระบบ ERP</h1>
+    <div class="sub">สำหรับ<span class="nb">พี่นก</span> · ใช้ทุกสิ้นเดือน · เข้าจากเมนู <b>ใบเสร็จ/กำกับภาษี</b> แล้วกดปุ่ม <b>รายงานภาษีขาย</b> หรือ <b>รายงานภาษีซื้อ</b></div>
+  </div>
+
+  <div class="lead">ระบบพิมพ์รายการลงตารางให้แทน<span class="nb">พี่นก</span> <span class="nb">พี่นก</span>เหลือแค่<b>เทียบกับบิลจริง</b> แล้วกดดาวน์โหลด จะได้ไฟล์ Excel ชีต "ขาย" กับชีต "ซื้อ" หน้าตาเหมือนไฟล์ที่ทำอยู่ทุกเดือน</div>
+
+  <div class="cols">
+    <div class="card">
+      <h2><span class="num">1</span>รายงานภาษีขาย</h2>
+      <p class="what"><span class="nb">ใบกำกับภาษี</span>ที่ร้านออกให้ลูกค้า</p>
+      <ol>
+        <li>เลือกเดือน</li>
+        <li>ใบที่ออกจาก ERP ระบบดึงมาให้เอง ไม่ต้องทำอะไร</li>
+        <li>ใบที่ออกจาก FlowAccount กด <b class="k">นำเข้าไฟล์ FlowAccount</b> หรือ <b class="k">เพิ่มใบเอง</b></li>
+        <li>งานเดียวกันมีใบทั้งสองที่ กด <b class="k">ซ้ำกับใบอื่น</b> แล้วเลือกว่าจะยื่นด้วยเลขไหน อีกใบจะไม่ถูกนับ ยอดจะได้<span class="nb">ไม่ซ้ำ</span></li>
+        <li>กด <b class="k">ดาวน์โหลด Excel</b> ได้ชีต "ขาย"</li>
+      </ol>
+    </div>
+    <div class="card">
+      <h2><span class="num">2</span>รายงานภาษีซื้อ</h2>
+      <p class="what">บิลที่ร้านจ่ายเงินซื้อของ</p>
+      <ol>
+        <li>เลือกเดือนที่จะเอาภาษีไปใช้ (บิลเก่าใช้ได้ภายใน 6 เดือน)</li>
+        <li>กด <b class="k">ใส่ไฟล์สแกนบิล ให้ AI อ่าน</b> ใส่รูปถ่ายหรือไฟล์สแกนได้ทีละหลายใบ</li>
+        <li>รอราว 20 วินาที<span class="nb">ต่อหน้า</span> ระบบจดลงตารางให้</li>
+        <li>เทียบทีละแถวกับบิลกระดาษ เลือกวิธีชำระ (โอน เครดิต สด) ถูกแล้วติ๊ก <b class="k">ตรวจแล้ว</b> ผิดกด <b class="k">แก้</b></li>
+        <li>กด <b class="k">ดาวน์โหลด Excel</b> ได้ชีต "ซื้อ"</li>
+      </ol>
+    </div>
+  </div>
+
+  <div>
+    <h3>ป้ายที่จะเจอในหน้าภาษีซื้อ</h3>
+    <table>
+      <tr><th>ป้ายบนจอ</th><th>แปลว่า</th><th>ต้องทำ</th></tr>
+      <tr><td>หน้าสแกนที่ไม่ได้บิล</td><td>ใบนั้นไม่ใช่<span class="nb">ใบกำกับภาษี</span> เช่น ใบเสร็จ ใบส่งของ</td><td>ขอ<span class="nb">ใบกำกับภาษี</span>จากร้านแล้วใส่ใหม่ ดูเสร็จกด <span class="nb">"ดูแล้ว"</span></td></tr>
+      <tr><td>บิลใบนี้ซ้ำกับอีกใบ</td><td>ใส่ใบเดียวกัน 2 ครั้ง</td><td>กด "ลบ" ออกหนึ่งแถว</td></tr>
+      <tr><td>AI อ่าน "…" ไม่ชัด</td><td>AI ไม่มั่นใจช่องนั้น</td><td>ดูช่องนั้นกับกระดาษเป็นพิเศษ ผิดกด "แก้"</td></tr>
+      <tr><td>ยังไม่ได้เลือกวิธีชำระ</td><td>ร้านนี้ระบบยังไม่รู้ว่าจ่ายแบบไหน</td><td>เลือก โอน เครดิต หรือ สด</td></tr>
+      <tr><td>ร้านใหม่ ยังไม่มีในสมุดร้าน</td><td>ซื้อร้านนี้ครั้งแรก</td><td>เช็คชื่อร้านกับเลขผู้เสียภาษีให้ตรงบิล</td></tr>
+      <tr><td>ตัวหนังสือสีแดง ติ๊กไม่ได้</td><td>บิลนี้ใช้ภาษีซื้อไม่ได้ เช่น ไม่มี VAT ไม่ได้ออกในนามร้าน เก่าเกิน 6 เดือน</td><td>แก้ข้อมูลให้ถูก หรือกด "ไม่ใช้ภาษีซื้อ"</td></tr>
+    </table>
+  </div>
+
+  <div class="green">
+    <h3>ชื่อร้านขึ้นผิด แก้ครั้งเดียว ระบบจำให้</h3>
+    กด <b class="k">แก้</b> ที่แถวนั้น พิมพ์ชื่อร้านที่ถูก จะมีช่อง <b class="k">จำชื่อนี้ไว้</b> ขึ้นมาและติ๊กให้แล้ว กดบันทึกได้เลย ครั้งหน้าบิลร้านนี้จะขึ้นชื่อที่แก้ไว้เอง และบิลร้านเดียวกันในเดือนนั้นที่ยังไม่ได้ตรวจจะเปลี่ยนชื่อตามทันที
+    ระบบจำร้านจากเลขผู้เสียภาษี 13 หลัก ถ้าช่องเลขยังว่างหรือผิด ให้พิมพ์เลขตามบิลก่อน
+  </div>
+
+  <div class="two">
+    <div class="card">
+      <h3>ใส่บิลให้ AI อ่านง่าย</h3>
+      <ul>
+        <li>ถ่ายให้ชัด เห็นทั้งใบ รูปละ 1 ใบ</li>
+        <li>ใส่ได้ทั้งรูปถ่ายและไฟล์สแกน PDF</li>
+        <li>ใบเดิมไม่ต้องใส่ซ้ำ ระบบคิดค่าอ่านทุกหน้า (ไม่ถึง 1 บาท<span class="nb">ต่อหน้า</span>)</li>
+        <li>ใบเสร็จหรือใบส่งของที่ไม่ใช่<span class="nb">ใบกำกับภาษี</span> ไม่ต้องใส่</li>
+      </ul>
+    </div>
+    <div class="warn">
+      <h3>ข้อที่ต้องจำ</h3>
+      <ul>
+        <li>AI แค่พิมพ์แทน ติ๊ก "ตรวจแล้ว" เฉพาะใบที่เทียบกับกระดาษแล้ว เพราะตัวเลขนี้เอาไปยื่นภาษีจริง</li>
+        <li>ใบที่ไม่เอาไปใช้ภาษี กด "ไม่ใช้ภาษีซื้อ" ยอดจะไม่ถูกนับ</li>
+        <li>ชีตย่อยของบิลที่ไม่มี VAT กับชีตสรุปรวม ระบบยังไม่ทำ <span class="nb">พี่นก</span><span class="nb">ทำเอง</span>เหมือนเดิม</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="foot"><span>JR Aluminium &amp; Glass · คู่มือระบบ ERP</span><span>ฉบับ 24 ธ.ค. 2569</span></div>
+</div>
+</body></html>

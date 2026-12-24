@@ -456,4 +456,42 @@ export function mergeSuppliers(cur: Supplier[], add: Supplier[]): { list: Suppli
   return { list: [...map.values()].sort((a, b) => a.name.localeCompare(b.name, "th")), added, changed };
 }
 
+/**
+ * คนแก้ชื่อร้านเองในหน้าแก้บิล → จำเข้าสมุดร้าน (ต่างจาก mergeSuppliers ที่ไม่ทับชื่อเดิม)
+ *   - ร้าน+สาขานี้มีในสมุดแล้ว → เปลี่ยนชื่อเป็นชื่อใหม่ · ยังไม่มี → เพิ่ม
+ *   - สาขาอื่นของเลขเดียวกันไม่แตะ (ธุรการอาจตั้งชื่อแยกสาขาไว้)
+ *   - เลขไม่ผ่านตัวตรวจ / เลขบริษัทเรา / ชื่อว่าง → ไม่จำ (กันจำผิดถาวร)
+ */
+export function rememberSupplierName(cur: Supplier[], s: Supplier): { list: Supplier[]; changed: boolean } {
+  const id = taxId13(s.tax_id), name = s.name.trim();
+  if (!taxIdValid(id) || id === OUR_TAX_ID || !name) return { list: cur, changed: false };
+  const b = branchOf(id, s.branch);
+  const i = cur.findIndex((x) => taxId13(x.tax_id) === id && branchOf(id, x.branch) === b);
+  if (i >= 0) {
+    if (cur[i].name.trim() === name) return { list: cur, changed: false };
+    const list = cur.map((x, k) => (k === i ? { ...x, name } : x));
+    return { list: list.sort((a, c) => a.name.localeCompare(c.name, "th")), changed: true };
+  }
+  return { list: [...cur, { name, tax_id: id, branch: b, pay: s.pay }].sort((a, c) => a.name.localeCompare(c.name, "th")), changed: true };
+}
+
+const NAME_UNCLEAR = thaiUnclear("seller_name");
+/**
+ * แก้ชื่อร้านใบเดียว → บิลใบอื่นของร้าน+สาขาเดียวกันในเดือนนี้ที่ AI อ่านและ "ยังไม่มีคนแตะ" เปลี่ยนชื่อตาม
+ * (ใบที่ติ๊กตรวจแล้ว / คนแก้แล้ว / พิมพ์เอง ไม่แตะ) · คืนรายการใหม่ + id ของใบที่เปลี่ยน — ไม่แก้ของเดิม
+ */
+export function renameSameShopRows(rows: PurchaseRow[], edited: Pick<PurchaseRow, "id" | "name" | "tax_id" | "branch">): { rows: PurchaseRow[]; changed: string[] } {
+  const id = taxId13(edited.tax_id), name = edited.name.trim();
+  if (!taxIdValid(id) || id === OUR_TAX_ID || !name) return { rows, changed: [] };
+  const b = branchOf(id, edited.branch);
+  const changed: string[] = [];
+  const out = rows.map((r) => {
+    if (r.id === edited.id || r.src !== "ai" || r.checked || r.edited || r.name.trim() === name) return r;
+    if (taxId13(r.tax_id) !== id || branchOf(id, r.branch) !== b) return r;
+    changed.push(r.id);
+    return { ...r, name, ai_flags: (r.ai_flags ?? []).filter((f) => thaiAiFlag(f) !== NAME_UNCLEAR) };
+  });
+  return { rows: out, changed };
+}
+
 export { monthRange, round2 };
