@@ -197,5 +197,18 @@ const re = P.parseOldPurchaseFile(back);
 eq("นำไฟล์ที่ออกกลับเข้ามา: จำนวน/ยอด/วิธีชำระ ไม่เพี้ยน", [re.rows.length, P.round2(re.rows.reduce((s, x) => s + x.base, 0)), re.rows.filter((x) => x.pay === "เครดิต").length, re.rows.filter((x) => x.pay === "โอน").length],
   [rep.rows.length, rep.totals.base, 2, 1]);
 
+// คำเตือนจาก AI ต้องเป็นภาษาไทย ไม่หลุดชื่อช่องภาษาอังกฤษ (เจอจริง 24 ธ.ค.69: "AI อ่านไม่ชัด: seller_name")
+eq("ชื่อช่องล้วน → บอกช่องเป็นไทย", P.thaiUnclear("seller_name"), 'AI อ่าน "ชื่อร้าน" ไม่ชัด เทียบกับบิล');
+eq("ข้อความยาว → แปลเฉพาะชื่อช่อง", P.thaiUnclear("doc_no ถูกตราประทับทับ และ seller_tax_id เลือน"), "AI อ่านไม่ชัด: เลขที่ใบกำกับ ถูกตราประทับทับ และ เลขผู้เสียภาษีของร้าน เลือน");
+eq("ข้อความไทยล้วน ไม่เปลี่ยน", P.thaiUnclear("มีรายการน้ำดื่ม 0.00 บาท"), "AI อ่านไม่ชัด: มีรายการน้ำดื่ม 0.00 บาท");
+eq("คำว่า VAT ตัวใหญ่ในข้อความ ไม่ถูกแตะ", P.thaiUnclear("ช่อง VAT เลือน"), "AI อ่านไม่ชัด: ช่อง VAT เลือน");
+{
+  const made = P.aiBillToRow(bill({ unclear: ["seller_name", "doc_no", "total"] }), SUP, "x")!;
+  eq("แถวใหม่จาก AI: ไม่มีชื่อช่องภาษาอังกฤษ", (made.ai_flags ?? []).some((f) => /[a-z]+_[a-z]+|\btotal\b/.test(f)), false);
+  has("แถวเก่าที่เก็บชื่อช่องอังกฤษไว้ → แสดงเป็นไทย", W({ ai_flags: ["AI อ่านไม่ชัด: seller_name"] }), /^AI อ่าน "ชื่อร้าน" ไม่ชัด/);
+  has("แถวเก่า: ไม่เหลือคำอังกฤษ", W({ ai_flags: ["AI อ่านไม่ชัด: doc_no"] }), /doc_no/, false);
+  has("คำเตือนอื่นที่ไม่ใช่อ่านไม่ชัด ไม่ถูกแตะ", W({ ai_flags: ["กระดาษใบนี้เป็นสำเนา ใช้ภาษีซื้อต้องมีต้นฉบับ"] }), /^กระดาษใบนี้เป็นสำเนา/);
+}
+
 console.log(`\n${fail ? "✗" : "✓"} verify-purchase-tax: ผ่าน ${pass} · ไม่ผ่าน ${fail}`);
 process.exit(fail ? 1 : 0);

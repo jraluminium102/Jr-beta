@@ -219,7 +219,7 @@ export function rowIssues(r: PurchaseRow, ctx: RowCheckCtx): RowIssues {
     if (other) block(`บิลนี้ลงไว้ในเดือน ${TH_MONTH_SHORT[Number(other.slice(5, 7)) - 1]} ${Number(other.slice(0, 4)) + 543} แล้ว`);
   }
   if (r.base > 0 && r.date && r.date.slice(0, 7) === ctx.month && !r.pay) warn("ยังไม่ได้เลือกวิธีชำระ");
-  for (const f of r.ai_flags ?? []) warn(f);
+  for (const f of r.ai_flags ?? []) warn(thaiAiFlag(f));
   return { warnings, blockers };
 }
 
@@ -310,6 +310,25 @@ export function pickTaxId(v: unknown): string {
 }
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
+/** ชื่อช่องที่ AI ใช้ → คำที่คนในออฟฟิศอ่านรู้เรื่อง (AI ถูกสั่งให้ "เขียนชื่อช่อง" ลง unclear จึงหลุดมาเป็นภาษาอังกฤษ) */
+const AI_FIELD_TH: Record<string, string> = {
+  doc_type: "ชนิดเอกสาร", doc_no: "เลขที่ใบกำกับ", date: "วันที่", seller_name: "ชื่อร้าน",
+  seller_tax_id: "เลขผู้เสียภาษีของร้าน", seller_branch: "สาขาของร้าน", buyer_tax_id: "เลขผู้เสียภาษีของผู้ซื้อ",
+  base: "ยอดก่อน VAT", vat: "VAT", total: "ยอดรวม", is_copy: "ต้นฉบับ/สำเนา",
+};
+const AI_FIELD_RE = new RegExp(`\\b(${Object.keys(AI_FIELD_TH).sort((a, b) => b.length - a.length).join("|")})\\b`, "g");
+const AI_UNCLEAR = "AI อ่านไม่ชัด: ";
+/** ข้อความ "อ่านไม่ชัด" 1 ข้อจาก AI → คำเตือนภาษาไทย · ชื่อช่องล้วน = บอกว่าช่องไหน · ข้อความยาว = แปลเฉพาะชื่อช่องที่ปนมา */
+export function thaiUnclear(u: string): string {
+  const t = u.trim();
+  if (AI_FIELD_TH[t]) return `AI อ่าน "${AI_FIELD_TH[t]}" ไม่ชัด เทียบกับบิล`;
+  return AI_UNCLEAR + t.replace(AI_FIELD_RE, (k) => AI_FIELD_TH[k]);
+}
+/** คำเตือนที่เก็บไว้แล้วในแถว (ก่อนแก้ 24 ธ.ค.69 เก็บเป็น "AI อ่านไม่ชัด: seller_name") → แปลตอนแสดง ไม่ต้องแก้ข้อมูลเก่า */
+export function thaiAiFlag(f: string): string {
+  return f.startsWith(AI_UNCLEAR) ? thaiUnclear(f.slice(AI_UNCLEAR.length)) : f;
+}
+
 /** วันที่จาก AI: ต้องเป็น ค.ศ. — ถ้าหลุดมาเป็น พ.ศ. (25xx) แปลงให้ · อ่านไม่ออก = "" */
 export function aiDate(v: string): string {
   return parseFileDate((v ?? "").trim()) ?? "";
@@ -324,7 +343,7 @@ const m2 = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, 
  */
 export function aiBillToRow(b: AiBill, suppliers: Supplier[], ref: string): Omit<PurchaseRow, "id"> | null {
   if (b.doc_type === "other") return null;
-  const flags: string[] = [...(b.unclear ?? []).slice(0, 8).map((u) => `AI อ่านไม่ชัด: ${clip(String(u), 120)}`)];
+  const flags: string[] = [...(b.unclear ?? []).slice(0, 8).map((u) => thaiUnclear(clip(String(u), 120)))];
   let base = b.base, vat = b.vat;
   const total = b.total;
   if (base == null && vat == null && total != null) flags.push(`บนบิลเห็นแต่ยอดรวม ${m2(total)} ระบบถอดยอดก่อน VAT กับ VAT ให้เอง เช็คว่าเป็นใบกำกับเต็มรูป`);
