@@ -225,9 +225,34 @@ eq("statusBeforeHold ตั้งเวลาแล้ว", C.statusBeforeHold([
   const d = C.reviewerDesk(list, TODAY);
   eq("โต๊ะงาน: รอตรวจ ค้างนานขึ้นก่อน", d.review.map((c) => c.clip_no), [3, 2]);
   eq("โต๊ะงาน: รอแก้ กำหนดใกล้ก่อน", d.revise.map((c) => c.clip_no), [4, 5]);
-  eq("โต๊ะงาน: รอลงเวลา วันโพสต์ใกล้ก่อน ไม่มีวันอยู่ท้าย", d.toSchedule.map((c) => c.clip_no), [6, 8, 7]);
-  eq("โต๊ะงาน: ลงเวลาแล้ว", d.scheduled.map((c) => c.clip_no), [9, 10]);
-  eq("โต๊ะงาน: ตัวนับ", d.counts, { review: 2, reviewSlow: 1, revise: 2, reviseLate: 1, toSchedule: 3, scheduleDue: 1, scheduled: 2, postDue: 1, waiting: 6, urgent: 4 });
+  // เจ้าของ 26 ธ.ค.69: "ตรวจผ่านไม่ต้องไปสเตจลงเวลาโพสต์แล้ว … เอาแค่ให้เห็นคลิปตรวจแล้วพอ" → ผ่าน = จบ
+  eq("โต๊ะงาน: ตรวจผ่านแล้ว = ผ่าน + คลิปเก่าที่เคยกดตั้งเวลา/โพสต์แล้ว รวมช่องเดียว", [...d.passed.map((c) => c.clip_no)].sort((a, b) => a - b), [6, 7, 8, 9, 10, 12]);
+  ok("โต๊ะงาน: ไม่มีช่อง รอลงเวลาโพสต์ / รอขึ้นโพสต์ แล้ว", !("toSchedule" in d) && !("scheduled" in d) && !("scheduleDue" in d.counts) && !("postDue" in d.counts));
+  eq("โต๊ะงาน: ตัวนับ (งานรอนาว = รอตรวจเท่านั้น · ผ่านแล้วไม่นับเป็นงานค้าง)", d.counts, { review: 2, reviewSlow: 1, revise: 2, reviseLate: 1, passed: 6, waiting: 2, urgent: 2 });
+  {
+    const ev = (at, action, extra = {}) => ({ at, by: "ก", action, ...extra });
+    const p = (clip_no, status, history, extra = {}) => mk(clip_no, status, { history, ...extra });
+    const pl = [
+      p(21, "approved", [ev("2026-12-01T03:00:00.000Z", "submit"), ev("2026-12-02T03:00:00.000Z", "approve")]),
+      p(22, "approved", [ev("2026-12-03T03:00:00.000Z", "set", { to: "approved" })]),
+      p(23, "posted", [ev("2026-11-20T03:00:00.000Z", "approve"), ev("2026-11-25T03:00:00.000Z", "schedule"), ev("2026-11-28T03:00:00.000Z", "post")]),
+      p(24, "approved", [ev("2026-11-10T03:00:00.000Z", "approve"), ev("2026-11-12T03:00:00.000Z", "reopen"), ev("2026-12-04T01:00:00.000Z", "approve")]),
+      p(25, "approved", [], { updated_at: "2026-11-30T03:00:00.000Z" }),
+      p(26, "review", [ev("2026-12-04T02:00:00.000Z", "approve"), ev("2026-12-04T02:30:00.000Z", "reopen")]),
+      p(27, "approved", [ev("2026-12-01T05:00:00.000Z", "approve"), ev("2026-12-02T05:00:00.000Z", "hold"), ev("2026-12-03T05:00:00.000Z", "resume")]),
+    ];
+    eq("ผ่านเมื่อ: กดผ่าน / จิ้มสถานะ / คลิปเก่าที่ตั้งเวลา-โพสต์ต่อ ใช้วันที่ผ่านครั้งแรก / ดึงกลับแล้วผ่านใหม่ ใช้ครั้งล่าสุด / ไม่มีประวัติ ใช้เวลาแก้ล่าสุด / ยังไม่ผ่าน = ไม่มี / พักแล้วกลับมา ใช้วันที่กลับมา",
+      pl.map((c) => C.passedAt(c)), ["2026-12-02T03:00:00.000Z", "2026-12-03T03:00:00.000Z", "2026-11-20T03:00:00.000Z", "2026-12-04T01:00:00.000Z", "2026-11-30T03:00:00.000Z", null, "2026-12-03T05:00:00.000Z"]);
+    eq("ตรวจผ่านแล้ว: ผ่านล่าสุดขึ้นก่อน", C.reviewerDesk(pl, TODAY).passed.map((c) => c.clip_no), [24, 27, 22, 21, 25, 23]);
+  }
+  eq("isPassed", ["todo", "editing", "review", "revise", "approved", "scheduled", "posted", "hold"].map(C.isPassed), [false, false, false, false, true, true, true, false]);
+  eq("ปุ่มในคลิปที่ผ่านแล้ว = ดึงกลับไปตรวจใหม่ / พัก เท่านั้น (ไม่มี ตั้งเวลา / โพสต์แล้ว)", C.actionsFor("approved", "owner"), ["reopen", "hold"]);
+  {
+    const pg = fs.readFileSync(new URL("../src/app/(app)/(calm)/clips/page.tsx", import.meta.url), "utf8");
+    ok("หน้าเว็บ: ไม่มีแท็บเช็คลิสต์โพสต์ ไม่มีช่องติ๊กลงเวลาโพสต์ ไม่มีปุ่มโพสต์แล้ว", !pg.includes("PostChecklist") && !pg.includes("PostRow") && !pg.includes('"scheduled"') && !pg.includes('"posted"') && !/\["post",/.test(pg));
+    ok("หน้าเว็บ: ปุ่มเลือกสถานะจบที่ ผ่าน", pg.includes('const PICK_ORDER: ClipStatus[] = ["todo", "editing", "review", "revise", "approved", "hold"];'));
+    ok("หน้าเว็บ: มีช่อง ตรวจผ่านแล้ว (ดูอย่างเดียว)", pg.includes('<PostGroup title="ตรวจผ่านแล้ว"') && pg.includes("function PassedRow(") && !/function PassedRow[\s\S]{0,1400}type="checkbox"/.test(pg));
+  }
   eq("โต๊ะงาน: ไม่มีคลิป", C.reviewerDesk([], TODAY).counts.waiting + C.reviewerDesk([], TODAY).counts.urgent, 0);
   const msg = C.reviseMessage(list[3]);
   ok("ข้อความส่งแก้ มีเลขคลิป วันส่ง จุดที่แก้ ชื่อคนตัด", msg.startsWith("เบนซ์ งานแก้ C004 t4 (แก้รอบ 1)") && msg.includes("ส่งภายใน: พฤ. 3 ธ.ค.") && msg.includes("จุดที่แก้: 0:12 ตัดช่วงเงียบ"));

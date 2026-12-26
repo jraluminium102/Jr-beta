@@ -127,7 +127,7 @@ export default function ClipTeamView({ token }: { token: string }) {
             <Group title={`ส่งแล้ว รอ${CLIP_REVIEWER}ตรวจ`} count={waiting.length} empty="—">
               {waiting.map((c) => <TeamCard key={c.id} c={c} today={today} onAct={act} />)}
             </Group>
-            <p className="text-sm text-slate-600">คลิปที่ผ่านแล้วจะหายจากหน้านี้ — {CLIP_REVIEWER}เอาไปลงโพสต์ต่อ</p>
+            <p className="text-sm text-slate-600">คลิปที่ผ่านแล้วจะหายจากหน้านี้ — จบงานแล้ว</p>
           </>
         )}
 

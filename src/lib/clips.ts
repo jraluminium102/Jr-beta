@@ -6,6 +6,9 @@
  *   ⚠ แก้ไฟล์นี้ต้องรัน: node scripts/verify-clips.mjs
  *
  * ทางเดินของคลิป:  รอตัด → กำลังตัด → รอตรวจ ⇄ รอแก้ → ผ่าน → ตั้งเวลาแล้ว → โพสต์แล้ว   (+ พักไว้ ได้ทุกขั้น)
+ *   ⚠ เจ้าของ 26 ธ.ค.69: "ตรวจผ่านไม่ต้องไปสเตจลงเวลาโพสต์แล้ว เพราะชั้นเมเนจทุกอย่างเองใน gg.drive … ถ้าต้องไปติ๊กในเว็บทำงานหลายขั้นตอนเกิน เอาแค่ให้เห็นคลิปตรวจแล้วพอ"
+ *     → ในเว็บ "ผ่าน" = จบ · หน้าเว็บไม่มีขั้น ตั้งเวลาแล้ว / โพสต์แล้ว ให้กดอีก (เรื่องโพสต์อยู่ในไดรฟ์ของเจ้าของ) · ห้ามเอาช่องติ๊ก/เช็คลิสต์โพสต์กลับมา
+ *     สถานะ scheduled / posted ยังอยู่ในระบบเพื่อคลิปเก่าที่เคยกดไว้ — หน้าเว็บนับรวมเป็น "ผ่านแล้ว" (isPassed)
  * กติกา (ร่างเดียวกับชีตเดิม — เจ้าของยังไม่ได้เคาะ):
  *   · ร่างแรกส่งภายใน 2 วันทำการหลังสั่ง · สั่งแก้ต้องมีโน้ต + กำหนดส่ง (ตั้งต้น 1 วันทำการ) · แก้ไม่เกิน 2 รอบ (เกิน = เตือน ไม่บล็อก)
  *   · คลิปต้องผ่านก่อนวันโพสต์ 2 วัน · วันทำการ = จันทร์–เสาร์ (ร้านหยุดอาทิตย์ — เหมือนคิวงาน)
@@ -112,6 +115,8 @@ export const inEditorHands = (s: ClipStatus) => s === "todo" || s === "editing" 
  *  ผ่านแล้ว / ตั้งเวลาแล้ว / โพสต์แล้ว = จบงานคนตัด → ไม่ขึ้นหน้าคนตัด (กระดานงาน + ลิงก์ทีมตัด) ไปอยู่หน้างานของนาวที่เดียว
  *  (เจ้าของ 7 ธ.ค.69 "เอา ผ่านแล้ว ออกไปจากหน้าคนตัดเลย เพราะมันจบเขาละ ให้เอาไปโผล่หน้านาวคนเดียวพอ") */
 export const inEditorView = (s: ClipStatus) => inEditorHands(s) || s === "review";
+/** ตรวจผ่านแล้ว = จบในเว็บ (รวมคลิปเก่าที่เคยกด ตั้งเวลาแล้ว / โพสต์แล้ว) */
+export const isPassed = (s: ClipStatus) => s === "approved" || s === "scheduled" || s === "posted";
 /** ป้ายกำหนดส่ง: เลยกำหนด 2 วัน / ส่งวันนี้ / พรุ่งนี้ / อีก 3 วัน */
 export function dueInfo(c: Pick<Clip, "status" | "due_date">, today: string): { tone: DueTone; text: string } {
   if (!inEditorHands(c.status) || !c.due_date) return { tone: "none", text: "" };
@@ -167,7 +172,7 @@ const FROM: Record<ClipAction, ClipStatus[]> = {
 };
 /** ปุ่มที่กดได้ในสถานะนี้ (เรียงตามที่ควรโชว์) */
 export function actionsFor(s: ClipStatus, who: "owner" | "editor"): ClipAction[] {
-  const order: ClipAction[] = who === "editor" ? EDITOR_ACTIONS : ["approve", "revise", "start", "submit", "schedule", "post", "resume", "reopen", "hold"];
+  const order: ClipAction[] = who === "editor" ? EDITOR_ACTIONS : ["approve", "revise", "start", "submit", "resume", "reopen", "hold"];
   return order.filter((a) => FROM[a].includes(s));
 }
 
@@ -247,6 +252,24 @@ export function statusBeforeHold(history: ClipEvent[]): ClipStatus {
   return "todo";
 }
 
+/** ผ่านเมื่อไร (ISO) — เวลาที่คลิปเข้ากลุ่ม "ผ่านแล้ว" รอบล่าสุด ดูจากประวัติ · ยังไม่ผ่าน = null · ประวัติไม่มี = เวลาแก้ล่าสุด */
+export function passedAt(c: Pick<Clip, "status" | "history" | "posted_at" | "updated_at">): string | null {
+  if (!isPassed(c.status)) return null;
+  const h = Array.isArray(c.history) ? c.history : [];
+  let at: string | null = null, prev = false;
+  for (let i = 0; i < h.length; i++) {
+    const e = h[i];
+    const s: ClipStatus | undefined = e.action === "set" ? e.to : e.action === "post" ? "posted" : e.action === "hold" ? "hold"
+      : e.action === "resume" ? statusBeforeHold(h.slice(0, i)) : EV_STATUS[e.action];
+    if (!s) continue;   // สร้าง / แก้รายละเอียด ไม่เปลี่ยนสถานะ
+    const p = isPassed(s);
+    if (p && !prev) at = e.at ?? null;
+    if (!p) at = null;
+    prev = p;
+  }
+  return at ?? c.posted_at ?? c.updated_at ?? null;
+}
+
 /**
  * เจ้าของจิ้มเปลี่ยนสถานะตรง ๆ (เจ้าของ 4 ธ.ค.69 "เปลี่ยนสถานะควรทำง่าย ๆ เช่น รอตัด รอตรวจ รอแก้ กำลังตัด ผ่าน")
  *   ข้ามขั้นได้ทุกทาง · จัดช่องที่เกี่ยวให้เอง (กำหนดส่ง · เวลาส่ง/โพสต์)
@@ -312,42 +335,33 @@ export function editorNames(clips: Pick<Clip, "editor">[]): string[] {
   return Array.from(new Set([...CLIP_EDITORS_DEFAULT, ...clips.map((c) => (c.editor ?? "").trim()).filter(Boolean)])).filter((n) => !isReviewer(n));
 }
 
-// ── โต๊ะงานคนดูแลคลิป (ตรวจ · ส่งแก้ · ลงโพสต์) ──
+// ── โต๊ะงานคนดูแลคลิป (ตรวจ · ส่งแก้) — ผ่านแล้ว = จบ ไม่มีขั้นลงเวลาโพสต์ (เจ้าของ 26 ธ.ค.69) ──
 export type ReviewerDesk<C> = {
   review: C[];       // รอตรวจ — ส่งมานานสุดขึ้นก่อน
   revise: C[];       // ส่งแก้ไปแล้ว รอคนตัดส่งกลับ — กำหนดส่งใกล้/เลยแล้วขึ้นก่อน
-  toSchedule: C[];   // ผ่านแล้ว ยังไม่ลงเวลาโพสต์ — วันโพสต์ใกล้ก่อน (ยังไม่มีวัน = ท้าย)
-  scheduled: C[];    // ลงเวลาแล้ว รอขึ้นโพสต์ — วันโพสต์ใกล้ก่อน
+  passed: C[];       // ตรวจผ่านแล้ว (ดูอย่างเดียว) — ผ่านล่าสุดขึ้นก่อน
   counts: {
     review: number; reviewSlow: number;        // ค้างตรวจ ≥ REVIEW_SLOW_DAYS วัน
     revise: number; reviseLate: number;        // งานแก้เลยกำหนดส่ง
-    toSchedule: number; scheduleDue: number;   // ถึง/เลยวันโพสต์แล้ว แต่ยังไม่ลงเวลา
-    scheduled: number; postDue: number;        // ลงเวลาไว้ ถึงวันแล้ว ยังไม่กด "โพสต์แล้ว"
-    waiting: number;                           // งานที่รอนาวลงมือ = รอตรวจ + รอลงเวลา + ถึงวันโพสต์
-    urgent: number;                            // ต้องรีบ = ค้างตรวจนาน + งานแก้เลยกำหนด + ถึงวันยังไม่ลงเวลา + ถึงวันยังไม่กดโพสต์แล้ว
+    passed: number;
+    waiting: number;                           // งานที่รอนาวลงมือ = รอตรวจ
+    urgent: number;                            // ต้องรีบ = ค้างตรวจนาน + งานแก้เลยกำหนด
   };
 };
-export function reviewerDesk<C extends Pick<Clip, "status" | "due_date" | "post_date" | "submitted_at" | "clip_no">>(clips: C[], today: string): ReviewerDesk<C> {
+export function reviewerDesk<C extends Pick<Clip, "status" | "due_date" | "submitted_at" | "clip_no" | "history" | "posted_at" | "updated_at">>(clips: C[], today: string): ReviewerDesk<C> {
   const byStr = (ka: string | null | undefined, kb: string | null | undefined) => {
     const a = ka || "9999", b = kb || "9999";
     return a < b ? -1 : a > b ? 1 : 0;
   };
   const review = clips.filter((c) => c.status === "review").sort((a, b) => byStr(a.submitted_at, b.submitted_at) || a.clip_no - b.clip_no);
   const revise = clips.filter((c) => c.status === "revise").sort((a, b) => byStr(a.due_date, b.due_date) || a.clip_no - b.clip_no);
-  const toSchedule = clips.filter((c) => c.status === "approved").sort((a, b) => byStr(a.post_date, b.post_date) || a.clip_no - b.clip_no);
-  const scheduled = clips.filter((c) => c.status === "scheduled").sort((a, b) => byStr(a.post_date, b.post_date) || a.clip_no - b.clip_no);
+  const passed = clips.filter((c) => isPassed(c.status)).map((c) => ({ c, at: passedAt(c) ?? "" }))
+    .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0) || b.c.clip_no - a.c.clip_no).map((x) => x.c);
   const reviewSlow = review.filter((c) => (waitingReviewDays(c, today) ?? 0) >= REVIEW_SLOW_DAYS).length;
   const reviseLate = revise.filter((c) => dueInfo(c, today).tone === "late").length;
-  const scheduleDue = toSchedule.filter((c) => !!c.post_date && c.post_date <= today).length;
-  const postDue = scheduled.filter((c) => !!c.post_date && c.post_date <= today).length;
   return {
-    review, revise, toSchedule, scheduled,
-    counts: {
-      review: review.length, reviewSlow, revise: revise.length, reviseLate,
-      toSchedule: toSchedule.length, scheduleDue, scheduled: scheduled.length, postDue,
-      waiting: review.length + toSchedule.length + postDue,
-      urgent: reviewSlow + reviseLate + scheduleDue + postDue,
-    },
+    review, revise, passed,
+    counts: { review: review.length, reviewSlow, revise: revise.length, reviseLate, passed: passed.length, waiting: review.length, urgent: reviewSlow + reviseLate },
   };
 }
 

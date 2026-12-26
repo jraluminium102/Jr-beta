@@ -54,7 +54,7 @@ export const POST = withRoute(async (req: Request, { params }: Params) => {
   const { data: eds } = await sb.from("clip_jobs").select("editor").not("editor", "is", null).limit(1000);
   const known = new Set([...CLIP_EDITORS_DEFAULT, ...((eds ?? []) as { editor: string | null }[]).map((r) => (r.editor ?? "").trim()).filter(Boolean)]);
   // คนดูแลคลิป (นาว) ไม่ใช่คนตัด — กดเริ่มตัด/ส่งตรวจในลิงก์นี้ไม่ได้
-  if (isReviewer(b.by)) return err("ชื่อนี้เป็นคนตรวจ/ลงโพสต์ ไม่ใช่คนตัด — ใช้หน้าระบบตัดคลิปในเว็บออฟฟิศ", 422);
+  if (isReviewer(b.by)) return err("ชื่อนี้เป็นคนตรวจ ไม่ใช่คนตัด — ใช้หน้าระบบตัดคลิปในเว็บออฟฟิศ", 422);
   if (!known.has(b.by)) return err("ไม่รู้จักชื่อนี้ — กดเลือกชื่อตัวเองจากปุ่มด้านบน (ชื่อใหม่ให้ออฟฟิศใส่ในคลิปก่อน)", 422);
   const res = await runClipAction(sb, b.id, { action: b.action as ClipAction, by: b.by, link: b.link, note: b.note }, b.updated_at);
   return ok(forTeam(res.clip));
