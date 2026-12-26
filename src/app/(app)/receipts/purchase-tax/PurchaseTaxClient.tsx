@@ -9,7 +9,7 @@ import { Card } from "@/components/ui";
 import Icon from "@/components/Icon";
 import { baht } from "@/lib/money";
 import { THAI_MONTH, monthRange, round2, thaiDate } from "@/lib/sales-tax-report";
-import { OUR_TAX_ID, PAY_KINDS, VAT_RATE, taxId13, taxIdValid, type PayKind, type PurchaseReport, type PurchaseRow, type PurchaseView, type Supplier } from "@/lib/purchase-tax";
+import { OUR_TAX_ID, PAY_KINDS, VAT_RATE, findSupplier, taxId13, taxIdValid, type PayKind, type PurchaseReport, type PurchaseRow, type PurchaseView, type Supplier } from "@/lib/purchase-tax";
 import { filePages } from "@/lib/bill-pages";
 
 /**
@@ -20,7 +20,25 @@ import { filePages } from "@/lib/bill-pages";
  */
 
 type Data = PurchaseReport & { suppliers: Supplier[]; locked: boolean; ai_ready: boolean };
-type Draft = { id?: string; code: string; date: string; name: string; tax_id: string; branch: string; base: string; vat: string; pay: PayKind; note: string; checked: boolean; vatTouched: boolean; buyerIssue: boolean; buyerOk: boolean };
+type Draft = { id?: string; code: string; date: string; name: string; tax_id: string; branch: string; base: string; vat: string; pay: PayKind; note: string; checked: boolean; vatTouched: boolean; buyerIssue: boolean; buyerOk: boolean;
+  /** ชื่อร้านก่อนแก้ (เฉพาะตอนแก้บิล) · remember: null = ยังไม่ได้แตะช่องติ๊ก ใช้ค่าตั้งต้น (แก้ชื่อ = ติ๊กให้) */
+  origName: string; remember: boolean | null;
+  /** ค่าก่อนที่ระบบเติมเลข/สาขา/วิธีชำระจากสมุดร้านให้ — พิมพ์ชื่อต่อจนไม่ตรงร้านนั้นแล้วต้องคืนค่านี้ */
+  auto?: { tax_id: string; branch: string; pay: PayKind } };
+
+/**
+ * หน้าแก้บิล: ควรเสนอ "จำชื่อนี้ไว้" ไหม — เสนอเมื่อแก้ชื่อ หรือชื่อในสมุดร้านของร้าน+สาขานี้ยังไม่ตรงกับบิล
+ * ต้องมีเลขผู้เสียภาษีที่ผ่านตัวตรวจ (ระบบจำร้านจากเลข ไม่ใช่จากชื่อ)
+ */
+function rememberOffer(draft: Draft, suppliers: Supplier[]) {
+  const id = taxId13(draft.tax_id), name = draft.name.trim();
+  const renamed = !!draft.id && !!name && name !== draft.origName.trim();
+  const canRemember = taxIdValid(id) && id !== OUR_TAX_ID;
+  const hit = canRemember ? findSupplier(suppliers, id, "", draft.branch) : null;
+  const bookName = hit?.sameBranch ? hit.name.trim() : null;
+  const offer = !!draft.id && !!name && canRemember && bookName !== name && (renamed || bookName !== null);
+  return { id, renamed, canRemember, bookName, offer, on: offer && (draft.remember ?? renamed) };
+}
 type Scan = { total: number; done: number; bills: number; failed: number; running: boolean; stopped?: string; unsaved: string[] };
 
 function errText(e: unknown): string {
@@ -261,15 +279,16 @@ export default function PurchaseTaxClient({ initialMonth }: { initialMonth: stri
   const claimAgain = (r: PurchaseView) => run(async () => { await api.put("/purchase-tax", { m: month, row: { id: r.id, no_claim: "", checked: false } }); });
   const dropMiss = (id: string) => run(async () => { await api.del(`/purchase-tax?m=${month}&miss=${encodeURIComponent(id)}`); });
 
-  const openNew = () => { setErr(null); setDraft({ code: "", date: "", name: "", tax_id: "", branch: "", base: "", vat: "", pay: "", note: "", checked: true, vatTouched: false, buyerIssue: false, buyerOk: false }); };
+  const openNew = () => { setErr(null); setDraft({ code: "", date: "", name: "", tax_id: "", branch: "", base: "", vat: "", pay: "", note: "", checked: true, vatTouched: false, buyerIssue: false, buyerOk: false, origName: "", remember: null }); };
   const openEdit = (r: PurchaseView) => { setErr(null); setDraft({
     id: r.id, code: r.code, date: r.date, name: r.name, tax_id: r.tax_id, branch: r.branch === "-" || r.branch === "สนญ." ? "" : r.branch,
     base: String(r.base), vat: String(r.vat), pay: r.pay, note: r.note, checked: r.checked, vatTouched: true,
     buyerIssue: r.buyer_tax_id !== undefined && taxId13(r.buyer_tax_id) !== OUR_TAX_ID, buyerOk: false,
+    origName: r.name, remember: null,
   }); };
   async function saveDraft() {
     if (!draft || lock.current) return;
-    lock.current = true; setBusy(true); setErr(null);
+    lock.current = true; setBusy(true); setErr(null); setNotice(null);
     let saved = false;
     try {
       await quick.current;
@@ -280,8 +299,16 @@ export default function PurchaseTaxClient({ initialMonth }: { initialMonth: stri
       if (Number.isNaN(vat)) throw new Error("VAT ต้องเป็นตัวเลข");
       const row = { code: draft.code.trim(), date: draft.date, name: draft.name.trim(), tax_id: draft.tax_id.trim(), branch: draft.branch.trim(),
         base, vat, pay: draft.pay, note: draft.note.trim(), checked: draft.checked };
-      if (draft.id) await api.put("/purchase-tax", { m: month, row: { id: draft.id, ...row, ...(draft.buyerOk ? { buyer_ok: true } : {}) } });
-      else await api.post("/purchase-tax", { m: month, rows: [{ ...row, src: "manual" }] });
+      if (draft.id) {
+        const remember = rememberOffer(draft, data?.suppliers ?? []).on;
+        const { data: res } = await api.put<{ name_remembered?: boolean; name_remember_failed?: boolean; same_shop_renamed?: number }>("/purchase-tax", {
+          m: month, row: { id: draft.id, ...row, ...(draft.buyerOk ? { buyer_ok: true } : {}) }, ...(remember ? { remember_name: true } : {}),
+        });
+        const more = res?.same_shop_renamed ? ` · เปลี่ยนชื่อให้บิลร้านเดียวกันที่ยังไม่ได้ตรวจอีก ${res.same_shop_renamed} ใบ` : "";
+        if (res?.name_remember_failed) setNotice({ text: `บันทึกบิลแล้ว แต่ยังจำชื่อร้านเข้าสมุดร้านไม่ได้ — กด “แก้” ที่บิลใบนี้แล้วบันทึกอีกครั้ง หรือระบบจะจำให้ตอนติ๊ก “ตรวจแล้ว”${more}`, lines: [] });
+        else if (res?.name_remembered) setNotice({ text: `จำชื่อร้าน “${row.name}” ไว้ในสมุดร้านแล้ว บิลร้านนี้ครั้งหน้าจะขึ้นชื่อนี้เอง${more}`, lines: [] });
+        else if (more) setNotice({ text: `แก้ชื่อร้านเป็น “${row.name}” แล้ว${more}`, lines: [] });
+      } else await api.post("/purchase-tax", { m: month, rows: [{ ...row, src: "manual" }] });
       saved = true; setDraft(null);
     } catch (e) { setErr(errText(e)); }
     try { if (saved) await load(monthRef.current); } finally { lock.current = false; setBusy(false); }
@@ -561,12 +588,15 @@ function DraftModal({ draft, setDraft, suppliers, busy, err, onSave }: {
     const b = toNum(v);
     set({ base: v, ...(draft.vatTouched || Number.isNaN(b) ? {} : { vat: b !== 0 ? String(round2(b * VAT_RATE)) : "" }) });
   };
-  // พิมพ์ชื่อตรงกับร้านในสมุด → เติมเลขผู้เสียภาษี/สาขา/วิธีชำระให้ (แก้ทับได้)
+  // พิมพ์ชื่อตรงกับร้านในสมุดเป๊ะ → เติมเลขผู้เสียภาษี/สาขา/วิธีชำระให้ (แก้ทับได้)
+  //   ⚠ พิมพ์ต่อจนชื่อไม่ตรงร้านนั้นแล้ว ต้องคืนเลข/สาขาเดิม — ไม่งั้นเลขของ "ร้านที่ชื่อขึ้นต้นเหมือนกัน" ค้างอยู่ แล้วระบบจะจำชื่อใหม่ไปทับร้านนั้น
   const onName = (v: string) => {
+    const prev = draft.auto ?? { tax_id: draft.tax_id, branch: draft.branch, pay: draft.pay };
     const s = suppliers.find((x) => x.name === v);
-    set(s ? { name: v, tax_id: s.tax_id, branch: s.branch === "สนญ." || s.branch === "-" ? "" : s.branch, pay: draft.pay || s.pay } : { name: v });
+    if (s) set({ name: v, tax_id: s.tax_id, branch: s.branch === "สนญ." || s.branch === "-" ? "" : s.branch, pay: prev.pay || s.pay, auto: prev });
+    else set({ name: v, ...(draft.auto ? { ...prev, auto: undefined } : {}) });
   };
-  const id = taxId13(draft.tax_id);
+  const { id, renamed, canRemember, bookName, offer, on: rememberOn } = rememberOffer(draft, suppliers);
   const b = toNum(draft.base), v = toNum(draft.vat);
   const total = round2((Number.isNaN(b) ? 0 : b) + (Number.isNaN(v) ? 0 : v));
   return (
@@ -576,18 +606,29 @@ function DraftModal({ draft, setDraft, suppliers, busy, err, onSave }: {
           <input className={inp} list="purchase-suppliers" value={draft.name} onChange={(e) => onName(e.target.value)} />
           <datalist id="purchase-suppliers">{suppliers.map((s) => <option key={s.tax_id + s.branch} value={s.name} />)}</datalist>
         </label>
+        {offer && (
+          <label className="col-span-2 -mt-1 flex items-start gap-2 rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2">
+            <input type="checkbox" className="mt-0.5" checked={rememberOn} onChange={(e) => set({ remember: e.target.checked })} />
+            <span>จำชื่อนี้ไว้ บิลร้านนี้ครั้งหน้าจะขึ้นชื่อนี้เอง (บิลร้านเดียวกันในเดือนนี้ที่ยังไม่ได้ตรวจ เปลี่ยนชื่อตามด้วย)
+              <span className="block text-xs text-ink-3">ระบบจำจากเลขผู้เสียภาษี <span className="font-mono">{id}</span>{bookName ? ` · ตอนนี้ในสมุดร้านชื่อ “${bookName}”` : " · ร้านนี้ยังไม่มีในสมุดร้าน"}</span>
+            </span>
+          </label>
+        )}
+        {renamed && !canRemember && (
+          <div className="col-span-2 -mt-1 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900">เลขผู้เสียภาษีของร้านยังว่างหรือไม่ถูก พิมพ์เลข 13 หลักตามบิลก่อน ระบบถึงจะจำชื่อร้านนี้ไว้ใช้ครั้งหน้าได้</div>
+        )}
         <label>เลขผู้เสียภาษีของร้าน
-          <input className={inp} inputMode="numeric" value={draft.tax_id} onChange={(e) => set({ tax_id: e.target.value })} />
+          <input className={inp} inputMode="numeric" value={draft.tax_id} onChange={(e) => set({ tax_id: e.target.value, auto: undefined })} />
           {id && !taxIdValid(id) && <span className="text-xs text-red-700">เลขไม่ผ่านตัวตรวจ 13 หลัก เช็คอีกครั้ง</span>}
         </label>
-        <label>สาขา (สำนักงานใหญ่เว้นว่าง)<input className={inp} value={draft.branch} onChange={(e) => set({ branch: e.target.value })} placeholder="เช่น 00004" /></label>
+        <label>สาขา (สำนักงานใหญ่เว้นว่าง)<input className={inp} value={draft.branch} onChange={(e) => set({ branch: e.target.value, auto: undefined })} placeholder="เช่น 00004" /></label>
         <label>เลขที่ใบกำกับ<input className={inp} value={draft.code} onChange={(e) => set({ code: e.target.value })} /></label>
         <label>วันที่บนบิล<input type="date" className={inp} value={draft.date} onChange={(e) => set({ date: e.target.value })} /></label>
         <label>ยอดก่อน VAT (บาท · ใบลดหนี้ใส่ติดลบ)<input className={inp} inputMode="decimal" value={draft.base} onChange={(e) => onBase(e.target.value)} /></label>
         <label>VAT (บาท)<input className={inp} inputMode="decimal" value={draft.vat} onChange={(e) => set({ vat: e.target.value, vatTouched: true })} /></label>
         <div className="text-ink-2 self-end pb-2">รวม <span className="font-bold tabular-nums">{baht(total)}</span> บาท</div>
         <label>วิธีชำระ
-          <select className={inp} value={draft.pay} onChange={(e) => set({ pay: e.target.value as PayKind })}>
+          <select className={inp} value={draft.pay} onChange={(e) => set({ pay: e.target.value as PayKind, ...(draft.auto ? { auto: { ...draft.auto, pay: e.target.value as PayKind } } : {}) })}>
             <option value="">— เลือก —</option>
             {PAY_KINDS.map((p) => <option key={p} value={p}>{p}</option>)}
           </select>

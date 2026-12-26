@@ -197,5 +197,68 @@ const re = P.parseOldPurchaseFile(back);
 eq("นำไฟล์ที่ออกกลับเข้ามา: จำนวน/ยอด/วิธีชำระ ไม่เพี้ยน", [re.rows.length, P.round2(re.rows.reduce((s, x) => s + x.base, 0)), re.rows.filter((x) => x.pay === "เครดิต").length, re.rows.filter((x) => x.pay === "โอน").length],
   [rep.rows.length, rep.totals.base, 2, 1]);
 
+// คำเตือนจาก AI ต้องเป็นภาษาไทย ไม่หลุดชื่อช่องภาษาอังกฤษ (เจอจริง 24 ธ.ค.69: "AI อ่านไม่ชัด: seller_name")
+eq("ชื่อช่องล้วน → บอกช่องเป็นไทย", P.thaiUnclear("seller_name"), 'AI อ่าน "ชื่อร้าน" ไม่ชัด เทียบกับบิล');
+eq("ข้อความยาว → แปลเฉพาะชื่อช่อง", P.thaiUnclear("doc_no ถูกตราประทับทับ และ seller_tax_id เลือน"), "AI อ่านไม่ชัด: เลขที่ใบกำกับ ถูกตราประทับทับ และ เลขผู้เสียภาษีของร้าน เลือน");
+eq("ข้อความไทยล้วน ไม่เปลี่ยน", P.thaiUnclear("มีรายการน้ำดื่ม 0.00 บาท"), "AI อ่านไม่ชัด: มีรายการน้ำดื่ม 0.00 บาท");
+eq("คำว่า VAT ตัวใหญ่ในข้อความ ไม่ถูกแตะ", P.thaiUnclear("ช่อง VAT เลือน"), "AI อ่านไม่ชัด: ช่อง VAT เลือน");
+{
+  const made = P.aiBillToRow(bill({ unclear: ["seller_name", "doc_no", "total"] }), SUP, "x")!;
+  eq("แถวใหม่จาก AI: ไม่มีชื่อช่องภาษาอังกฤษ", (made.ai_flags ?? []).some((f) => /[a-z]+_[a-z]+|\btotal\b/.test(f)), false);
+  has("แถวเก่าที่เก็บชื่อช่องอังกฤษไว้ → แสดงเป็นไทย", W({ ai_flags: ["AI อ่านไม่ชัด: seller_name"] }), /^AI อ่าน "ชื่อร้าน" ไม่ชัด/);
+  has("แถวเก่า: ไม่เหลือคำอังกฤษ", W({ ai_flags: ["AI อ่านไม่ชัด: doc_no"] }), /doc_no/, false);
+  has("คำเตือนอื่นที่ไม่ใช่อ่านไม่ชัด ไม่ถูกแตะ", W({ ai_flags: ["กระดาษใบนี้เป็นสำเนา ใช้ภาษีซื้อต้องมีต้นฉบับ"] }), /^กระดาษใบนี้เป็นสำเนา/);
+}
+
+// แก้ชื่อร้านแล้วระบบจำ (เจ้าของ 24 ธ.ค.69: "อ่านชื่อร้านไม่ชัด ให้แก้ทีหลังได้ แล้วบันทึกได้ เพราะซื้อร้านเดิม ๆ")
+{
+  const NEW = "บริษัท เอ อลูมิเนียม (ชื่อแก้) จำกัด";
+  let rm = P.rememberSupplierName(SUP, { name: ` ${NEW} `, tax_id: A, branch: "", pay: "" });
+  eq("ร้านเดิมในสมุด → ชื่อเปลี่ยนตามที่คนแก้ · วิธีชำระเดิมอยู่", [rm.changed, rm.list.length, rm.list.find((s) => s.tax_id === A)], [true, 2, { name: NEW, tax_id: A, branch: "สนญ.", pay: "เครดิต" }]);
+  eq("ของเดิมที่ส่งเข้ามาไม่ถูกแก้", SUP[0].name, "บริษัท เอ อลูมิเนียม จำกัด");
+  eq("ครั้งหน้า AI อ่านร้านนี้ → ได้ชื่อที่แก้ไว้", P.aiBillToRow({ doc_type: "tax_invoice", doc_no: "X1", date: "2026-10-01", seller_name: "อ่านเพี้ยน", seller_tax_id: A, seller_branch: "", buyer_tax_id: P.OUR_TAX_ID, base: 100, vat: 7, total: 107, is_copy: false, unclear: [] } as P.AiBill, rm.list, "x")?.name, NEW);
+  eq("ชื่อเหมือนเดิม → ไม่ต้องบันทึก", P.rememberSupplierName(SUP, { name: "บริษัท เอ อลูมิเนียม จำกัด", tax_id: A, branch: "", pay: "" }).changed, false);
+  rm = P.rememberSupplierName(SUP, { name: "ร้านซี", tax_id: C, branch: "00002", pay: "สด" });
+  eq("ร้านใหม่ → เพิ่มเข้าสมุด (ยังไม่ต้องติ๊กตรวจ)", [rm.changed, rm.list.length, rm.list.find((s) => s.tax_id === C)], [true, 3, { name: "ร้านซี", tax_id: C, branch: "00002", pay: "สด" }]);
+  rm = P.rememberSupplierName(SUP, { name: "ปั๊มสาขาใหม่", tax_id: B, branch: "00555", pay: "" });
+  eq("สาขาใหม่ของร้านเดิม → เพิ่มสาขา · สาขาเดิมชื่อไม่เปลี่ยน", [rm.list.length, rm.list.filter((s) => s.tax_id === B).map((s) => [s.name, s.branch]).sort()], [3, [["บริษัท บี ปิโตรเลียม จำกัด", "01721"], ["ปั๊มสาขาใหม่", "00555"]].sort()]);
+  eq("เลขไม่ผ่านตัวตรวจ → ไม่จำ", P.rememberSupplierName(SUP, { name: "ร้านเลขผิด", tax_id: A.slice(0, 12) + String((Number(A[12]) + 1) % 10), branch: "", pay: "" }).changed, false);
+  eq("ไม่มีเลข → ไม่จำ", P.rememberSupplierName(SUP, { name: "ร้านไม่มีเลข", tax_id: "", branch: "", pay: "" }).changed, false);
+  eq("เลขบริษัทเรา → ไม่จำ", P.rememberSupplierName(SUP, { name: "เรา", tax_id: P.OUR_TAX_ID, branch: "", pay: "" }).changed, false);
+  eq("ชื่อว่าง → ไม่จำ", P.rememberSupplierName(SUP, { name: "  ", tax_id: A, branch: "", pay: "" }).changed, false);
+
+  const UNC = 'AI อ่าน "ชื่อร้าน" ไม่ชัด เทียบกับบิล';
+  const rows = [
+    row({ id: "e", name: NEW, tax_id: A, src: "ai", checked: false, edited: true }),
+    row({ id: "s1", name: "อ่านเพี้ยน 1", tax_id: A, src: "ai", checked: false, ai_flags: [UNC, 'AI อ่าน "เลขที่ใบกำกับ" ไม่ชัด เทียบกับบิล'] }),
+    row({ id: "s2", name: "อ่านเพี้ยน 2", tax_id: A.slice(1), branch: "สนญ.", src: "ai", checked: false, ai_flags: ["AI อ่านไม่ชัด: seller_name"] }),
+    row({ id: "k1", name: "ติ๊กแล้ว", tax_id: A, src: "ai", checked: true }),
+    row({ id: "k2", name: "คนแก้แล้ว", tax_id: A, src: "ai", checked: false, edited: true }),
+    row({ id: "k3", name: "พิมพ์เอง", tax_id: A, src: "manual", checked: false }),
+    row({ id: "k4", name: "คนละสาขา", tax_id: A, branch: "00007", src: "ai", checked: false }),
+    row({ id: "k5", name: "คนละร้าน", tax_id: B, branch: "01721", src: "ai", checked: false }),
+  ];
+  const snap = JSON.stringify(rows);
+  const sib = P.renameSameShopRows(rows, rows[0]);
+  eq("บิลร้าน+สาขาเดียวกันที่ AI อ่านและยังไม่มีคนแตะ → เปลี่ยนชื่อตาม", sib.changed, ["s1", "s2"]);
+  eq("ใบที่ติ๊กแล้ว/คนแก้แล้ว/พิมพ์เอง/คนละสาขา/คนละร้าน → ชื่อเดิม", sib.rows.slice(3).map((r) => r.name), ["ติ๊กแล้ว", "คนแก้แล้ว", "พิมพ์เอง", "คนละสาขา", "คนละร้าน"]);
+  eq("ใบที่เปลี่ยนตาม: ชื่อใหม่ + คำเตือนชื่อร้านหาย คำเตือนอื่นอยู่", sib.rows.slice(1, 3).map((r) => [r.name, r.ai_flags, r.edited ?? false, r.checked]),
+    [[NEW, ['AI อ่าน "เลขที่ใบกำกับ" ไม่ชัด เทียบกับบิล'], false, false], [NEW, [], false, false]]);
+  eq("ยอดเงินของใบที่เปลี่ยนชื่อไม่ถูกแตะ", sib.rows.map((r) => [r.base, r.vat, r.code, r.date]), rows.map((r) => [r.base, r.vat, r.code, r.date]));
+  eq("รายการเดิมไม่ถูกแก้ (คืนชุดใหม่)", JSON.stringify(rows), snap);
+  eq("เลขไม่ผ่านตัวตรวจ → ไม่เปลี่ยนใบอื่น", P.renameSameShopRows(rows, { id: "e", name: NEW, tax_id: "123", branch: "" }).changed, []);
+  eq("เปลี่ยนซ้ำอีกรอบ → ไม่มีอะไรเปลี่ยน", P.renameSameShopRows(sib.rows, rows[0]).changed, []);
+  const more = [
+    row({ id: "i1", name: "จากไฟล์เดิม", tax_id: A, src: "import", checked: false }),
+    row({ id: "n1", name: "ไม่ใช้ภาษี", tax_id: A, branch: "00000", src: "ai", checked: false, no_claim: "ใบกำกับภาษีอย่างย่อ" }),
+  ];
+  const sib2 = P.renameSameShopRows(more, { id: "e", name: NEW, tax_id: A, branch: "" });
+  eq("บิลจากไฟล์เดิมไม่แตะ · สาขา 00000 = สำนักงานใหญ่ (เปลี่ยนตาม แม้ตั้งไม่ใช้ภาษีซื้อ)", [sib2.changed, sib2.rows.map((r) => r.name)], [["n1"], ["จากไฟล์เดิม", NEW]]);
+  // แก้ชื่อ + ติ๊กตรวจในการบันทึกครั้งเดียว: ทับชื่อก่อน แล้วรวมร้านใหม่ตามปกติ — ชื่อที่แก้ต้องไม่ถูกทับกลับ + ได้วิธีชำระ
+  const noPay = SUP.map((s) => ({ ...s, pay: "" as P.PayKind }));
+  const both = P.mergeSuppliers(P.rememberSupplierName(noPay, { name: NEW, tax_id: A, branch: "", pay: "สด" }).list, [{ name: NEW, tax_id: A, branch: "", pay: "สด" }]);
+  eq("แก้ชื่อ + ติ๊กตรวจพร้อมกัน → ชื่อใหม่อยู่ + วิธีชำระถูกเติม + ไม่เกิดร้านซ้ำ", [both.list.length, both.list.find((s) => s.tax_id === A)], [2, { name: NEW, tax_id: A, branch: "สนญ.", pay: "สด" }]);
+}
+
 console.log(`\n${fail ? "✗" : "✓"} verify-purchase-tax: ผ่าน ${pass} · ไม่ผ่าน ${fail}`);
 process.exit(fail ? 1 : 0);

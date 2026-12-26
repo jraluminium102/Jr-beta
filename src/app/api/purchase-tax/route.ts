@@ -11,7 +11,8 @@ import { writeXlsx } from "@/lib/floor-calc/xlsx-write";
 import { COMPANY } from "@/app/(app)/quotations/[id]/print/quote-constants";
 import { isMonth, monthRange, round2, THAI_MONTH } from "@/lib/sales-tax-report";
 import {
-  billKeys, buildPurchaseReport, mergeSuppliers, OUR_TAX_ID, parseOldPurchaseFile, parsePurchaseStore, parseSupplierStore,
+  billKeys, buildPurchaseReport, findSupplier, mergeSuppliers, OUR_TAX_ID, parseOldPurchaseFile, parsePurchaseStore, parseSupplierStore,
+  rememberSupplierName, renameSameShopRows,
   PAY_KINDS, purchaseKey, SUPPLIERS_KEY, taxId13, type PurchaseRow, type PurchaseStore, type ScanMiss, type Supplier,
 } from "@/lib/purchase-tax";
 import { buildPurchaseSheets } from "@/lib/purchase-tax-xlsx";
@@ -146,13 +147,28 @@ function checkGate(month: string, store: PurchaseStore, suppliers: Supplier[], o
 }
 
 /** ร้าน/สาขาใหม่ที่คนตรวจแล้ว → เข้าสมุดร้าน (ครั้งหน้า AI อ่านร้านนี้จะได้ชื่อ/วิธีชำระเดิม) · เลขที่ไม่ผ่านตัวตรวจไม่เข้าสมุด */
-async function learnSuppliers(sb: Sb, cur: Supplier[], stamp: string | null, rows: PurchaseRow[]): Promise<void> {
+/**
+ * rename = คนแก้ชื่อร้านแล้วสั่งให้จำ → ทับชื่อในสมุด (rememberSupplierName) ก่อนรวมร้านใหม่
+ * คืน false = บันทึกสมุดร้านไม่สำเร็จ (บิลบันทึกไปแล้ว ไม่ให้บิลพลาดตาม) · มีคนบันทึกสมุดร้านพร้อมกัน → อ่านใหม่แล้วลองอีก 1 ครั้ง
+ */
+async function learnSuppliers(sb: Sb, cur: Supplier[], stamp: string | null, rows: PurchaseRow[], rename?: Supplier): Promise<boolean> {
   const add = rows.filter((r) => r.checked && !r.no_claim && r.name.trim() && r.base > 0)
     .map((r) => ({ name: r.name, tax_id: r.tax_id, branch: r.branch, pay: r.pay }));
-  if (!add.length) return;
-  const merged = mergeSuppliers(cur, add);
-  if (!merged.changed) return;
-  try { await saveConfig(sb, SUPPLIERS_KEY, { list: merged.list }, stamp); } catch { /* สมุดร้านพลาด ไม่ให้บิลพลาดตาม — ครั้งหน้าเรียนใหม่ได้ */ }
+  if (!add.length && !rename) return true;
+  let list = cur, st = stamp;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const rem = rename ? rememberSupplierName(list, rename) : { list, changed: false };
+    const merged = mergeSuppliers(rem.list, add);
+    if (!rem.changed && !merged.changed) return true;
+    try { await saveConfig(sb, SUPPLIERS_KEY, { list: merged.list }, st); return true; }
+    catch {
+      if (attempt) return false;
+      const again = await loadConfig(sb, SUPPLIERS_KEY).catch(() => null);
+      if (!again) return false;
+      list = parseSupplierStore(again.value).list; st = again.stamp;
+    }
+  }
+  return false;
 }
 
 export const POST = withRoute(async (req: Request) => {
@@ -231,7 +247,8 @@ export const PUT = withRoute(async (req: Request) => {
   const ctx = await requirePermission("finance", "write");
   const json = await req.json().catch(() => null);
   if (!json) throw new HttpError(400, "ข้อมูลที่ส่งมาไม่ถูกต้อง");
-  const body = z.object({ m: z.string(), row: editRow }).parse(json);
+  // remember_name = คนติ๊ก "จำชื่อนี้ไว้" ในหน้าแก้บิล → ชื่อร้านเข้าสมุดร้าน + บิลร้านเดียวกันที่ AI อ่านและยังไม่ได้ตรวจเปลี่ยนชื่อตาม
+  const body = z.object({ m: z.string(), row: editRow, remember_name: z.boolean().optional() }).parse(json);
   const month = monthOf(body.m);
   await assertUnlocked(month);
   const { sb, store, stamp: rowsStamp, suppliers, supStamp, other } = await loadAll(month, true);
@@ -252,12 +269,32 @@ export const PUT = withRoute(async (req: Request) => {
   if (touched) next.edited = true;
   if (touched || (next.checked && !before.checked)) next.ai_flags = [];
   store.rows[i] = next;
+  // คนสั่งให้จำชื่อร้าน → สมุดร้านใช้ชื่อนี้ · บิลร้าน+สาขาเดียวกันที่ AI อ่านและยังไม่ได้ตรวจเปลี่ยนชื่อตาม
+  let rename: Supplier | undefined;
+  let siblingsBefore: Pick<PurchaseRow, "id" | "name" | "ai_flags">[] = [];
+  let bookNameBefore: string | null = null;
+  if (body.remember_name && next.name.trim()) {
+    const cand: Supplier = { name: next.name, tax_id: next.tax_id, branch: next.branch, pay: next.pay };
+    if (rememberSupplierName(suppliers.list, cand).changed) {
+      rename = cand;
+      const old = findSupplier(suppliers.list, next.tax_id, "", next.branch);
+      bookNameBefore = old?.sameBranch ? old.name : null;
+    }
+    const sib = renameSameShopRows(store.rows, next);
+    // เก็บของเดิมไว้ใน log — แก้ผิดร้านจะได้กู้ชื่อเดิม/คำเตือนเดิมคืนได้
+    siblingsBefore = store.rows.filter((r) => sib.changed.includes(r.id)).map((r) => ({ id: r.id, name: r.name, ai_flags: r.ai_flags }));
+    store.rows = sib.rows;
+  }
   const gate = checkGate(month, store, suppliers.list, other, [next.id]);
   if (gate) throw new HttpError(400, gate);
   await saveConfig(sb, purchaseKey(month), store, rowsStamp);
-  await learnSuppliers(sb, suppliers.list, supStamp, [next]);
+  const supSaved = await learnSuppliers(sb, suppliers.list, supStamp, [next], rename);
   await log(ctx, month, "edit_row", next, before);
-  return ok(next);
+  if (rename || siblingsBefore.length) {
+    await log(ctx, month, "remember_shop_name", { tax_id: next.tax_id, branch: next.branch, name: next.name, book_saved: !!rename && supSaved, same_shop_rows: siblingsBefore.map((r) => r.id) },
+      { name: before.name, book_name: bookNameBefore, same_shop_rows: siblingsBefore });
+  }
+  return ok({ ...next, name_remembered: !!rename && supSaved, name_remember_failed: !!rename && !supSaved, same_shop_renamed: siblingsBefore.length });
 });
 
 export const DELETE = withRoute(async (req: Request) => {
